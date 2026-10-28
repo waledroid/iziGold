@@ -2,50 +2,50 @@
  "trades": [
   {
    "lane": "ht",
-   "dir": "BUY",
-   "entry": 4140.72,
+   "dir": "SELL",
+   "entry": 3988.14,
    "legs": 1,
-   "exit": 4130.66,
-   "why": "reversal",
-   "pl": -10.26
+   "exit": 3995.21,
+   "why": "stop",
+   "pl": -36.35
   },
   {
    "lane": "ht",
    "dir": "BUY",
-   "entry": 4201.43,
+   "entry": 4200.64,
    "legs": 1,
-   "exit": 4195.31,
+   "exit": 4195.14,
    "why": "stop",
-   "pl": -37.89
+   "pl": -39.93
   },
   {
    "lane": "ht",
    "dir": "SELL",
-   "entry": 4186.87,
+   "entry": 4181.25,
    "legs": 1,
-   "exit": 4192.27,
+   "exit": 4192.02,
    "why": "stop",
-   "pl": -39.2
+   "pl": -32.91
   },
   {
    "lane": "ht",
    "dir": "BUY",
-   "entry": 3982.27,
+   "entry": 3986.22,
    "legs": 1,
-   "exit": 3969.58,
+   "exit": 3969.64,
    "why": "stop",
-   "pl": -38.68
+   "pl": -33.55
   },
   {
    "lane": "ht",
    "dir": "SELL",
-   "entry": 3965.5,
+   "entry": 3966.82,
    "legs": 1,
-   "exit": 3967.55,
+   "exit": 3967.51,
    "why": "reversal",
-   "pl": -4.5
+   "pl": -2.67
   }
  ],
- "final_balance": 3869.47,
- "max_dd": 130.53
+ "final_balance": 3854.6,
+ "max_dd": 145.4
 }

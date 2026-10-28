@@ -15,7 +15,7 @@
   },
   "strategies": {
     "iziGold5": {
-      "confirm_closes": 2,
+      "confirm_closes": 1,
       "ema_length": 55,
       "ht_amplitude": 4,
       "stop_buffer_atr": 0.75,
@@ -32,7 +32,7 @@
       "stop_buffer_atr": 1.75
     },
     "iziBit5": {
-      "confirm_closes": 2,
+      "confirm_closes": 1,
       "ema_length": 55,
       "ht_amplitude": 4,
       "stop_buffer_atr": 1.0,

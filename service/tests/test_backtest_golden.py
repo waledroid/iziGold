@@ -96,7 +96,7 @@ def _replay_strict():
     bt = _load_bt()
     candles = json.loads(BARS.read_text())
     assert bt.STRICT_WINDOW is True, "strict is supposed to be the default"
-    assert bt.CONFIRM_CLOSES == 2, "2 waiting bars is supposed to be the default"
+    assert bt.CONFIRM_CLOSES == 1, "1 waiting bar is supposed to be the default"
     assert (bt.BIAS_EMA, bt.BIAS_MODE, bt.BIAS_TF) == (55, "skip", "M15"), \
         "M15 EMA-55 agreement is supposed to be the default"
     # The pin was captured with the historical 360m daily exposure budget.

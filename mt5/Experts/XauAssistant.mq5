@@ -89,7 +89,7 @@ input string ActiveStrategy = "iziGold15"; // which registered strategy trades
 input group "Gold M5 (iziGold5)"
 input int    HtAmplitude    = 4;                  // Half Trend amplitude
 input int    EmaLength      = 55;                 // confirmation EMA
-input int    ConfirmCloses  = 2;                  // waiting bars after the HT arrow; entry bar (next) must OPEN beyond EMA, else signal dead until next flip (2 since 2026-08-20: 1 backtested worst in every window)
+input int    ConfirmCloses  = 1;                  // waiting bars after the HT arrow; entry bar (next) must OPEN beyond EMA, else signal dead until next flip
 input double StopBufferATR  = 0.75;               // pad wick stop by k*ATR(14); 0 = exact wick (old behavior)
 input bool   CatchupEnabled     = true;  // take a missed entry after downtime if still valid
 input int    CatchupMaxAgeBars  = 12;    // signal at most this many trade-TF bars old
@@ -122,7 +122,7 @@ input bool   M15EnableAdds    = false;   // pyramid adds on the M15 lane (owner 
 input group "Bitcoin M5 (iziBit5) — BTC/USDT M5 lane"
 input int    Btc5Amplitude          = 4;                  // Half Trend amplitude
 input int    Btc5EmaLength          = 55;                 // confirmation EMA
-input int    Btc5ConfirmCloses      = 2;                  // waiting bars after HT arrow
+input int    Btc5ConfirmCloses      = 1;                  // waiting bars after HT arrow
 input double Btc5StopBufferATR      = 1.0;                // pad wick stop by k*ATR
 input int    Btc5HtfConfirmEma      = 55;                 // higher-TF bias EMA
 input double Btc5HtfConfirmBufferATR= 1.5;                // price must clear higher-TF EMA by this x ATR

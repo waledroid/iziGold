@@ -3,76 +3,76 @@
   {
    "lane": "ht",
    "dir": "SELL",
-   "entry": 4076.02,
+   "entry": 4338.95,
+   "legs": 2,
+   "exit": 4244.62,
+   "why": "profit target",
+   "pl": 150.19
+  },
+  {
+   "lane": "ht",
+   "dir": "SELL",
+   "entry": 4075.74,
    "legs": 1,
    "exit": 4064.51,
    "why": "profit lock",
-   "pl": 11.31
-  },
-  {
-   "lane": "ht",
-   "dir": "SELL",
-   "entry": 3933.16,
-   "legs": 1,
-   "exit": 3948.59,
-   "why": "stop",
-   "pl": -31.26
+   "pl": 11.03
   },
   {
    "lane": "ht",
    "dir": "BUY",
-   "entry": 3962.76,
+   "entry": 4114.13,
    "legs": 1,
-   "exit": 3948.34,
-   "why": "stop",
-   "pl": -29.24
+   "exit": 4112.26,
+   "why": "flatten",
+   "pl": -2.07
   },
   {
    "lane": "ht",
    "dir": "SELL",
-   "entry": 3984.65,
+   "entry": 3928.85,
    "legs": 1,
-   "exit": 3998.28,
+   "exit": 3948.86,
    "why": "stop",
-   "pl": -27.67
+   "pl": -40.41
   },
   {
    "lane": "ht",
    "dir": "SELL",
-   "entry": 3957.39,
-   "legs": 2,
+   "entry": 3983.17,
+   "legs": 1,
+   "exit": 3998.54,
+   "why": "stop",
+   "pl": -31.14
+  },
+  {
+   "lane": "ht",
+   "dir": "BUY",
+   "entry": 4006.13,
+   "legs": 1,
+   "exit": 4014.62,
+   "why": "profit lock",
+   "pl": 24.87
+  },
+  {
+   "lane": "ht",
+   "dir": "SELL",
+   "entry": 3931.2,
+   "legs": 1,
    "exit": 3931.9,
    "why": "flatten",
-   "pl": 24.19
+   "pl": -0.9
   },
   {
    "lane": "ht",
    "dir": "BUY",
-   "entry": 3959.06,
-   "legs": 2,
-   "exit": 3965.5,
-   "why": "profit lock",
-   "pl": -4.49
-  },
-  {
-   "lane": "ht",
-   "dir": "BUY",
-   "entry": 3976.32,
+   "entry": 3983.87,
    "legs": 1,
-   "exit": 3968.32,
+   "exit": 3968.46,
    "why": "stop",
-   "pl": -32.82
-  },
-  {
-   "lane": "ht",
-   "dir": "SELL",
-   "entry": 3978.32,
-   "legs": 1,
-   "exit": 3976.93,
-   "why": "flatten",
-   "pl": 1.19
+   "pl": -31.22
   }
  ],
- "final_balance": 3911.22,
- "max_dd": 101.28
+ "final_balance": 4080.34,
+ "max_dd": 80.88
 }
