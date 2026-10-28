@@ -799,17 +799,12 @@ public:
                   " refused — ", m_lastRefusalReason);
             return SIGNAL_NONE;
            }
-         // S/R wall gate: blocks BUY when approaching resistance, blocks SELL when approaching support
-         if(m_lastSrAgree == 0 && SrEnforced())
+         // S/R wall: report-only; S/R walls never block entry (S/R acts as exit/de-risker during trade travel)
+         if(m_lastSrAgree == 0)
            {
-            m_lastRefusalReason = StringFormat("S/R WALL: %s %s within %.2f ATR of %s",
-                                               m_lastSrTier,
-                                               (wanted == SIGNAL_BUY ? "resistance" : "support"),
-                                               m_srRoomAtr,
-                                               DoubleToString(m_confirmClose, 2));
             Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  " refused — ", m_lastRefusalReason);
-            return SIGNAL_NONE;
+                  " near S/R wall (", m_lastSrTier, " within ", DoubleToString(m_srRoomAtr, 2),
+                  " ATR) — entering anyway (S/R blocks only trades approaching wall)");
            }
          m_lastRefusalReason = "";
          if(m_trend == 0)

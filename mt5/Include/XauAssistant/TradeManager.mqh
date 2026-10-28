@@ -1126,34 +1126,21 @@ public:
                                       BasketTargetPrice(), false, CurrentEntryModeStr());
                  }
               }
-            // Case B: Single position -> Take 50% partial profit & move stop to Breakeven
+            // Case B: Single position -> Full exit when approaching S/R wall
             else if(totalPos == 1 && oldestTk > 0 && oldestVol > 0)
               {
-               double closeVol = ClampToVolume(oldestVol * 0.50);
-               if(closeVol > 0 && closeVol < oldestVol)
+               if(m_trade.PositionClose(oldestTk))
                  {
-                  if(m_trade.PositionClosePartial(oldestTk, closeVol))
+                  string exitReason = StringFormat("S/R wall (%s) approach exit: closed %s at %.2f ATR of wall",
+                                                   wallTier, (ptype == POSITION_TYPE_BUY ? "BUY" : "SELL"), m_srExitRoomAtr);
+                  PrintFormat("TradeManager: %s", exitReason);
+                  if(m_sink != NULL)
                     {
-                     GlobalVariableSet(PartialTakenKey(), 1);
-                     m_trade.PositionModify(oldestTk, oldestOpenPx, PositionGetDouble(POSITION_TP));
-                     string rakeReason = StringFormat("S/R wall (%s) de-risk: banked 50%% (%.2f lots), runner active with BE stop",
-                                                      wallTier, closeVol);
-                     PrintFormat("TradeManager: %s", rakeReason);
-                     if(m_sink != NULL)
-                       {
-                        string dirStr = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
-                        m_sink.OnTradeEvent("partial_close", dirStr, closeVol, currentPx, oldestOpenPx,
-                                            rakeReason, (long)oldestTk, 0.0,
-                                            BasketTargetPrice(), false, CurrentEntryModeStr());
-                       }
+                     string dirStr = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+                     m_sink.OnTradeEvent("close", dirStr, oldestVol, currentPx, oldestOpenPx,
+                                         exitReason, (long)oldestTk, 0.0,
+                                         BasketTargetPrice(), false, CurrentEntryModeStr());
                     }
-                 }
-               else
-                 {
-                  // Indivisible lot (e.g. 0.01) -> ratchet SL to Breakeven
-                  m_trade.PositionModify(oldestTk, oldestOpenPx, PositionGetDouble(POSITION_TP));
-                  PrintFormat("TradeManager: S/R wall (%s) de-risk: breakeven stop set on #%I64u at %.2f (vol=%.2f)",
-                              wallTier, oldestTk, oldestOpenPx, oldestVol);
                  }
               }
            }
