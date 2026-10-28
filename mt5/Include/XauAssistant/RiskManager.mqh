@@ -393,7 +393,12 @@ public:
    // now (see NewsGuard.mqh — cached, fail-open). Like DailyLossBreached,
    // this gates NEW exposure only (entries here, pyramid adds explicitly in
    // TradeManager::Manage) and never blocks exits.
-   bool NewsBlackout() { return m_news != NULL && m_news.InBlackout(); }
+   bool NewsBlackout()
+     {
+      bool isCrypto = (StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "ETH") >= 0);
+      if(isCrypto) return false; // Crypto trades 24/7 and is exempt from USD economic news blackout
+      return m_news != NULL && m_news.InBlackout();
+     }
 
    bool TrendOK()
      {
