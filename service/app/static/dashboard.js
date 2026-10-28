@@ -1244,15 +1244,20 @@ const agree=v=>v===1?'<span class="chip chip-pos">✓</span>'
   :(v===0?'<span class="chip chip-neg">✗</span>':'—');
 
 function renderTradesTable(trades){
-    $('tr').innerHTML='<thead><tr><th>📍</th><th>Time</th><th>Event</th><th>Strategy</th><th>Side</th><th>Size @ Price</th><th>Realized P/L</th><th>Fill</th><th>Reason</th><th>MTF</th><th>E200</th><th>Screen</th></tr></thead><tbody>'+
+    $('tr').innerHTML='<thead><tr><th>📍</th><th>Date</th><th>Time</th><th>Event</th><th>Strategy</th><th>Side</th><th>Size @ Price</th><th>Realized P/L</th><th>Reason</th><th>MTF</th><th>E200</th><th>Screen</th></tr></thead><tbody>'+
       trades.map(t=>{
+        const d = t.ts ? new Date(t.ts * 1000) : null;
+        const dateStr = d ? d.toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}) : '—';
+        const timeStr = d ? d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}) : '—';
         const pl=t.event==='close'?`<span class="${t.profit>=0?'pos':'neg'} mono" style="font-weight:700;">${t.profit>=0?'+':''}$${fmt(t.profit)}</span>`:'';
         const evBadge = t.event==='open'?'chip-pos':(t.event==='close'?'chip-gold':'chip-muted');
         const dirBadge = t.direction==='BUY'?'chip-pos':(t.direction==='SELL'?'chip-neg':'chip-muted');
-        const fillTxt = (t.slippage_pts||t.exec_ms)?((t.slippage_pts!=null&&t.slippage_pts!==0?(t.slippage_pts>0?'+':'')+fmt(t.slippage_pts,1)+'pt ':'')+(t.exec_ms?t.exec_ms+'ms':'')):'—';
         return `<tr><td><button class="btn-sm" onclick="zoomToTrade(${Number(t.ts)})" title="Locate">📍</button></td>`+
-          `<td class="mono" style="font-size:11px;color:var(--text-muted);">${new Date(t.ts*1000).toLocaleTimeString()}</td><td><span class="chip ${evBadge}">${esc(t.event)}</span></td><td><b>${esc(t.strategy_id||'—')}</b></td><td><span class="chip ${dirBadge}">${esc(t.direction||'—')}</span></td>`+
-          `<td class="mono">${fmt(t.lots,2)} @ ${fmt(t.price,2)}</td><td>${pl}</td><td class="mono" style="font-size:11px;color:var(--text-muted);">${fillTxt}</td><td><span style="font-size:11.5px;color:var(--text-muted);">${esc(t.reason||'—')}</span></td>`+
+          `<td class="mono" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${dateStr}</td>`+
+          `<td class="mono" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${timeStr}</td>`+
+          `<td><span class="chip ${evBadge}">${esc(t.event)}</span></td><td><b>${esc(t.strategy_id||'—')}</b></td><td><span class="chip ${dirBadge}">${esc(t.direction||'—')}</span></td>`+
+          `<td class="mono">${fmt(t.lots,2)} @ ${fmt(t.price,2)}</td><td>${pl}</td>`+
+          `<td><span style="font-size:11.5px;color:var(--text-muted);">${esc(t.reason||'—')}</span></td>`+
           `<td>${agree(t.htf_agree)}</td><td>${agree(t.ema200_agree)}</td>`+
           `<td><img src="/api/screenshot/${t.id}" class="thumb-img" height="28" onerror="this.style.display='none'" onclick="openLightbox(this.src)"></td></tr>`;
       }).join('')+'</tbody>';
