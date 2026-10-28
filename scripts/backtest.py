@@ -2190,7 +2190,8 @@ def main():
         data = json.load(urllib.request.urlopen(args.source))
     else:
         data = json.load(open(args.source))
-    candles = resample(data["candles"], TF_SEC[TF])
+    raw_candles = data["candles"] if isinstance(data, dict) and "candles" in data else data
+    candles = resample(raw_candles, TF_SEC[TF])
     if args.days:
         cutoff = candles[-1]["t"] - int(args.days * 86400)
         candles = [c for c in candles if c["t"] >= cutoff]
