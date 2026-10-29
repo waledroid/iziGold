@@ -135,6 +135,7 @@ input int    Btc15EmaLength         = 50;                 // confirmation EMA
 input int    Btc15ConfirmCloses     = 1;                  // waiting bars after HT arrow
 input double Btc15ConfirmClearATR   = 0.3;                // confirm close must clear EMA by k*ATR
 input double Btc15StopBufferATR     = 2.00;               // pad wick stop by k*ATR (2.00 for crypto wicks)
+input bool   Btc15Ema200Confirm     = true;               // EMA-200 macro trend filter: BUY needs price above EMA200, SELL below
 
 input group "Multi-Asset Coexistence & Auto-Spawn"
 input bool            AutoSpawnBtcChart      = true;     // Auto-spawn BTC chart if not open (runs once on Gold instance)
@@ -390,7 +391,7 @@ int OnInit()
    CHalfTrendEmaStrategy *laneBtc15 = new CHalfTrendEmaStrategy("iziBit15", PERIOD_M15, Btc15Amplitude, Btc15EmaLength,
                        Btc15ConfirmCloses, Btc15StopBufferATR,
                        M15CatchupEnabled, M15CatchupMaxAgeBars, M15CatchupMaxChaseATR,
-                       false, PERIOD_H1, 55, 0.0, false, 48, 0.08, M15Ema200Confirm,
+                       false, PERIOD_H1, 55, 0.0, false, 48, 0.08, Btc15Ema200Confirm,
                        Btc15ConfirmClearATR,
                        M15RsiConfirm, true,
                        M15EnableAdds, true);
@@ -407,8 +408,8 @@ int OnInit()
    if(StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "btc") >= 0)
      {
       effectiveStrat = "iziBit15";
-      if(effectiveMagic == 20260729)
-         effectiveMagic = 20260730;
+      if(effectiveMagic == 20261026 || effectiveMagic == 20260729)
+         effectiveMagic += 1;
      }
    else
      {
