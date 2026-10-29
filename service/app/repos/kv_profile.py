@@ -9,7 +9,8 @@ PROFILE_FIELDS = ["name", "email", "phone", "telegram_bot_token",
                   "profit_target_pct", "broker_name", "account_login",
                   "account_type", "risk_ack",
                   "ngrok_authtoken", "ngrok_domain", "miniapp_direct_link",
-                  "btc_symbol", "btc_risk_pct", "btc_lane", "btc_enabled"]
+                  "btc_symbol", "btc_risk_pct", "btc_lane", "btc_enabled",
+                  "timezone", "window_start_hour", "window_end_hour"]
 
 CORE_PROFILE_FIELDS = ["name", "email", "phone", "telegram_bot_token",
                        "telegram_chat_id", "risk_per_trade_pct", "max_drawdown_pct",
@@ -122,6 +123,7 @@ class KvProfileRepoMixin:
             "profit_target_pct": number("profit_target_pct", 2.0, float),
             "window_start_hour": number("window_start_hour", 4, int),
             "window_end_hour": number("window_end_hour", 22, int),
+            "timezone": str(profile.get("timezone") or "Europe/Paris").strip(),
             "max_daily_exposure_min": number("max_daily_exposure_min", 0, int),
             "allow_live_trading": True,
             "btc_symbol": str(profile.get("btc_symbol") or "BTCUSD").strip(),

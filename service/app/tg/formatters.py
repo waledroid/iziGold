@@ -96,9 +96,16 @@ def format_refused_signal(req, resp, refusal_reason: str) -> str:
         ai = (f"{resp.direction} {resp.confidence:.0%}"
               if resp.ai_available else "AI unavailable ❌")
 
+    refusal_text = refusal_reason
+    if "outside trading window" in refusal_reason.lower():
+        refusal_text += (
+            "\nℹ️ <i>Broker server clock is outside Gold session hours. Trading halts at 22:00 server "
+            "to protect from rollover spread spikes (Crypto is 24/7). Check Settings to view your local time equivalent.</i>"
+        )
+
     return (
         f"⚠️ {badge} [{sym} {tf}] {sig} Signal Formed ({strat})\n"
-        f"⛔ <b>Order REFUSED</b>: {refusal_reason}\n\n"
+        f"⛔ <b>Order REFUSED</b>: {refusal_text}\n\n"
         f"📍 Bar Close: {price:.2f}\n"
         f"🤖 AI Forecast: {ai}\n"
         f"🌊 Market Regime: {resp.regime}\n"

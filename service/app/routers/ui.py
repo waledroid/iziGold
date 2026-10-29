@@ -553,6 +553,25 @@ def ui_profile(request: Request = None):
     return {"profile": row, "completion_pct": completion_pct}
 
 
+@router.get("/api/server-info")
+def ui_server_info(request: Request = None):
+    target_app = _get_app(request)
+    row = target_app.state.db.get_profile() or {}
+    broker_offset = 3
+    latest = getattr(target_app.state, "latest_heartbeat", None)
+    if latest and getattr(latest[1], "bar_t", 0) > 0:
+        diff = (latest[1].bar_t - latest[0]) / 3600.0
+        broker_offset = int(round(diff + 0.25))
+    server_now_ts = time.time() + broker_offset * 3600
+    return {
+        "broker_utc_offset_hours": broker_offset,
+        "server_time_ts": int(server_now_ts),
+        "window_start_hour": row.get("window_start_hour") or 4,
+        "window_end_hour": row.get("window_end_hour") or 22,
+        "timezone": row.get("timezone") or "Europe/Paris"
+    }
+
+
 @router.post("/api/profile")
 async def ui_profile_save(body: dict, request: Request = None):
     if request is not None:

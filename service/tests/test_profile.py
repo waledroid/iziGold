@@ -290,3 +290,28 @@ def test_btc_profile_defaults(tmp_path):
     assert rc["btc_risk_pct"] == 0.5
     assert rc["btc_lane"] == "iziBit15"
     assert rc["btc_enabled"] is True
+
+
+def test_timezone_and_window_profile(client):
+    r = client.post("/api/profile", json={
+        "timezone": "Europe/Paris",
+        "window_start_hour": 5,
+        "window_end_hour": 21,
+    })
+    assert r.status_code == 200
+    p = r.json()["profile"]
+    assert p["timezone"] == "Europe/Paris"
+    assert p["window_start_hour"] == 5
+    assert p["window_end_hour"] == 21
+
+    rc = client.app.state.db.runtime_config()
+    assert rc["timezone"] == "Europe/Paris"
+    assert rc["window_start_hour"] == 5
+    assert rc["window_end_hour"] == 21
+
+    srv = client.get("/api/server-info").json()
+    assert srv["broker_utc_offset_hours"] in (2, 3)
+    assert srv["window_start_hour"] == 5
+    assert srv["window_end_hour"] == 21
+    assert srv["timezone"] == "Europe/Paris"
+

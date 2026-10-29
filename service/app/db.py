@@ -71,7 +71,8 @@ _PROFILE_SCHEMA = """CREATE TABLE IF NOT EXISTS profile (
   experience_level TEXT, risk_ack INTEGER,
   created_ts INTEGER, updated_ts INTEGER, risk_ack_ts INTEGER,
   ngrok_authtoken TEXT, ngrok_domain TEXT, miniapp_direct_link TEXT,
-  btc_symbol TEXT, btc_risk_pct REAL, btc_lane TEXT, btc_enabled INTEGER DEFAULT 1
+  btc_symbol TEXT, btc_risk_pct REAL, btc_lane TEXT, btc_enabled INTEGER DEFAULT 1,
+  timezone TEXT DEFAULT 'Europe/Paris'
 )"""
 
 _SPREAD_SCHEMA = """CREATE TABLE IF NOT EXISTS spread_history (
@@ -305,6 +306,7 @@ class SignalDb(
             ("btc_risk_pct", "REAL DEFAULT 0.5"),
             ("btc_lane", "TEXT DEFAULT 'iziBit15'"),
             ("btc_enabled", "INTEGER DEFAULT 1"),
+            ("timezone", "TEXT DEFAULT 'Europe/Paris'"),
         ):
             if col not in profile_cols:
                 try:
