@@ -369,7 +369,7 @@ public:
       m_enableContinuationReentry = true;
       m_enableSrExit = true;
       m_srExitRoomAtr = 0.3;
-      m_srExitMinProfitR = 0.3;
+      m_srExitMinProfitR = 0.7;
       m_srExitOverride = "";
      }
 
@@ -381,7 +381,7 @@ public:
       m_srPyramidGuard = guard;
      }
 
-   void SetSrExit(bool enable, double roomAtr = 0.3, double minProfitR = 0.3)
+   void SetSrExit(bool enable, double roomAtr = 0.3, double minProfitR = 0.7)
      {
       m_enableSrExit = enable;
       m_srExitRoomAtr = roomAtr;

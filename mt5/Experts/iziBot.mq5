@@ -82,7 +82,7 @@ input double         ReversalThresholdAtr      = 1.0;  // pullback ATR from peak
 input bool           EnableContinuationReentry = true; // re-enter when trend resumes after heavy reversal exit
 input bool           EnableSrExit              = true; // exit trade when approaching/touching opposing S/R wall in profit
 input double         SrExitRoomAtr             = 0.3;  // exit distance to opposing S/R wall (x ATR)
-input double         SrExitMinProfitR          = 0.3;  // min profit advance in R before S/R exit activates
+input double         SrExitMinProfitR          = 0.7;  // min profit advance in R before S/R exit activates (requires 0.7R profit before wall exit fires)
 
 input string ActiveStrategy = "iziGold15"; // which registered strategy trades
 
@@ -177,7 +177,7 @@ input int    SrPivotWing          = 3;             // fractal wing: bars each si
 input double SrMinHeightAtr       = 0.05;          // box height floor, x tier ATR(14) (reduced from 0.15 for precision)
 input double SrMaxHeightAtr       = 0.20;          // box height cap, x tier ATR(14) (reduced from 0.60 for precision)
 input double SrMergeAtr      = 0.50;          // a pivot within this of a box merges into it (adds a touch)
-input double SrBreakAtr      = 0.50;          // a CLOSE beyond a box by this kills it (a wick does not)
+input double SrBreakAtr      = 0.25;          // a CLOSE beyond a box by this kills it (0.25 ATR cleans broken walls faster)
 input int    SrKeepPerRole   = 3;             // nearest boxes kept per role per tier (3 -> at most 18 boxes)
 input int    SrLookbackH4    = 300;           // seeding depth per tier, tier bars
 input int    SrLookbackH1    = 400;
