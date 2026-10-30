@@ -696,7 +696,8 @@ public:
    bool OnSignal(ENUM_SIGNAL sig, double atr_value, double stopPrice = 0,
                 bool entryModeFixed = false, double fixedLots = 0.0,
                 bool newsOverride = false, int entryMode = -1,
-                double riskRatioMult = 1.0)
+                double riskRatioMult = 1.0,
+                double probationLots = 0.0)
      {
       if(sig == SIGNAL_EXIT) { CloseAll("strategy EXIT"); return false; }
       if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return false;
@@ -762,6 +763,14 @@ public:
         {
          lots = m_risk.CalcLots(sl_points, effectiveRatio);
         }
+      if(probationLots > 0.0)
+        {
+         lots = probationLots;
+         double minAllowed = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+         if(minAllowed > 0 && lots < minAllowed) lots = minAllowed;
+         lots = ClampToVolume(lots);
+         PrintFormat("TradeManager: probation entry lot size set to %.2f", lots);
+        }
       if(lots <= 0) return false;
       ulong t0 = GetTickCount64();
       bool ok = false;
@@ -813,6 +822,8 @@ public:
            {
             string dir = (sig == SIGNAL_BUY) ? "BUY" : "SELL";
             string openReason = wasReversal ? "reversal" : ("signal " + dir);
+            if(probationLots > 0.0)
+               openReason += " [probation 0.02]";
             m_sink.OnTradeEvent("open", dir, lots, fillPrice, sl, openReason,
                                 (long)m_trade.ResultOrder(), 0.0,
                                 (effectiveEntryMode == 0) ? BasketTargetPrice() : 0.0,

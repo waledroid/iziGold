@@ -130,7 +130,16 @@ Visual entry arrowheads are explicitly painted on both MT5 and web charts: a yel
 (SELL) positioned above the candle (`High + 0.5 * ATR`).
 Entry timing incorporates a dual-speed confirmation engine:
 1. Fast-Track Momentum Impulse: If the HalfTrend flip bar displays a sharp directional body or advance
-   $\ge 1.0\times\text{ATR}(14)$, the EA enters immediately at the flip point without waiting.
+   $\ge 1.0\times\text{ATR}(14)$ (including preceding bar momentum and 2-bar thrust), the EA enters immediately
+   at the flip point without waiting.
+   - **Probation & Fake Entry Guard (2026-10-30):** If an impulse BUY flip occurs while candle close is below EMA50
+     (or SELL flip above EMA50), the trade enters under a 3-bar probation with lots capped at 0.02.
+   - If price clears to the trend side of EMA50 within 3 closed bars, probation clears and graduates to normal status.
+   - If 3 consecutive closed bars remain on the wrong side of EMA50, it is declared a **Fake Entry**: position is frozen
+     strictly at 0.02 lots, all pyramid adds are disabled, and on the very next HalfTrend flip, an immediate mandatory exit
+     flattens the 0.02 position with zero delay.
+   - If the subsequent opposite flip is aligned with EMA50 (e.g. SELL flip closes still under EMA50), the EA enters
+     strongly with normal risk and pyramid adds enabled.
 2. Patient Waiting: In normal tape, it observes the standard `ConfirmCloses` waiting window with EMA clearance.
 Macro EMA-200 alignment operates adaptively rather than refusing trades: trend-aligned trades use standard 1.0x risk
 and 1.5R targets, while counter-macro trades use 0.5x risk and 1.0R scalp targets.

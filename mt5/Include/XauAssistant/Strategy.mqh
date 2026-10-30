@@ -107,5 +107,11 @@ public:
    // Adaptive sizing and target multipliers based on Macro EMA-200 alignment
    virtual double      RiskRatioMultiplier() const { return 1.0; }
    virtual double      TargetRatioMultiplier() const { return 1.5; }
+   // Probation and fake entry guards for FAST-TRACK impulse setups
+   virtual bool        InProbation() const { return false; }
+   virtual bool        IsFakeEntry() const { return false; }
+   virtual bool        MandatoryFlipExit() const { return false; }
+   virtual void        ResetMandatoryFlipExit() {}
+   virtual double      ProbationLotSize() const { return 0.0; }
   };
 #endif

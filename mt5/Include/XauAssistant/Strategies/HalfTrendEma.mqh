@@ -130,6 +130,13 @@ private:
    ENUM_SIGNAL m_lastRawSignal;
    string      m_lastRefusalReason;
 
+   // Probation and fake entry state for FAST-TRACK impulse setups
+   bool        m_inProbation;
+   int         m_probationBars;
+   bool        m_isFakeEntry;
+   bool        m_mandatoryFlipExit;
+   double      m_probationLots;
+
    int      m_ema9Handle;
    int      m_ema21Handle;
    int      m_ema200Handle;
@@ -231,6 +238,19 @@ private:
       double barHigh = iHigh(_Symbol, m_tf, shift);
       if(m_trend != prevTrend)
         {
+         // If prior entry was in probation or declared fake, arm mandatory exit on this flip!
+         if(m_isFakeEntry || m_inProbation)
+           {
+            m_mandatoryFlipExit = true;
+            if(m_lastProcessed != 0)
+               Print(m_id + ": 🚨 MANDATORY FLIP EXIT armed — closing previous counter-trend position immediately on this HalfTrend flip!");
+           }
+
+         // Reset cycle tracking for new trend
+         m_inProbation = false;
+         m_probationBars = 0;
+         m_isFakeEntry = false;
+         m_probationLots = 0.0;
          m_fired = false;   // a flip re-arms the once-per-trend entry
          m_signalDead = false;
          m_barsSinceFlip = 0;                   // this IS the arrow bar
@@ -240,13 +260,20 @@ private:
          m_confirmRsi = -1;
 
          // Check for sharp significant >= 1.0 ATR impulse before/at the flip point
+         // Also check previous bar / 2-bar move leading into the flip point to ensure no delayed triggers
          double atrBuf[];
          double atrVal = (CopyBuffer(m_atrHandle, 0, shift, 1, atrBuf) == 1) ? atrBuf[0] : 0.0;
          double openPrice = iOpen(_Symbol, m_tf, shift);
          double dirBody = (m_trend == 0) ? (close - openPrice) : (openPrice - close);
          double prevClose = iClose(_Symbol, m_tf, shift + 1);
+         double prevOpen = iOpen(_Symbol, m_tf, shift + 1);
+         double prevPrevClose = iClose(_Symbol, m_tf, shift + 2);
          double dirMove = (m_trend == 0) ? (close - prevClose) : (prevClose - close);
-         bool sharpImpulse = (atrVal > 0.0 && (dirBody >= 1.0 * atrVal || dirMove >= 1.0 * atrVal));
+         double dirBodyPrev = (m_trend == 0) ? (prevClose - prevOpen) : (prevOpen - prevClose);
+         double dirMove2Bar = (m_trend == 0) ? (close - prevPrevClose) : (prevPrevClose - close);
+
+         bool sharpImpulse = (atrVal > 0.0 && (dirBody >= 1.0 * atrVal || dirMove >= 1.0 * atrVal ||
+                                               dirBodyPrev >= 1.0 * atrVal || dirMove2Bar >= 1.2 * atrVal));
 
          if(sharpImpulse)
            {
@@ -256,6 +283,37 @@ private:
             double rsiBuf[];
             m_confirmRsi = (m_rsiHandle != INVALID_HANDLE && CopyBuffer(m_rsiHandle, 0, shift, 1, rsiBuf) == 1) ? rsiBuf[0] : -1.0;
             m_barsSinceFlip = m_confirm;
+
+            // Check if flip happened on the wrong side of EMA
+            double emaBufCheck[];
+            if(CopyBuffer(m_emaHandle, 0, shift, 1, emaBufCheck) == 1)
+              {
+               bool wrongSide = (m_trend == 0) ? (close < emaBufCheck[0]) : (close > emaBufCheck[0]);
+               if(wrongSide)
+                 {
+                  m_inProbation = true;
+                  m_probationBars = 0;
+                  m_isFakeEntry = false;
+                  m_probationLots = 0.02; // Locked at 0.02 lots per user instruction
+                  if(m_lastProcessed != 0)
+                     PrintFormat("%s: ⚡ FAST-TRACK impulse flip on WRONG side of EMA%d (price %.2f vs EMA %.2f) — starting 3-bar probation (0.02 lot ceiling)",
+                                 m_id, m_emaLen, close, emaBufCheck[0]);
+                 }
+               else
+                 {
+                  m_inProbation = false;
+                  m_probationLots = 0.0;
+                  if(m_lastProcessed != 0)
+                     PrintFormat("%s: ⚡ FAST-TRACK impulse flip ALIGNED with EMA%d (price %.2f vs EMA %.2f) — strong entry!",
+                                 m_id, m_emaLen, close, emaBufCheck[0]);
+                 }
+              }
+            else
+              {
+               m_inProbation = false;
+               m_probationLots = 0.0;
+              }
+
             if(m_lastProcessed != 0)
                Print(m_id + ": ⚡ FAST-TRACK entry armed at flip point — sharp impulse advance (≥ 1.0 ATR)");
            }
@@ -272,6 +330,39 @@ private:
          m_extreme = (m_trend == 0) ? MathMin(m_extreme, barLow)
                                     : MathMax(m_extreme, barHigh);
          m_barsSinceFlip++;
+
+         // Monitor probation across consecutive closed bars
+         if(m_inProbation && !m_isFakeEntry)
+           {
+            double emaBufProb[];
+            if(CopyBuffer(m_emaHandle, 0, shift, 1, emaBufProb) == 1)
+              {
+               m_probationBars++;
+               bool wrongSide = (m_trend == 0) ? (close < emaBufProb[0]) : (close > emaBufProb[0]);
+               if(!wrongSide)
+                 {
+                  m_inProbation = false;
+                  m_probationLots = 0.0;
+                  if(m_lastProcessed != 0)
+                     PrintFormat("%s: ✅ Probation PASSED at bar %d! Price cleared EMA%d (%.2f vs %.2f) — graduated to normal basket.",
+                                 m_id, m_probationBars, m_emaLen, close, emaBufProb[0]);
+                 }
+               else if(m_probationBars >= 3)
+                 {
+                  m_isFakeEntry = true;
+                  m_probationLots = 0.02;
+                  if(m_lastProcessed != 0)
+                     PrintFormat("%s: ⚠️ FAKE ENTRY DECLARED! 3 consecutive closes remained wrong-side of EMA%d (last %.2f vs %.2f) — locked at 0.02 lot, all adds disabled, will exit at next flip.",
+                                 m_id, m_emaLen, close, emaBufProb[0]);
+                 }
+               else
+                 {
+                  if(m_lastProcessed != 0)
+                     PrintFormat("%s: ⏳ Probation bar %d/3: still on wrong side of EMA%d (%.2f vs %.2f)...",
+                                 m_id, m_probationBars, m_emaLen, close, emaBufProb[0]);
+                 }
+              }
+           }
         }
 
       double emaBuf[];
@@ -435,6 +526,8 @@ public:
         m_allowAdds(allowAdds), m_addsEligible(addsEligible), m_addsOverride(""),
         m_srZones(NULL), m_srTiers(""), m_srRoomAtr(0.0), m_srConfirm(true), m_srOverride(""),
         m_lastSrAgree(-1), m_lastSrTier(""),
+        m_inProbation(false), m_probationBars(0), m_isFakeEntry(false),
+        m_mandatoryFlipExit(false), m_probationLots(0.0),
         m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
         m_prevEma9(0), m_prevEma21(0), m_prevEma200(0)
      {
@@ -618,10 +711,26 @@ public:
    // otherwise; an ineligible lane (M5) always answers from its input.
    virtual bool AllowsAdds() override
      {
+      if(m_inProbation || m_isFakeEntry) return false;
       if(!m_addsEligible) return m_allowAdds;
       if(m_addsOverride == "off") return false;
       if(m_addsOverride == "on")  return true;
       return m_allowAdds;
+     }
+
+   virtual bool InProbation() const override { return m_inProbation; }
+   virtual bool IsFakeEntry() const override { return m_isFakeEntry; }
+   virtual bool MandatoryFlipExit() const override { return m_mandatoryFlipExit; }
+   virtual void ResetMandatoryFlipExit() override { m_mandatoryFlipExit = false; }
+   virtual double ProbationLotSize() const override { return (m_inProbation || m_isFakeEntry) ? m_probationLots : 0.0; }
+
+   virtual void OnBasketClosed(ENUM_SIGNAL closedDir) override
+     {
+      m_inProbation = false;
+      m_probationBars = 0;
+      m_isFakeEntry = false;
+      m_probationLots = 0.0;
+      m_mandatoryFlipExit = false;
      }
 
    virtual void SetAddsOverride(string v) override

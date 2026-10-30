@@ -1145,6 +1145,17 @@ void ProcessBar()
 
    if(g_trades.OpenCount() > 0) g_tradeBoxes.OnBarUpdate();
 
+   // Mandatory exit on flip for fake counter-trend impulse entries
+   if(active != NULL && active.MandatoryFlipExit())
+     {
+      if(g_trades.OpenCount() > 0)
+        {
+         g_trades.CloseAll("fake entry flip exit");
+         Print("iziBot: closed open position on HalfTrend flip (fake impulse entry)");
+        }
+      active.ResetMandatoryFlipExit();
+     }
+
    // AUTO mode executes FIRST — the AI is never in the trade path (spec 2.2)
    if(g_execMode == EXEC_AUTO && atrVal > 0)
      {
@@ -1158,7 +1169,8 @@ void ProcessBar()
          opened = g_trades.OnSignal(sig, atrVal, active.StopPrice(sig),
                                     (g_entryMode == ENTRY_FIXED), FixedLots,
                                     false, (int)g_entryMode,
-                                    active.RiskRatioMultiplier());
+                                    active.RiskRatioMultiplier(),
+                                    active.ProbationLotSize());
         }
       else if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
         {
