@@ -472,6 +472,7 @@
   "tests/test_profile.py::test_risk_ack_ts_set_once",
   "tests/test_profile.py::test_telegram_live_apply",
   "tests/test_profile.py::test_telegram_token_masked_on_get",
+  "tests/test_profile.py::test_timezone_and_window_profile",
   "tests/test_profile.py::test_ui_redirects_once",
   "tests/test_proposals_flow.py::test_approved_proposal_delivered_once_via_heartbeat",
   "tests/test_proposals_flow.py::test_auto_mode_creates_no_proposal",

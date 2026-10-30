@@ -60,6 +60,7 @@ class Position(BaseModel):
     open_price: float
     sl: float
     profit: float
+    open_time: int = 0
 
 
 class NewsEvent(BaseModel):

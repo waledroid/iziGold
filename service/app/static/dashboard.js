@@ -237,13 +237,16 @@ async function state(){
           ? `<span class="chip" style="background:rgba(56,189,248,0.15);color:#38bdf8;border:1px solid rgba(56,189,248,0.3)">₿ BTC</span>`
           : `<span class="chip chip-gold">🥇 XAU</span>`;
         const dec = isBtc ? 1 : 2;
+        const d = p.open_time ? new Date(p.open_time * 1000) : null;
+        const dateBadge = d ? `<span class="mono" style="font-size:11px;color:#94a3b8;background:rgba(255,255,255,0.06);padding:2px 7px;border-radius:4px;border:1px solid rgba(255,255,255,0.08);" title="Opened: ${d.toLocaleString()}">📅 ${d.toLocaleDateString(undefined, {month:'short', day:'numeric'})} ${d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>` : '';
         return `
         <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.03);border:1px solid var(--border-subtle);border-radius:8px;padding:8px 12px;margin-bottom:6px;">
-          <div style="display:flex;align-items:center;gap:10px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             ${badge}
             <span class="chip ${p.direction==='BUY'?'chip-pos':'chip-neg'}">${esc(p.direction)}</span>
             <span class="mono" style="font-weight:700;">${fmt(p.lots,2)} @ ${fmt(p.open_price,dec)}</span>
             <span class="mono" style="font-size:11px;color:var(--text-dim);">SL ${fmt(p.sl,dec)}</span>
+            ${dateBadge}
           </div>
           <div style="display:flex;align-items:center;gap:12px;">
             <span class="mono ${p.profit>=0?'pos':'neg'}" style="font-size:14px;font-weight:800;">${p.profit>=0?'+':''}$${fmt(p.profit,2)}</span>

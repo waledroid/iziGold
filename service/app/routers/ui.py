@@ -358,7 +358,12 @@ def ui_state(request: Request = None):
             "heartbeat": h_dict,
         }
         for pos in h.positions:
-            all_positions.append(pos.model_dump())
+            p_dict = pos.model_dump()
+            if not p_dict.get("open_time") and p_dict.get("ticket"):
+                t_ts = target_app.state.db.get_open_trade_ts(p_dict["ticket"])
+                if t_ts:
+                    p_dict["open_time"] = t_ts
+            all_positions.append(p_dict)
 
     curr_equity = (hb.get("equity") if hb else None) or 1000.0
     from app.config import calculate_adaptive_tier, get_market_status, is_weekend_market, is_gold_active_window

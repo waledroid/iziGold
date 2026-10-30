@@ -49,6 +49,16 @@ class TradeRepoMixin:
             self.conn.commit()
             return cur.lastrowid
 
+    def get_open_trade_ts(self, ticket: int) -> int | None:
+        try:
+            row = self.conn.execute(
+                "SELECT ts FROM trades WHERE ticket=? AND event IN ('open', 'add') ORDER BY id DESC LIMIT 1",
+                (int(ticket),)
+            ).fetchone()
+            return row[0] if row else None
+        except Exception:
+            return None
+
     def recent_trades(self, limit: int = 50, symbol: str | None = None) -> list:
         cols = ["id", "ts", "event", "symbol", "strategy_id", "direction", "lots", "price",
                 "sl", "reason", "ticket", "screenshot_path", "profit", "render_path",

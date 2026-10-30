@@ -56,7 +56,7 @@ input int            TradingWindowStartHour = 4;   // server time; skips rollove
 input int            TradingWindowEndHour   = 22;  // pre-rollover hour (22-23 server) cut: backtest 17mo showed it is the single worst hour (-$1.3k); window 4-22 nets +133% vs +90% at 4-23
 input int            MaxDailyExposureMin    = 0;   // daily open-position minutes budget; 0 = off / unlimited
 input int            FlattenBeforeBreakMin  = 5;   // close ALL positions this many min before the 23:59 break; 0 = off
-input double         AdxTrendThreshold      = 20.0; // institutional momentum gate: filter dead tape and chop
+input double         AdxTrendThreshold      = 0.0;  // 0 = off (Raw Baseline: takes all trend signals)
 input bool           DebugFireTestSignal    = false;
 input long           MagicNumber            = 20261026; // distinct MagicNumber for Lab testing
 input bool           ApplyChartTheme        = true;
@@ -115,7 +115,7 @@ input double M15CatchupMaxChaseATR = 1.0;   // max adverse run beyond the signal
 // No higher-timeframe agreement on this lane (owner 2026-08-22): the M15
 // lane's only confirmation is its own EMA200 below -- the M15Htf* inputs
 // that used to sit here are gone rather than left wired to nothing.
-input bool   M15Ema200Confirm = true;    // EMA-200 (own timeframe) agreement: BUY needs price above EMA200, SELL below
+input bool   M15Ema200Confirm = false;   // EMA-200 (own timeframe) agreement: false = Raw Baseline (evaluates/reports without blocking)
 input bool   M15RsiConfirm    = true;    // RSI(14) 70/30 agreement may BLOCK an M15 entry (owner "go" 2026-09-07). Sweep 2026-09-02: +7% net at -33% max dd, better in BOTH halves; the 2026-09-07 oversold SELL (RSI 26) that lost the day would have been refused. The M5 lane is NOT eligible (fails both halves) and only reports. Service /agree override wins over this input.
 input bool   M15EnableAdds    = false;   // pyramid adds on the M15 lane (owner "go" 2026-09-07). false = pure ride, the recipe every trusted M15 number was measured on; the live ADR add + halfway ratchet turned a -$16 ride exit into -$56 on 2026-09-07. Global EnablePyramiding still applies. Service /agree override wins.
 
@@ -135,7 +135,7 @@ input int    Btc15EmaLength         = 50;                 // confirmation EMA
 input int    Btc15ConfirmCloses     = 1;                  // waiting bars after HT arrow
 input double Btc15ConfirmClearATR   = 0.3;                // confirm close must clear EMA by k*ATR
 input double Btc15StopBufferATR     = 2.00;               // pad wick stop by k*ATR (2.00 for crypto wicks)
-input bool   Btc15Ema200Confirm     = true;               // EMA-200 macro trend filter: BUY needs price above EMA200, SELL below
+input bool   Btc15Ema200Confirm     = false;              // EMA-200 macro trend filter: false = Raw Baseline (evaluates/reports without blocking)
 
 input group "Multi-Asset Coexistence & Auto-Spawn"
 input bool            AutoSpawnBtcChart      = true;     // Auto-spawn BTC chart if not open (runs once on Gold instance)

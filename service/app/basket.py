@@ -101,6 +101,7 @@ def derive_basket_band(db: Any, hb: Any | None, profit_target_pct: float = 2.0,
                 "open_price": getattr(p, "open_price", 0.0),
                 "sl": getattr(p, "sl", 0.0),
                 "profit": getattr(p, "profit", 0.0),
+                "open_time": getattr(p, "open_time", 0),
             })
             
         # Round prices to 2 decimals

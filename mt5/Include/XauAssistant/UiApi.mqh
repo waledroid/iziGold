@@ -85,6 +85,7 @@ private:
          double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
          double sl        = PositionGetDouble(POSITION_SL);
          double profit    = PositionGetDouble(POSITION_PROFIT);
+         datetime openTime = (datetime)PositionGetInteger(POSITION_TIME);
          if(!first) json += ",";
          first = false;
          json += "{\"ticket\":" + (string)(long)ticket +
@@ -93,7 +94,8 @@ private:
                  ",\"lots\":" + DoubleToString(lots, 2) +
                  ",\"open_price\":" + DoubleToString(openPrice, _Digits) +
                  ",\"sl\":" + DoubleToString(sl, _Digits) +
-                 ",\"profit\":" + DoubleToString(profit, 2) + "}";
+                 ",\"profit\":" + DoubleToString(profit, 2) +
+                 ",\"open_time\":" + (string)(long)openTime + "}";
         }
       return json + "]";
      }

@@ -212,6 +212,9 @@ def _pl_message(profit: float, direction: str = "", legs: list | None = None,
     if reason:
         lines.append(f"Reason: {_format_exit_reason(reason)}")
 
+    import datetime
+    lines.append(f"📅 {datetime.datetime.now().strftime('%b %d, %Y %I:%M:%S %p')}")
+
     return "\n".join(lines)
 
 
@@ -222,6 +225,8 @@ def _trade_caption(event, direction, lots, price, reason, profit,
                    symbol: str = "XAUUSD", strategy_id: str = "",
                    sl: float = 0.0, tp: float = 0.0) -> str:
     badge = format_asset_badge(symbol)
+    import datetime
+    now_str = datetime.datetime.now().strftime("%b %d, %Y %I:%M:%S %p")
     if event == "close":
         clean_reason = _format_exit_reason(reason)
         if profit > 0:
@@ -230,7 +235,7 @@ def _trade_caption(event, direction, lots, price, reason, profit,
             head = f"🔻 {badge} Closed: -${abs(profit):.2f} loss"
         else:
             head = f"⚖️ {badge} Closed: breakeven"
-        return f"{head}\n{direction} {lots} @ {price:.2f}\nReason: {clean_reason}"
+        return f"{head}\n{direction} {lots} @ {price:.2f}\nReason: {clean_reason}\n📅 {now_str}"
 
     # For open / add:
     dir_icon = "🟢" if (direction or "").upper() == "BUY" else "🔴"
@@ -246,6 +251,8 @@ def _trade_caption(event, direction, lots, price, reason, profit,
         lines.append(f"🛑 SL: {sl:.2f}")
     elif tp > 0:
         lines.append(f"🎯 TP: {tp:.2f}")
+
+    lines.append(f"📅 {now_str}")
 
     if strategy_id:
         tf = "M15" if "15" in strategy_id else ("M5" if "5" in strategy_id else "")
