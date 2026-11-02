@@ -130,16 +130,19 @@ private:
    ENUM_SIGNAL m_lastRawSignal;
    string      m_lastRefusalReason;
 
-   // Immediate 0.02 Flip Entry + 3-Past-Candles & 2-Future-Events Trade Model Selector
+   // Immediate 0.02 Flip Entry + FMAV (Flip-Midpoint + Asymmetric Exit Verifier)
    bool        m_inProbation;
    int         m_probationBars;
    bool        m_isFakeEntry;
    bool        m_pyramidModel;
    bool        m_pastImpulseOk;
    bool        m_pastEmaAligned;
+   bool        m_pastAdxOk;
    int         m_pastDirCount;
+   double      m_flipMid;
    bool        m_mandatoryFlipExit;
    double      m_probationLots;
+   int         m_adxHandle;
 
    int      m_ema9Handle;
    int      m_ema21Handle;
@@ -293,7 +296,14 @@ private:
          if(CopyBuffer(m_emaHandle, 0, shift, 1, emaBufCheck) == 1)
             m_pastEmaAligned = (m_trend == 0) ? (close >= emaBufCheck[0]) : (close <= emaBufCheck[0]);
 
-         // Start 2-future-bar evaluation window with immediate 0.02 lot probe entry
+         // FMAV Pillar 1 & 2: Store Flip-Candle 50% Body Midpoint & 3-Past-Candle ADX Expansion
+         m_flipMid = 0.5 * (o0 + close);
+         double adxFlip[];
+         m_pastAdxOk = false;
+         if(m_adxHandle != INVALID_HANDLE && CopyBuffer(m_adxHandle, 0, shift, 3, adxFlip) == 3)
+            m_pastAdxOk = (adxFlip[2] >= 20.0 || adxFlip[2] > adxFlip[0]);
+
+         // Start 2-future-bar FMAV evaluation window with immediate 0.02 lot probe entry
          m_inProbation = true;
          m_probationBars = 0;
          m_isFakeEntry = false;
@@ -301,10 +311,10 @@ private:
          m_probationLots = 0.02;
 
          if(m_lastProcessed != 0)
-            PrintFormat("%s: ⚡ IMMEDIATE 0.02 FLIP ENTRY armed on %s flip at %.2f | 3-past-candles: dir=%d/3, impulse=%s, EMA%d_aligned=%s -> observing next 2 bars to pick Trade Model",
-                        m_id, (m_trend == 0 ? "UP (BUY)" : "DOWN (SELL)"), close,
+            PrintFormat("%s: ⚡ IMMEDIATE 0.02 FLIP ENTRY armed on %s flip at %.2f (flipMid=%.2f) | 3-past-candles: dir=%d/3, impulse=%s, EMA%d=%s, ADX_exp=%s -> FMAV observing next 2 bars",
+                        m_id, (m_trend == 0 ? "UP (BUY)" : "DOWN (SELL)"), close, m_flipMid,
                         m_pastDirCount, (m_pastImpulseOk ? "YES" : "NO"),
-                        m_emaLen, (m_pastEmaAligned ? "YES" : "NO"));
+                        m_emaLen, (m_pastEmaAligned ? "YES" : "NO"), (m_pastAdxOk ? "YES" : "NO"));
         }
       else
         {
@@ -312,7 +322,7 @@ private:
                                     : MathMax(m_extreme, barHigh);
          m_barsSinceFlip++;
 
-         // Observe the immediate 2 future events (bars +1 and +2) to pick Trade Model (Pyramiding vs Non-Pyramiding)
+         // FMAV (Flip-Midpoint + Asymmetric Exit Verifier) on bars +1 and +2
          if(m_inProbation && !m_isFakeEntry)
            {
             double emaBufProb[];
@@ -323,10 +333,15 @@ private:
                double atrProb = (CopyBuffer(m_atrHandle, 0, shift, 1, atrBufProb) == 1) ? atrBufProb[0] : 0.0;
                double openProb = iOpen(_Symbol, m_tf, shift);
                bool emaOk = (m_trend == 0) ? (close > emaBufProb[0]) : (close < emaBufProb[0]);
+               bool holdsFlipMid = (m_trend == 0) ? (close >= m_flipMid) : (close <= m_flipMid);
                double ema200Prob[];
                bool e200Ok = true;
                if(m_ema200Handle != INVALID_HANDLE && CopyBuffer(m_ema200Handle, 0, shift, 1, ema200Prob) == 1 && ema200Prob[0] > 0)
                   e200Ok = (m_trend == 0) ? (close > ema200Prob[0]) : (close < ema200Prob[0]);
+               double adxProb[];
+               bool adxOk = m_pastAdxOk;
+               if(m_adxHandle != INVALID_HANDLE && CopyBuffer(m_adxHandle, 0, shift, 2, adxProb) == 2)
+                  adxOk = (adxProb[1] >= 20.0 || adxProb[1] > adxProb[0] || m_pastAdxOk);
                double advanceFromFlip = (m_trend == 0) ? (close - m_confirmClose) : (m_confirmClose - close);
                bool dirCandle = (m_trend == 0) ? (close > openProb) : (close < openProb);
                bool progressed = (advanceFromFlip > 0.0) || dirCandle;
@@ -335,12 +350,12 @@ private:
                bool graduate = false;
                if(m_probationBars == 1)
                  {
-                  if(emaOk && (strongExpansion || (m_pastImpulseOk && m_pastEmaAligned && progressed)))
+                  if(emaOk && holdsFlipMid && (strongExpansion || (m_pastImpulseOk && m_pastEmaAligned && progressed)))
                      graduate = true;
                  }
                else if(m_probationBars >= 2)
                  {
-                  if(emaOk && advanceFromFlip > 0.0 && (m_pastImpulseOk || (e200Ok && dirCandle)))
+                  if(emaOk && holdsFlipMid && advanceFromFlip > 0.0 && (m_pastImpulseOk || (e200Ok && (dirCandle || adxOk))))
                      graduate = true;
                  }
 
@@ -351,9 +366,10 @@ private:
                   m_pyramidModel = true;
                   m_probationLots = 0.0;
                   if(m_lastProcessed != 0)
-                     PrintFormat("%s: ✅ MODEL A (PYRAMIDING) selected at bar +%d/2! (past3: dir=%d/3, imp=%s, ema0=%s | close %.2f vs EMA%d %.2f, adv %.2f)",
-                                 m_id, m_probationBars, m_pastDirCount, (m_pastImpulseOk ? "YES" : "NO"),
-                                 (m_pastEmaAligned ? "YES" : "NO"), close, m_emaLen, emaBufProb[0], advanceFromFlip);
+                     PrintFormat("%s: ✅ FMAV MODEL A (TREND RIDE + PYRAMID) verified at bar +%d/2! (holdsMid=%s, past3: dir=%d/3, imp=%s, adx=%s | close %.2f vs flipMid %.2f & EMA%d %.2f, adv %.2f)",
+                                 m_id, m_probationBars, (holdsFlipMid ? "YES" : "NO"), m_pastDirCount,
+                                 (m_pastImpulseOk ? "YES" : "NO"), (adxOk ? "YES" : "NO"),
+                                 close, m_flipMid, m_emaLen, emaBufProb[0], advanceFromFlip);
                  }
                else if(m_probationBars >= 2)
                  {
@@ -361,12 +377,13 @@ private:
                   m_isFakeEntry = true;
                   m_pyramidModel = false;
                   m_probationLots = 0.02;
-                  if(!emaOk)
-                     m_mandatoryFlipExit = true; // Cut failed wrong-EMA flip probe at bar +2
+                  bool cutNow = (!emaOk || !holdsFlipMid);
+                  if(cutNow)
+                     m_mandatoryFlipExit = true; // Cut failed flip probe at bar +2 if it lost EMA50 or Flip Midpoint
                   if(m_lastProcessed != 0)
-                     PrintFormat("%s: ⚠️ MODEL B (NON-PYRAMIDING 0.02 LOCK) selected after 2 future bars! (close %.2f vs EMA%d %.2f, adv %.2f) — no adds, %s.",
-                                 m_id, close, m_emaLen, emaBufProb[0], advanceFromFlip,
-                                 (!emaOk ? "cutting wrong-EMA probe now" : "mandatory exit on next flip"));
+                     PrintFormat("%s: ⚠️ FMAV MODEL B (NON-PYRAMID 1.0R SCALP / CUT) at bar +2! (close %.2f vs flipMid %.2f & EMA%d %.2f, adv %.2f) — %s.",
+                                 m_id, close, m_flipMid, m_emaLen, emaBufProb[0], advanceFromFlip,
+                                 (cutNow ? "cutting failed probe now (CutB)" : "100% full scalp bank at 1.0R, no adds"));
                  }
                else
                  {
@@ -473,8 +490,9 @@ public:
         m_srZones(NULL), m_srTiers(""), m_srRoomAtr(0.0), m_srConfirm(true), m_srOverride(""),
         m_lastSrAgree(-1), m_lastSrTier(""),
         m_inProbation(false), m_probationBars(0), m_isFakeEntry(false),
-        m_pyramidModel(false), m_pastImpulseOk(false), m_pastEmaAligned(false), m_pastDirCount(0),
-        m_mandatoryFlipExit(false), m_probationLots(0.0),
+        m_pyramidModel(false), m_pastImpulseOk(false), m_pastEmaAligned(false), m_pastAdxOk(false),
+        m_pastDirCount(0), m_flipMid(0.0),
+        m_mandatoryFlipExit(false), m_probationLots(0.0), m_adxHandle(INVALID_HANDLE),
         m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
         m_prevEma9(0), m_prevEma21(0), m_prevEma200(0)
      {
@@ -483,8 +501,9 @@ public:
       m_ema9Handle   = iMA(_Symbol, m_tf, 9,   0, MODE_EMA, PRICE_CLOSE);
       m_ema21Handle  = iMA(_Symbol, m_tf, 21,  0, MODE_EMA, PRICE_CLOSE);
       m_ema200Handle = iMA(_Symbol, m_tf, 200, 0, MODE_EMA, PRICE_CLOSE);
-      m_rsiHandle = iRSI(_Symbol, m_tf, 14, PRICE_CLOSE);
+      m_rsiHandle    = iRSI(_Symbol, m_tf, 14, PRICE_CLOSE);
       m_atrHandle    = iATR(_Symbol, m_tf, 14);
+      m_adxHandle    = iADX(_Symbol, m_tf, 14);
       m_htfTf        = htfTf;
       if(m_htfConfirm)
          m_htfEmaHandle = iMA(_Symbol, m_htfTf, m_htfEmaLen, 0, MODE_EMA, PRICE_CLOSE);
@@ -668,6 +687,7 @@ public:
 
    virtual bool InProbation() const override { return m_inProbation; }
    virtual bool IsFakeEntry() const override { return m_isFakeEntry; }
+   virtual bool IsPyramidModel() const override { return m_pyramidModel; }
    virtual bool MandatoryFlipExit() const override { return m_mandatoryFlipExit; }
    virtual void ResetMandatoryFlipExit() override { m_mandatoryFlipExit = false; }
    virtual double ProbationLotSize() const override { return (m_inProbation || m_isFakeEntry) ? m_probationLots : 0.0; }
@@ -680,7 +700,9 @@ public:
       m_pyramidModel = false;
       m_pastImpulseOk = false;
       m_pastEmaAligned = false;
+      m_pastAdxOk = false;
       m_pastDirCount = 0;
+      m_flipMid = 0.0;
       m_probationLots = 0.0;
       m_mandatoryFlipExit = false;
      }

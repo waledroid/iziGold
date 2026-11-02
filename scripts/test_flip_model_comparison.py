@@ -205,7 +205,9 @@ def run_model(
             # 2-Future-Bar Trade Model Evaluation (at bar +1 and bar +2 after flip entry)
             if pos["model"] == "PROBE" and bars_held in (1, 2):
                 ema_ok = (cur_px > ema50[i]) if is_buy else (cur_px < ema50[i])
+                holds_mid = (cur_px >= pos["flip_mid"]) if is_buy else (cur_px <= pos["flip_mid"])
                 e200_ok = (cur_px > ema200[i]) if is_buy else (cur_px < ema200[i])
+                adx_ok = (adx[i] >= 20.0) or (adx[i] > adx[i - 1])
                 adv = (
                     (cur_px - pos["entry_px"])
                     if is_buy
@@ -217,20 +219,20 @@ def run_model(
 
                 graduate = False
                 if bars_held == 1:
-                    if ema_ok and (
+                    if ema_ok and holds_mid and (
                         strong_exp
                         or (pos["past_ok"] and pos["past_ema"] and progressed)
                     ):
                         graduate = True
                 elif bars_held == 2:
-                    if ema_ok and adv > 0 and (pos["past_ok"] or (e200_ok and dir_bar)):
+                    if ema_ok and holds_mid and adv > 0 and (pos["past_ok"] or (e200_ok and (dir_bar or adx_ok))):
                         graduate = True
 
                 if graduate:
                     pos["model"] = "MODEL_A_PYRAMID"
                 elif bars_held == 2:
                     pos["model"] = "MODEL_B_LOCKED"
-                    if early_cut_model_b and not ema_ok:
+                    if early_cut_model_b and (not ema_ok or not holds_mid):
                         pnl = 0.0
                         for leg in pos["legs"]:
                             d = (
@@ -243,7 +245,7 @@ def run_model(
                         pos["pnl"] += pnl
                         pos["close_ts"] = t
                         pos["exit_px"] = cur_px
-                        pos["exit_reason"] = "model_b_wrong_ema_cut"
+                        pos["exit_reason"] = "model_b_fmav_cut"
                         positions.append(pos)
                         pos = None
 
@@ -296,38 +298,62 @@ def run_model(
 
                     if use_multistage_tp:
                         if not pos["tp1"] and r_mult >= 1.0:
-                            leg0 = pos["legs"][0]
-                            close_lots = round(leg0["lots"] * 0.50, 2)
-                            if close_lots >= 0.01 and leg0["lots"] - close_lots >= 0.01:
-                                leg0["lots"] = round(leg0["lots"] - close_lots, 2)
-                                pnl = (
-                                    (pos["r"] * 1.0 - spread_pts)
-                                    * close_lots
-                                    * dollar_per_lot_pt
-                                )
+                            if pos["model"] == "MODEL_B_LOCKED":
+                                # FMAV Model B Asymmetric Exit: Bank 100% of non-trending scalp at 1.0R
+                                pnl = sum((pos["r"] * 1.0 - spread_pts) * leg["lots"] * dollar_per_lot_pt for leg in pos["legs"])
                                 balance += pnl
                                 pos["pnl"] += pnl
-                            pos["tp1"] = True
-                            pos["sl"] = pos["entry_px"]
+                                pos["close_ts"] = t
+                                pos["exit_px"] = (pos["entry_px"] + pos["r"]) if is_buy else (pos["entry_px"] - pos["r"])
+                                pos["exit_reason"] = "fmav_model_b_1r_full_bank"
+                                positions.append(pos)
+                                pos = None
+                                continue
+                            elif pos["model"] == "MODEL_A_PYRAMID":
+                                # FMAV Model A Asymmetric Exit: Keep 100% of trend runner, lock SL at Breakeven
+                                pos["tp1"] = True
+                                pos["sl"] = pos["entry_px"]
+                            else:
+                                leg0 = pos["legs"][0]
+                                close_lots = round(leg0["lots"] * 0.50, 2)
+                                if close_lots >= 0.01 and leg0["lots"] - close_lots >= 0.01:
+                                    leg0["lots"] = round(leg0["lots"] - close_lots, 2)
+                                    pnl = (
+                                        (pos["r"] * 1.0 - spread_pts)
+                                        * close_lots
+                                        * dollar_per_lot_pt
+                                    )
+                                    balance += pnl
+                                    pos["pnl"] += pnl
+                                pos["tp1"] = True
+                                pos["sl"] = pos["entry_px"]
 
-                        if pos["tp1"] and not pos["tp2"] and r_mult >= 2.0:
-                            leg0 = pos["legs"][0]
-                            close_lots = round(leg0["lots"] * 0.50, 2)
-                            if close_lots >= 0.01 and leg0["lots"] - close_lots >= 0.01:
-                                leg0["lots"] = round(leg0["lots"] - close_lots, 2)
-                                pnl = (
-                                    (pos["r"] * 2.0 - spread_pts)
-                                    * close_lots
-                                    * dollar_per_lot_pt
+                        if pos is not None and pos["tp1"] and not pos["tp2"] and r_mult >= 2.0:
+                            if pos["model"] == "MODEL_A_PYRAMID":
+                                pos["tp2"] = True
+                                pos["sl"] = (
+                                    (pos["entry_px"] + pos["r"])
+                                    if is_buy
+                                    else (pos["entry_px"] - pos["r"])
                                 )
-                                balance += pnl
-                                pos["pnl"] += pnl
-                            pos["tp2"] = True
-                            pos["sl"] = (
-                                (pos["entry_px"] + pos["r"])
-                                if is_buy
-                                else (pos["entry_px"] - pos["r"])
-                            )
+                            else:
+                                leg0 = pos["legs"][0]
+                                close_lots = round(leg0["lots"] * 0.50, 2)
+                                if close_lots >= 0.01 and leg0["lots"] - close_lots >= 0.01:
+                                    leg0["lots"] = round(leg0["lots"] - close_lots, 2)
+                                    pnl = (
+                                        (pos["r"] * 2.0 - spread_pts)
+                                        * close_lots
+                                        * dollar_per_lot_pt
+                                    )
+                                    balance += pnl
+                                    pos["pnl"] += pnl
+                                pos["tp2"] = True
+                                pos["sl"] = (
+                                    (pos["entry_px"] + pos["r"])
+                                    if is_buy
+                                    else (pos["entry_px"] - pos["r"])
+                                )
 
                     # Pyramid add in profit if Model A (Pyramiding)
                     if (
@@ -522,6 +548,7 @@ def run_model(
                     "entry_px": cur_px,
                     "last_px": cur_px,
                     "entry_i": i,
+                    "flip_mid": 0.5 * (opens[i] + closes[i]),
                     "legs": [{"px": cur_px, "lots": entry_lots}],
                     "sl": (cur_px - s_dist) if is_buy_s else (cur_px + s_dist),
                     "r": s_dist,

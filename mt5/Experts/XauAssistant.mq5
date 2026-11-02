@@ -1202,6 +1202,7 @@ void ProcessBar()
       // The active lane decides whether pyramid adds are allowed this bar
       // (2026-09-07: the M15 lane rides without adds by default).
       g_trades.SetAddsAllowed(active.AllowsAdds());
+      g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
       g_trades.Manage(atrVal, active.ConditionStillTrue(basketDir == SIGNAL_NONE ? sig : basketDir), g_risk.GetCurrentAdx());
 
       // Check continuation re-entry if basket exited on heavy reversal but trend is still intact
@@ -1232,6 +1233,7 @@ void ProcessBar()
    else if(g_execMode == EXEC_MANUAL && g_trades.OpenCount() > 0 && atrVal > 0)
      {
       g_trades.SetAddsAllowed(active.AllowsAdds());
+      g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
       g_trades.Manage(atrVal, active.ConditionStillTrue(g_trades.BasketDirection()), g_risk.GetCurrentAdx());
      }
    else if(g_execMode == EXEC_MANUAL && (sig == SIGNAL_BUY || sig == SIGNAL_SELL))

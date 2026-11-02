@@ -19,6 +19,8 @@ private:
    // lane can ride without adds while the M5 lane keeps its ADR adds.
    // Global EnablePyramiding (m_pyramid) still wins when false.
    bool          m_addsAllowed;
+   bool          m_isModelA;
+   bool          m_isModelB;
    int           m_maxPos;
    double        m_addTriggerAtr, m_firstAddTriggerAtr, m_targetPct, m_stopAtrMult;
    double        m_trailLockPct, m_trailActivateR;
@@ -341,6 +343,8 @@ public:
       m_trailLockPct = trailLockPct; m_trailActivateR = trailActivateR;
       m_sink = sink;
       m_addsAllowed = true;
+      m_isModelA = false;
+      m_isModelB = false;
       m_trade.SetExpertMagicNumber(magic);
       m_ratios[0] = 1.0; m_ratios[1] = 0.7; m_ratios[2] = 0.4;
       m_partialScaleOutEnabled = true;
@@ -504,6 +508,7 @@ public:
    // either way (rendered verbatim into the Telegram edit).
    // Called by the EA before each Manage() with the active lane's answer.
     void SetAddsAllowed(bool v) { m_addsAllowed = v; }
+    void SetTradeModel(bool isModelA, bool isModelB) { m_isModelA = isModelA; m_isModelB = isModelB; }
     void SetProfitTargetPct(double value) { if(value >= 0.0) m_targetPct = value; }
 
    bool MoveStopsTight(string &detail)
@@ -928,31 +933,49 @@ public:
                  }
                if(oldestTk > 0 && oldestVol > 0)
                  {
-                  double closeVol = ClampToVolume(oldestVol * m_partialScaleOutPct);
-                  if(closeVol > 0 && closeVol < oldestVol)
+                  if(m_isModelB && !hitSrWall)
                     {
-                     if(m_trade.PositionClosePartial(oldestTk, closeVol))
-                       {
-                        GlobalVariableSet(PartialTakenKey(), 1);
-                        string pReason = hitSrWall ? StringFormat("S/R wall (%s) partial scale-out", wallTier)
-                                                   : "1.5R partial scale-out";
-                        PrintFormat("TradeManager: %s executed #%I64u vol %.2f", pReason, oldestTk, closeVol);
-                        m_trade.PositionModify(oldestTk, oldestOpenPx, PositionGetDouble(POSITION_TP));
-                        if(m_sink != NULL)
-                          {
-                           string dir = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
-                           m_sink.OnTradeEvent("partial_close", dir, closeVol, currentPx, oldestOpenPx,
-                                               pReason, (long)oldestTk, 0.0,
-                                               BasketTargetPrice(), true, CurrentEntryModeStr());
-                          }
-                       }
+                     // FMAV Pillar 3 (Model B Asymmetric Exit): Bank 100% of non-trending scalp at 1.0R
+                     GlobalVariableSet(PartialTakenKey(), 3);
+                     CloseAll(StringFormat("FMAV Model B 1.0R full scalp bank (%.1fR)", m_partialScaleOutR));
+                     return;
                     }
-                  else if(oldestVol <= 0.01)
+                  if(m_isModelA && !hitSrWall)
                     {
-                     // Cannot split minimum lot (0.01); protect trade by moving SL to Breakeven
+                     // FMAV Pillar 3 (Model A Asymmetric Exit): Keep 100% of trend runner, lock SL at Breakeven
                      GlobalVariableSet(PartialTakenKey(), 1);
                      m_trade.PositionModify(oldestTk, oldestOpenPx, PositionGetDouble(POSITION_TP));
-                     PrintFormat("TradeManager: breakeven stop set on #%I64u at %.2f (vol=%.2f)", oldestTk, oldestOpenPx, oldestVol);
+                     PrintFormat("TradeManager: FMAV Model A 1.0R breakeven lock set on #%I64u at %.2f (100%% runner kept for trend ride)",
+                                 oldestTk, oldestOpenPx);
+                    }
+                  else
+                    {
+                     double closeVol = ClampToVolume(oldestVol * m_partialScaleOutPct);
+                     if(closeVol > 0 && closeVol < oldestVol)
+                       {
+                        if(m_trade.PositionClosePartial(oldestTk, closeVol))
+                          {
+                           GlobalVariableSet(PartialTakenKey(), 1);
+                           string pReason = hitSrWall ? StringFormat("S/R wall (%s) partial scale-out", wallTier)
+                                                      : "1.5R partial scale-out";
+                           PrintFormat("TradeManager: %s executed #%I64u vol %.2f", pReason, oldestTk, closeVol);
+                           m_trade.PositionModify(oldestTk, oldestOpenPx, PositionGetDouble(POSITION_TP));
+                           if(m_sink != NULL)
+                             {
+                              string dir = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+                              m_sink.OnTradeEvent("partial_close", dir, closeVol, currentPx, oldestOpenPx,
+                                                  pReason, (long)oldestTk, 0.0,
+                                                  BasketTargetPrice(), true, CurrentEntryModeStr());
+                             }
+                          }
+                       }
+                     else if(oldestVol <= 0.01)
+                       {
+                        // Cannot split minimum lot (0.01); protect trade by moving SL to Breakeven
+                        GlobalVariableSet(PartialTakenKey(), 1);
+                        m_trade.PositionModify(oldestTk, oldestOpenPx, PositionGetDouble(POSITION_TP));
+                        PrintFormat("TradeManager: breakeven stop set on #%I64u at %.2f (vol=%.2f)", oldestTk, oldestOpenPx, oldestVol);
+                       }
                     }
                  }
               }
@@ -994,35 +1017,38 @@ public:
                  }
                if(oldestTk > 0 && oldestVol > 0)
                  {
-                  double closeVol = ClampToVolume(oldestVol * m_partialScaleOutPct2);
-                  if(closeVol > 0 && closeVol < oldestVol)
+                  if(m_isModelA || oldestVol <= 0.01)
                     {
-                     if(m_trade.PositionClosePartial(oldestTk, closeVol))
-                       {
-                        GlobalVariableSet(PartialTakenKey(), 2);
-                        double newSl = (ptype == POSITION_TYPE_BUY) ? (oldestOpenPx + m_partialScaleOutR * initR)
-                                                                    : (oldestOpenPx - m_partialScaleOutR * initR);
-                        m_trade.PositionModify(oldestTk, newSl, PositionGetDouble(POSITION_TP));
-                        PrintFormat("TradeManager: TP2 (%.1fR) executed #%I64u vol %.2f (SL locked at %.2f)",
-                                    m_partialScaleOutR2, oldestTk, closeVol, newSl);
-                        if(m_sink != NULL)
-                          {
-                           string dir = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
-                           m_sink.OnTradeEvent("tp2_close", dir, closeVol, currentPx, oldestOpenPx,
-                                               StringFormat("TP2 (%.1fR) profit lock", m_partialScaleOutR2),
-                                               (long)oldestTk, 0.0, BasketTargetPrice(), true, CurrentEntryModeStr());
-                          }
-                       }
-                    }
-                  else if(oldestVol <= 0.01)
-                    {
-                     // Minimum lot (0.01) remaining after TP1: lock runner SL at +1.0R
+                     // FMAV Model A (or minimum 0.01 lot runner): keep 100% of trend runner, lock SL at +1.0R
                      GlobalVariableSet(PartialTakenKey(), 2);
                      double newSl = (ptype == POSITION_TYPE_BUY) ? (oldestOpenPx + m_partialScaleOutR * initR)
                                                                  : (oldestOpenPx - m_partialScaleOutR * initR);
                      m_trade.PositionModify(oldestTk, newSl, PositionGetDouble(POSITION_TP));
                      PrintFormat("TradeManager: TP2 (%.1fR) +1.0R stop lock set on #%I64u at %.2f (vol=%.2f)",
                                  m_partialScaleOutR2, oldestTk, newSl, oldestVol);
+                    }
+                  else
+                    {
+                     double closeVol = ClampToVolume(oldestVol * m_partialScaleOutPct2);
+                     if(closeVol > 0 && closeVol < oldestVol)
+                       {
+                        if(m_trade.PositionClosePartial(oldestTk, closeVol))
+                          {
+                           GlobalVariableSet(PartialTakenKey(), 2);
+                           double newSl = (ptype == POSITION_TYPE_BUY) ? (oldestOpenPx + m_partialScaleOutR * initR)
+                                                                       : (oldestOpenPx - m_partialScaleOutR * initR);
+                           m_trade.PositionModify(oldestTk, newSl, PositionGetDouble(POSITION_TP));
+                           PrintFormat("TradeManager: TP2 (%.1fR) executed #%I64u vol %.2f (SL locked at %.2f)",
+                                       m_partialScaleOutR2, oldestTk, closeVol, newSl);
+                           if(m_sink != NULL)
+                             {
+                              string dir = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+                              m_sink.OnTradeEvent("tp2_close", dir, closeVol, currentPx, oldestOpenPx,
+                                                  StringFormat("TP2 (%.1fR) profit lock", m_partialScaleOutR2),
+                                                  (long)oldestTk, 0.0, BasketTargetPrice(), true, CurrentEntryModeStr());
+                             }
+                          }
+                       }
                     }
                  }
               }
