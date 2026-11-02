@@ -128,19 +128,12 @@ exit time (or current candle while open), with central glassmorphic Risk/Reward 
 Visual entry arrowheads are explicitly painted on both MT5 and web charts: a yellow arrowhead facing up
 (BUY) positioned below the entry candle (`Low - 0.5 * ATR`), and a pink arrowhead facing down
 (SELL) positioned above the candle (`High + 0.5 * ATR`).
-Entry timing incorporates a dual-speed confirmation engine:
-1. Fast-Track Momentum Impulse: If the HalfTrend flip bar displays a sharp directional body or advance
-   $\ge 1.0\times\text{ATR}(14)$ (including preceding bar momentum and 2-bar thrust), the EA enters immediately
-   at the flip point without waiting.
-   - **Probation & Fake Entry Guard (2026-10-30):** If an impulse BUY flip occurs while candle close is below EMA50
-     (or SELL flip above EMA50), the trade enters under a 3-bar probation with lots capped at 0.02.
-   - If price clears to the trend side of EMA50 within 3 closed bars, probation clears and graduates to normal status.
-   - If 3 consecutive closed bars remain on the wrong side of EMA50, it is declared a **Fake Entry**: position is frozen
-     strictly at 0.02 lots, all pyramid adds are disabled, and on the very next HalfTrend flip, an immediate mandatory exit
-     flattens the 0.02 position with zero delay.
-   - If the subsequent opposite flip is aligned with EMA50 (e.g. SELL flip closes still under EMA50), the EA enters
-     strongly with normal risk and pyramid adds enabled.
-2. Patient Waiting: In normal tape, it observes the standard `ConfirmCloses` waiting window with EMA clearance.
+Entry timing on `labBot` (2026-11-02) uses the **Immediate 0.02 Flip Entry + 3-Past-Candles & 2-Future-Events Trade Model Selector**:
+1. **Immediate 0.02 Probe on Every Flip:** Every HalfTrend flip (`m_trend != prevTrend`) immediately confirms and enters `0.02` lots at the close of the first flip candle (`Bar 0`), eliminating post-flip waiting delays.
+2. **3-Past-Candles Assessment (`Bar -2, Bar -1, Bar 0`):** At the flip candle, the strategy reads the 3 candles leading into the flip (`m_pastDirCount`, `m_pastImpulseOk` at $\ge 0.6\times\text{ATR}$ body/move or $\ge 1.0\times\text{ATR}$ 3-bar displacement, and `m_pastEmaAligned`).
+3. **2-Future-Events Trade Model Selector (`Bar +1, Bar +2`):** Across the next 2 closed bars after entry:
+   - **Model A — Pyramiding (`m_pyramidModel = true`):** Selected at `Bar +1` (if on trend side of EMA with $\ge 0.5\times\text{ATR}$ expansion or strong 3-past-candle alignment + progress) or at `Bar +2` (if on trend side of EMA with directional progress). Unlocks `1.0 × ATR` pyramid adds (`AllowsAdds() = true`) alongside Multi-Stage TP (`1.0R` 50% bank + BE stop, `2.0R` 25% bank + `+1.0R` stop, runner).
+   - **Model B — Non-Pyramiding / Locked 0.02 (`m_isFakeEntry = true`):** Selected if price fails to clear EMA or stalls after `Bar +2`. Freezes the position at `0.02` lots, disables all pyramid adds (`AllowsAdds() = false`), and arms an immediate mandatory exit (`m_mandatoryFlipExit = true`) on the very next HalfTrend flip.
 Macro EMA-200 alignment operates adaptively rather than refusing trades: trend-aligned trades use standard 1.0x risk
 and 1.5R targets, while counter-macro trades use 0.5x risk and 1.0R scalp targets.
 Bitcoin trading operates 24/7/365 without server hour restrictions, and the cockpit/Telegram snapshot auto-routes

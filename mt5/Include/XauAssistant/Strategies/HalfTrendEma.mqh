@@ -130,10 +130,14 @@ private:
    ENUM_SIGNAL m_lastRawSignal;
    string      m_lastRefusalReason;
 
-   // Probation and fake entry state for FAST-TRACK impulse setups
+   // Immediate 0.02 Flip Entry + 3-Past-Candles & 2-Future-Events Trade Model Selector
    bool        m_inProbation;
    int         m_probationBars;
    bool        m_isFakeEntry;
+   bool        m_pyramidModel;
+   bool        m_pastImpulseOk;
+   bool        m_pastEmaAligned;
+   int         m_pastDirCount;
    bool        m_mandatoryFlipExit;
    double      m_probationLots;
 
@@ -238,7 +242,7 @@ private:
       double barHigh = iHigh(_Symbol, m_tf, shift);
       if(m_trend != prevTrend)
         {
-         // If prior entry was in probation or declared fake, arm mandatory exit on this flip!
+         // If prior entry was in 2-bar probation or locked in Model B (non-pyramiding), arm mandatory exit on this flip!
          if(m_isFakeEntry || m_inProbation)
            {
             m_mandatoryFlipExit = true;
@@ -246,84 +250,61 @@ private:
                Print(m_id + ": 🚨 MANDATORY FLIP EXIT armed — closing previous counter-trend position immediately on this HalfTrend flip!");
            }
 
-         // Reset cycle tracking for new trend
-         m_inProbation = false;
-         m_probationBars = 0;
-         m_isFakeEntry = false;
-         m_probationLots = 0.0;
+         // Reset cycle tracking and IMMEDIATELY enter 0.02 lots at the close of this first flip candle!
          m_fired = false;   // a flip re-arms the once-per-trend entry
          m_signalDead = false;
          m_barsSinceFlip = 0;                   // this IS the arrow bar
          m_extreme = (m_trend == 0) ? barLow : barHigh;
          m_consecAbove = 0; m_consecBelow = 0;  // restart EMA count after flip
-         m_confirmShift = 0; m_confirmClose = 0; m_confirmTime = 0; m_confirmEma200 = 0;
-         m_confirmRsi = -1;
 
-         // Check for sharp significant >= 1.0 ATR impulse before/at the flip point
-         // Also check previous bar / 2-bar move leading into the flip point to ensure no delayed triggers
+         m_confirmShift = shift;
+         m_confirmClose = close;
+         m_confirmTime  = iTime(_Symbol, m_tf, shift);
+         double e200Buf[];
+         m_confirmEma200 = (CopyBuffer(m_ema200Handle, 0, shift, 1, e200Buf) == 1) ? e200Buf[0] : 0.0;
+         double rsiBuf[];
+         m_confirmRsi = (m_rsiHandle != INVALID_HANDLE && CopyBuffer(m_rsiHandle, 0, shift, 1, rsiBuf) == 1) ? rsiBuf[0] : -1.0;
+
+         // Read the immediate 3 past candles (shift, shift+1, shift+2) at the flip point
          double atrBuf[];
          double atrVal = (CopyBuffer(m_atrHandle, 0, shift, 1, atrBuf) == 1) ? atrBuf[0] : 0.0;
-         double openPrice = iOpen(_Symbol, m_tf, shift);
-         double dirBody = (m_trend == 0) ? (close - openPrice) : (openPrice - close);
-         double prevClose = iClose(_Symbol, m_tf, shift + 1);
-         double prevOpen = iOpen(_Symbol, m_tf, shift + 1);
-         double prevPrevClose = iClose(_Symbol, m_tf, shift + 2);
-         double dirMove = (m_trend == 0) ? (close - prevClose) : (prevClose - close);
-         double dirBodyPrev = (m_trend == 0) ? (prevClose - prevOpen) : (prevOpen - prevClose);
-         double dirMove2Bar = (m_trend == 0) ? (close - prevPrevClose) : (prevPrevClose - close);
+         double o0 = iOpen(_Symbol, m_tf, shift);
+         double c1 = iClose(_Symbol, m_tf, shift + 1);
+         double o1 = iOpen(_Symbol, m_tf, shift + 1);
+         double c2 = iClose(_Symbol, m_tf, shift + 2);
+         double o2 = iOpen(_Symbol, m_tf, shift + 2);
 
-         bool sharpImpulse = (atrVal > 0.0 && (dirBody >= 1.0 * atrVal || dirMove >= 1.0 * atrVal ||
-                                               dirBodyPrev >= 1.0 * atrVal || dirMove2Bar >= 1.2 * atrVal));
+         double dirBody0  = (m_trend == 0) ? (close - o0) : (o0 - close);
+         double dirMove1  = (m_trend == 0) ? (close - c1) : (c1 - close);
+         double dirMove3  = (m_trend == 0) ? (close - o2) : (o2 - close);
+         double dirClose2 = (m_trend == 0) ? (close - c2) : (c2 - close);
 
-         if(sharpImpulse)
-           {
-            m_confirmShift = shift; m_confirmClose = close; m_confirmTime = iTime(_Symbol, m_tf, shift);
-            double e200Buf[];
-            m_confirmEma200 = (CopyBuffer(m_ema200Handle, 0, shift, 1, e200Buf) == 1) ? e200Buf[0] : 0.0;
-            double rsiBuf[];
-            m_confirmRsi = (m_rsiHandle != INVALID_HANDLE && CopyBuffer(m_rsiHandle, 0, shift, 1, rsiBuf) == 1) ? rsiBuf[0] : -1.0;
-            m_barsSinceFlip = m_confirm;
+         int dirCount = 0;
+         if((m_trend == 0 && close > o0) || (m_trend == 1 && close < o0)) dirCount++;
+         if((m_trend == 0 && c1 > o1)    || (m_trend == 1 && c1 < o1))    dirCount++;
+         if((m_trend == 0 && c2 > o2)    || (m_trend == 1 && c2 < o2))    dirCount++;
+         m_pastDirCount = dirCount;
 
-            // Check if flip happened on the wrong side of EMA
-            double emaBufCheck[];
-            if(CopyBuffer(m_emaHandle, 0, shift, 1, emaBufCheck) == 1)
-              {
-               bool wrongSide = (m_trend == 0) ? (close < emaBufCheck[0]) : (close > emaBufCheck[0]);
-               if(wrongSide)
-                 {
-                  m_inProbation = true;
-                  m_probationBars = 0;
-                  m_isFakeEntry = false;
-                  m_probationLots = 0.02; // Locked at 0.02 lots per user instruction
-                  if(m_lastProcessed != 0)
-                     PrintFormat("%s: ⚡ FAST-TRACK impulse flip on WRONG side of EMA%d (price %.2f vs EMA %.2f) — starting 3-bar probation (0.02 lot ceiling)",
-                                 m_id, m_emaLen, close, emaBufCheck[0]);
-                 }
-               else
-                 {
-                  m_inProbation = false;
-                  m_probationLots = 0.0;
-                  if(m_lastProcessed != 0)
-                     PrintFormat("%s: ⚡ FAST-TRACK impulse flip ALIGNED with EMA%d (price %.2f vs EMA %.2f) — strong entry!",
-                                 m_id, m_emaLen, close, emaBufCheck[0]);
-                 }
-              }
-            else
-              {
-               m_inProbation = false;
-               m_probationLots = 0.0;
-              }
+         m_pastImpulseOk = (atrVal > 0.0 && (dirBody0 >= 0.6 * atrVal || dirMove1 >= 0.6 * atrVal ||
+                                             dirMove3 >= 1.0 * atrVal || (dirCount >= 2 && dirClose2 > 0.0)));
 
-            if(m_lastProcessed != 0)
-               Print(m_id + ": ⚡ FAST-TRACK entry armed at flip point — sharp impulse advance (≥ 1.0 ATR)");
-           }
-         else if(m_lastProcessed != 0)   // live bar, not warm-up backfill
-            Print(m_id + ": HalfTrend flip to ",
-                  m_trend == 0 ? "UP (blue)" : "DOWN (red)",
-                  " — strict window armed: the entry bar (", m_confirm,
-                  " waiting bar(s) after the arrow) must OPEN ",
-                  m_trend == 0 ? "above" : "below", " EMA", m_emaLen,
-                  " (else the signal is ignored until the next flip)");
+         double emaBufCheck[];
+         m_pastEmaAligned = false;
+         if(CopyBuffer(m_emaHandle, 0, shift, 1, emaBufCheck) == 1)
+            m_pastEmaAligned = (m_trend == 0) ? (close >= emaBufCheck[0]) : (close <= emaBufCheck[0]);
+
+         // Start 2-future-bar evaluation window with immediate 0.02 lot probe entry
+         m_inProbation = true;
+         m_probationBars = 0;
+         m_isFakeEntry = false;
+         m_pyramidModel = false;
+         m_probationLots = 0.02;
+
+         if(m_lastProcessed != 0)
+            PrintFormat("%s: ⚡ IMMEDIATE 0.02 FLIP ENTRY armed on %s flip at %.2f | 3-past-candles: dir=%d/3, impulse=%s, EMA%d_aligned=%s -> observing next 2 bars to pick Trade Model",
+                        m_id, (m_trend == 0 ? "UP (BUY)" : "DOWN (SELL)"), close,
+                        m_pastDirCount, (m_pastImpulseOk ? "YES" : "NO"),
+                        m_emaLen, (m_pastEmaAligned ? "YES" : "NO"));
         }
       else
         {
@@ -331,35 +312,67 @@ private:
                                     : MathMax(m_extreme, barHigh);
          m_barsSinceFlip++;
 
-         // Monitor probation across consecutive closed bars
+         // Observe the immediate 2 future events (bars +1 and +2) to pick Trade Model (Pyramiding vs Non-Pyramiding)
          if(m_inProbation && !m_isFakeEntry)
            {
             double emaBufProb[];
             if(CopyBuffer(m_emaHandle, 0, shift, 1, emaBufProb) == 1)
               {
                m_probationBars++;
-               bool wrongSide = (m_trend == 0) ? (close < emaBufProb[0]) : (close > emaBufProb[0]);
-               if(!wrongSide)
+               double atrBufProb[];
+               double atrProb = (CopyBuffer(m_atrHandle, 0, shift, 1, atrBufProb) == 1) ? atrBufProb[0] : 0.0;
+               double openProb = iOpen(_Symbol, m_tf, shift);
+               bool emaOk = (m_trend == 0) ? (close > emaBufProb[0]) : (close < emaBufProb[0]);
+               double ema200Prob[];
+               bool e200Ok = true;
+               if(m_ema200Handle != INVALID_HANDLE && CopyBuffer(m_ema200Handle, 0, shift, 1, ema200Prob) == 1 && ema200Prob[0] > 0)
+                  e200Ok = (m_trend == 0) ? (close > ema200Prob[0]) : (close < ema200Prob[0]);
+               double advanceFromFlip = (m_trend == 0) ? (close - m_confirmClose) : (m_confirmClose - close);
+               bool dirCandle = (m_trend == 0) ? (close > openProb) : (close < openProb);
+               bool progressed = (advanceFromFlip > 0.0) || dirCandle;
+               bool strongExpansion = (atrProb > 0.0 && advanceFromFlip >= 0.35 * atrProb);
+
+               bool graduate = false;
+               if(m_probationBars == 1)
+                 {
+                  if(emaOk && (strongExpansion || (m_pastImpulseOk && m_pastEmaAligned && progressed)))
+                     graduate = true;
+                 }
+               else if(m_probationBars >= 2)
+                 {
+                  if(emaOk && advanceFromFlip > 0.0 && (m_pastImpulseOk || (e200Ok && dirCandle)))
+                     graduate = true;
+                 }
+
+               if(graduate)
                  {
                   m_inProbation = false;
+                  m_isFakeEntry = false;
+                  m_pyramidModel = true;
                   m_probationLots = 0.0;
                   if(m_lastProcessed != 0)
-                     PrintFormat("%s: ✅ Probation PASSED at bar %d! Price cleared EMA%d (%.2f vs %.2f) — graduated to normal basket.",
-                                 m_id, m_probationBars, m_emaLen, close, emaBufProb[0]);
+                     PrintFormat("%s: ✅ MODEL A (PYRAMIDING) selected at bar +%d/2! (past3: dir=%d/3, imp=%s, ema0=%s | close %.2f vs EMA%d %.2f, adv %.2f)",
+                                 m_id, m_probationBars, m_pastDirCount, (m_pastImpulseOk ? "YES" : "NO"),
+                                 (m_pastEmaAligned ? "YES" : "NO"), close, m_emaLen, emaBufProb[0], advanceFromFlip);
                  }
-               else if(m_probationBars >= 3)
+               else if(m_probationBars >= 2)
                  {
+                  m_inProbation = false;
                   m_isFakeEntry = true;
+                  m_pyramidModel = false;
                   m_probationLots = 0.02;
+                  if(!emaOk)
+                     m_mandatoryFlipExit = true; // Cut failed wrong-EMA flip probe at bar +2
                   if(m_lastProcessed != 0)
-                     PrintFormat("%s: ⚠️ FAKE ENTRY DECLARED! 3 consecutive closes remained wrong-side of EMA%d (last %.2f vs %.2f) — locked at 0.02 lot, all adds disabled, will exit at next flip.",
-                                 m_id, m_emaLen, close, emaBufProb[0]);
+                     PrintFormat("%s: ⚠️ MODEL B (NON-PYRAMIDING 0.02 LOCK) selected after 2 future bars! (close %.2f vs EMA%d %.2f, adv %.2f) — no adds, %s.",
+                                 m_id, close, m_emaLen, emaBufProb[0], advanceFromFlip,
+                                 (!emaOk ? "cutting wrong-EMA probe now" : "mandatory exit on next flip"));
                  }
                else
                  {
                   if(m_lastProcessed != 0)
-                     PrintFormat("%s: ⏳ Probation bar %d/3: still on wrong side of EMA%d (%.2f vs %.2f)...",
-                                 m_id, m_probationBars, m_emaLen, close, emaBufProb[0]);
+                     PrintFormat("%s: ⏳ Trade Model eval bar %d/2: observing follow-through (close %.2f vs EMA%d %.2f, adv %.2f)...",
+                                 m_id, m_probationBars, close, m_emaLen, emaBufProb[0], advanceFromFlip);
                  }
               }
            }
@@ -371,73 +384,6 @@ private:
         {
          if(close > emaBuf[0])      { m_consecAbove++; m_consecBelow = 0; }
          else if(close < emaBuf[0]) { m_consecBelow++; m_consecAbove = 0; }
-         // STRICT 3-BAR WINDOW (owner's rule, 2026-08-17): the arrow bar,
-         // then m_confirm waiting bar(s); the entry bar is the NEXT one and
-         // it must OPEN on the trend's side of the EMA — i.e. the LAST
-         // waiting bar must CLOSE there (open == previous close). This is
-         // decided exactly ONCE, when that waiting bar closes. Pass ->
-         // confirm recorded (entry fires on this closed bar = the entry
-         // bar's open). Fail -> the signal is DEAD until the next flip; a
-         // later drift across the EMA never revives it. m_consec* stay only
-         // as diagnostics/paint inputs.
-         if(!m_signalDead && m_confirmShift == 0 && m_barsSinceFlip == m_confirm)
-           {
-            // Confirm-quality clearance (owner 2026-09-01): the decision
-            // close must clear the EMA by K x ATR(14), not merely sit on
-            // the right side — a confirm "hanging on the line" dies like a
-            // wrong-side one. 0 = off (M5 lane keeps the plain side test).
-            // Sweep (17-mo, M15 FIXED, EMA-50, 1.75 ATR): K=0.3 -> net
-            // -0.9%, max dd -10%, dd lower in BOTH halves, win% 40.4->41.3.
-            double clearMargin = 0.0;
-            if(m_confirmClearAtr > 0)
-              {
-               double atrBuf[];
-               if(CopyBuffer(m_atrHandle, 0, shift, 1, atrBuf) == 1)
-                  clearMargin = m_confirmClearAtr * atrBuf[0];
-              }
-            bool ok = (m_trend == 0) ? (close > emaBuf[0] + clearMargin)
-                                     : (close < emaBuf[0] - clearMargin);
-            if(ok)
-              {
-               m_confirmShift = shift; m_confirmClose = close; m_confirmTime = iTime(_Symbol, m_tf, shift);
-               // Same instant as m_confirmClose -- read the OWN-timeframe
-               // EMA200 (already built for painting) at this same shift, not
-               // "now", so a later Evaluate() call (or a catch-up entry
-               // firing bars after the confirm) still judges the bar that
-               // actually decided, not whatever the EMA reads today.
-               double e200Buf[];
-               m_confirmEma200 = (CopyBuffer(m_ema200Handle, 0, shift, 1, e200Buf) == 1) ? e200Buf[0] : 0.0;
-               double rsiBuf[];
-               m_confirmRsi = (m_rsiHandle != INVALID_HANDLE
-                               && CopyBuffer(m_rsiHandle, 0, shift, 1, rsiBuf) == 1)
-                              ? rsiBuf[0] : -1.0;
-              }
-            else
-              {
-               m_signalDead = true;
-               if(m_lastProcessed != 0)
-                 {
-                  // Two distinct refusal reasons, named precisely (owner
-                  // 2026-09-02: the old message said "without clearing"
-                  // even for an outright wrong-side close): sideOk means
-                  // the close was on the trend's side but hung inside the
-                  // clearance margin; !sideOk is the plain wrong-side case.
-                  bool sideOk = (m_trend == 0) ? (close > emaBuf[0])
-                                               : (close < emaBuf[0]);
-                  if(sideOk && clearMargin > 0)
-                     Print(m_id + ": ", m_trend == 0 ? "BUY" : "SELL",
-                           " arrow — confirm close hangs on EMA", m_emaLen,
-                           StringFormat(": clears by %.2f, needs %.2f (%.1f x ATR)",
-                                        MathAbs(close - emaBuf[0]), clearMargin, m_confirmClearAtr),
-                           ": signal ignored until next flip");
-                  else
-                     Print(m_id + ": ", m_trend == 0 ? "BUY" : "SELL",
-                           " arrow — entry bar would open on the wrong side of EMA",
-                           m_emaLen, " (", DoubleToString(close, 2), " vs ",
-                           DoubleToString(emaBuf[0], 2), "): signal ignored until next flip");
-                 }
-              }
-           }
         }
       PaintBar(shift, haveEma ? emaBuf[0] : 0);
      }
@@ -527,6 +473,7 @@ public:
         m_srZones(NULL), m_srTiers(""), m_srRoomAtr(0.0), m_srConfirm(true), m_srOverride(""),
         m_lastSrAgree(-1), m_lastSrTier(""),
         m_inProbation(false), m_probationBars(0), m_isFakeEntry(false),
+        m_pyramidModel(false), m_pastImpulseOk(false), m_pastEmaAligned(false), m_pastDirCount(0),
         m_mandatoryFlipExit(false), m_probationLots(0.0),
         m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
         m_prevEma9(0), m_prevEma21(0), m_prevEma200(0)
@@ -707,11 +654,12 @@ public:
         }
      }
 
-   // Pyramid adds: the input decides unless the service override says
-   // otherwise; an ineligible lane (M5) always answers from its input.
+   // Pyramid adds: controlled by the 3-past + 2-future Trade Model Selector
+   // (Model A = m_pyramidModel true -> pyramiding unlocked; Model B = m_isFakeEntry -> locked 0.02, no adds).
    virtual bool AllowsAdds() override
      {
       if(m_inProbation || m_isFakeEntry) return false;
+      if(m_pyramidModel) return true;
       if(!m_addsEligible) return m_allowAdds;
       if(m_addsOverride == "off") return false;
       if(m_addsOverride == "on")  return true;
@@ -729,6 +677,10 @@ public:
       m_inProbation = false;
       m_probationBars = 0;
       m_isFakeEntry = false;
+      m_pyramidModel = false;
+      m_pastImpulseOk = false;
+      m_pastEmaAligned = false;
+      m_pastDirCount = 0;
       m_probationLots = 0.0;
       m_mandatoryFlipExit = false;
      }
@@ -887,26 +839,14 @@ public:
            }
          if(!htfOk && HtfEnforced())
            {
-            m_lastRefusalReason = StringFormat("HTF disagrees (%s price %s vs EMA%d)",
-                                               EnumToString(m_htfTf),
-                                               DoubleToString(m_confirmClose, 2),
-                                               m_htfEmaLen);
             Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  " refused — ", m_lastRefusalReason);
-            return SIGNAL_NONE;
+                  " — ", EnumToString(m_htfTf), " DISAGREES -> entering 0.02 probe anyway (2-bar Trade Model Selector will decide graduation)");
            }
-         // RSI 70/30 gate (owner "go" 2026-09-07): enforced on the M15 lane
-         // by default; the verdict above is already recorded for the report
-         // whether or not this refuses. Refusal spends the flip like every
-         // other gate (m_fired is already true).
          if(m_lastRsiAgree == 0 && RsiEnforced())
            {
-            m_lastRefusalReason = StringFormat("RSI(14) at %s (%s)",
-                                               DoubleToString(m_confirmRsi, 1),
-                                               (wanted == SIGNAL_BUY ? ">=70 overbought" : "<=30 oversold"));
             Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  " refused — ", m_lastRefusalReason);
-            return SIGNAL_NONE;
+                  " — RSI(14) at ", DoubleToString(m_confirmRsi, 1),
+                  " DISAGREES -> entering 0.02 probe anyway (2-bar Trade Model Selector will decide graduation)");
            }
          // S/R wall: report-only; S/R walls never block entry (S/R acts as exit/de-risker during trade travel)
          if(m_lastSrAgree == 0)
@@ -934,8 +874,16 @@ public:
       double emaBuf[];
       if(CopyBuffer(m_emaHandle, 0, 1, 1, emaBuf) != 1) return false;
       double close = iClose(_Symbol, m_tf, 1);
-      if(dir == SIGNAL_BUY)  return m_trend == 0 && close > emaBuf[0];
-      if(dir == SIGNAL_SELL) return m_trend == 1 && close < emaBuf[0];
+      double open1 = iOpen(_Symbol, m_tf, 1);
+      double high1 = iHigh(_Symbol, m_tf, 1);
+      double low1  = iLow(_Symbol, m_tf, 1);
+      double atrBuf[];
+      double atr = (CopyBuffer(m_atrHandle, 0, 1, 1, atrBuf) == 1) ? atrBuf[0] : 0.0;
+      double oppWick = (dir == SIGNAL_BUY) ? (high1 - close) : (close - low1);
+      bool dirCandle = (dir == SIGNAL_BUY) ? (close > open1) : (close < open1);
+      bool wickOk = (atr <= 0.0) || (oppWick < 0.75 * atr);
+      if(dir == SIGNAL_BUY)  return m_trend == 0 && close > emaBuf[0] && dirCandle && wickOk;
+      if(dir == SIGNAL_SELL) return m_trend == 1 && close < emaBuf[0] && dirCandle && wickOk;
       return false;
      }
 

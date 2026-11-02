@@ -1014,6 +1014,16 @@ public:
                           }
                        }
                     }
+                  else if(oldestVol <= 0.01)
+                    {
+                     // Minimum lot (0.01) remaining after TP1: lock runner SL at +1.0R
+                     GlobalVariableSet(PartialTakenKey(), 2);
+                     double newSl = (ptype == POSITION_TYPE_BUY) ? (oldestOpenPx + m_partialScaleOutR * initR)
+                                                                 : (oldestOpenPx - m_partialScaleOutR * initR);
+                     m_trade.PositionModify(oldestTk, newSl, PositionGetDouble(POSITION_TP));
+                     PrintFormat("TradeManager: TP2 (%.1fR) +1.0R stop lock set on #%I64u at %.2f (vol=%.2f)",
+                                 m_partialScaleOutR2, oldestTk, newSl, oldestVol);
+                    }
                  }
               }
            }
@@ -1239,8 +1249,7 @@ public:
       int maxAllowedPos = (bmode == 2) ? AdaptiveMaxPositions(eqPyramid) : m_maxPos;
       if(!m_pyramid || !m_addsAllowed || !conditionStillTrue || n >= maxAllowedPos) return;
       if(BasketProfit() <= 0) return;               // never add in loss
-      // In HYBRID mode: require that Leg 1 has already reached Stage 1 (partial profit banked and SL at BE)
-      if(bmode == 2 && GlobalVariableGet(PartialTakenKey()) < 0.5) return;
+      // Graduated Model A (Pyramiding) baskets add at m_addTriggerAtr (1.0 ATR) intervals in profit
       ptype = -1;
       for(int i = PositionsTotal() - 1; i >= 0; i--)
          if(PositionGetTicket(i) > 0 && PositionGetInteger(POSITION_MAGIC) == m_magic &&
@@ -1251,6 +1260,8 @@ public:
       advance = (ptype == POSITION_TYPE_BUY) ? price - m_lastEntryPrice
                                              : m_lastEntryPrice - price;
       double needTriggerAtr = (n == 1) ? m_firstAddTriggerAtr : m_addTriggerAtr;
+      if(m_addsAllowed && m_addTriggerAtr > 0)
+         needTriggerAtr = m_addTriggerAtr;
       if(advance < needTriggerAtr * atr_value) return;
 
       // S/R wall guard: NEVER add into an opposing support/resistance wall
