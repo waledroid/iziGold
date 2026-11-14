@@ -221,3 +221,17 @@ def viewer_ok(init_data: str | None) -> bool:
     if not channel_id:
         return False
     return _check_membership(bot_token, channel_id, uid)
+
+
+def owner_ok(init_data: str | None) -> bool:
+    """Strict OWNER check for anything that can change trading state (the
+    mini-app BUY / SELL / FLAT dock). Deliberately ignores
+    `miniapp_dev_bypass` and channel membership: only a correctly signed,
+    fresh initData whose user id equals the owner chat id passes."""
+    if not init_data:
+        return False
+    bot_token, owner_chat_id, _channel = _resolve_credentials()
+    if not bot_token or not owner_chat_id:
+        return False
+    user = validate_init_data(init_data, bot_token, settings.miniapp_auth_max_age_s)
+    return bool(user) and str(user.get("id")) == str(owner_chat_id)

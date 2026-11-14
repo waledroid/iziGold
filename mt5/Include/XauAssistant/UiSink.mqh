@@ -83,7 +83,7 @@ public:
       // pyramided basket must not prematurely close out the box.
       if(event == "open")
         {
-         double targetR = (active != NULL) ? active.TargetRatioMultiplier() : 1.5;
+         double targetR = (active != NULL) ? active.TargetRatioMultiplier() : 1.0;
          m_boxes.OnOpen(ticket, dir, price, sl, targetR);
          if(m_vp != NULL) m_vp.DrawOnEntry(TimeCurrent(), price);
         }

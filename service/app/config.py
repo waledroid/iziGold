@@ -9,7 +9,7 @@ Unifies three sources of truth into a single coherent configuration layer:
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # BotFather-registered direct link (t.me/<bot>/<shortname>) — works in
     # channels where web_app buttons cannot; falls back to the raw public URL.
     miniapp_direct_link: str = ""
+    # Where the public mini-app process reaches the trading service for
+    # owner-authenticated actions and the per-market live snapshot. Compose
+    # overrides this to http://main:9000 (container network).
+    main_internal_url: str = "http://127.0.0.1:9000"
 
     # --- DeepSeek supervisory agent (optional, modular) --------------------
     # The agent is an ASYNC layer on top of the strategy. When disabled, or
@@ -210,12 +214,40 @@ def is_weekend_market(dt_now: datetime | None = None) -> bool:
     return False
 
 
-def is_gold_active_window(dt_now: datetime | None = None) -> bool:
+def get_broker_utc_offset_hours(dt: datetime | None = None) -> int:
+    """Return the broker server UTC offset in hours (IC Markets EET/EEST convention).
+
+    Forex/CFD brokers align daily 00:00 server time to 17:00 New York close:
+    - Summer (US DST): UTC+3 (EEST)
+    - Winter (Standard): UTC+2 (EET)
+    US DST starts 2nd Sunday in March, ends 1st Sunday in November.
+    """
+    if dt is None:
+        dt = datetime.now(timezone.utc)
+    elif dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+
+    import calendar
+    year = dt.year
+    m_cal = calendar.monthcalendar(year, 3)
+    sundays_mar = [w[6] for w in m_cal if w[6] != 0]
+    dst_start = datetime(year, 3, sundays_mar[1], 2, 0, 0, tzinfo=timezone.utc)
+
+    n_cal = calendar.monthcalendar(year, 11)
+    sundays_nov = [w[6] for w in n_cal if w[6] != 0]
+    dst_end = datetime(year, 11, sundays_nov[0], 2, 0, 0, tzinfo=timezone.utc)
+
+    return 3 if dst_start <= dt < dst_end else 2
+
+
+def is_gold_active_window(dt_now: datetime | None = None, server_offset_h: int | None = None) -> bool:
     """Return True if gold/traditional financial markets are within active trading hours.
 
     Gold is closed:
     1. During weekends (Friday 22:00 UTC to Sunday 22:00 UTC).
-    2. Daily outside 04:00 - 22:00 server time.
+    2. Daily outside 04:00 - 22:00 broker server time.
     """
     if is_weekend_market(dt_now):
         return False
@@ -226,8 +258,12 @@ def is_gold_active_window(dt_now: datetime | None = None) -> bool:
     else:
         dt_now = dt_now.astimezone(timezone.utc)
 
+    if server_offset_h is None:
+        server_offset_h = get_broker_utc_offset_hours(dt_now)
+
+    dt_server = dt_now + timedelta(hours=server_offset_h)
     start_hour, end_hour = get_trading_window()
-    hour = dt_now.hour
+    hour = dt_server.hour
     if hour < start_hour or hour >= end_hour:
         return False
     return True

@@ -4,7 +4,13 @@
 
 class CAlerts
   {
+private:
+   bool m_enablePopup;
 public:
+   CAlerts(bool enablePopup = false) : m_enablePopup(enablePopup) {}
+   void SetPopupEnabled(bool enable) { m_enablePopup = enable; }
+   bool IsPopupEnabled() const { return m_enablePopup; }
+
    void Draw(ENUM_SIGNAL sig, string grade)
      {
       if(sig == SIGNAL_NONE) return;
@@ -19,6 +25,10 @@ public:
          ObjectSetString(0, name, OBJPROP_TOOLTIP, grade);
         }
      }
-   void Notify(string text) { Alert(text); Print(text); }
+   void Notify(string text)
+     {
+      if(m_enablePopup) Alert(text);
+      Print(text);
+     }
   };
 #endif

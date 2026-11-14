@@ -57,12 +57,34 @@ def test_format_mode_is_concise_under_2s():
 
     text, kb = _format_mode(FakeApp())
     lines = text.strip().split("\n")
-    # Must be 5 lines or fewer, crisp and readable in < 2s
-    assert len(lines) <= 6
+    # Crisp table format readable in < 2s (headline + blank line + header + rule + 3 rows = 7 lines)
+    assert len(lines) <= 7
     assert "AUTO" in text
     assert "HYBRID" in text
-    assert "Gold" in text
-    assert "Bitcoin" in text
+    assert "iziGold15" in text
+    assert "iziBit5" in text
     # No wordy essay paragraphs
     assert "executes signals immediately; MANUAL sends proposals" not in text
     assert "<" not in text and ">" not in text
+
+
+def test_table_divider_is_compact_for_mobile_screens():
+    from app.tg.formatters import format_kv_table, format_grid_table, _TABLE_DIVIDER_LEN
+
+    # Verify 2-column key-value table underline does not exceed compact length
+    pairs = [("Very Long Parameter Name Here", "Very Long Value That Would Cause Line Wrapping")]
+    kv_out = format_kv_table(pairs, "LongHeaderColumnOne", "LongHeaderColumnTwo")
+    kv_lines = kv_out.split("\n")
+    divider_kv = kv_lines[1]
+    assert len(divider_kv) <= _TABLE_DIVIDER_LEN
+    assert divider_kv == "─" * _TABLE_DIVIDER_LEN
+
+    # Verify grid table underline does not exceed compact length
+    headers = ["Asset", "State", "Price", "Very Long Detail Column"]
+    rows = [["XAUUSD", "FLAT", "$2,684.50", "Waiting wave low break (< 2679.50)"]]
+    grid_out = format_grid_table(headers, rows)
+    grid_lines = grid_out.split("\n")
+    divider_grid = grid_lines[1]
+    assert len(divider_grid) <= _TABLE_DIVIDER_LEN
+    assert divider_grid == "─" * _TABLE_DIVIDER_LEN
+

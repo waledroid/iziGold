@@ -169,7 +169,7 @@ input bool   ShowMacdPanel = false;  // MACD removed from charts; true re-attach
 input group "S/R zones — three timeframe tiers drawn as outlines (spec 2026-09-05)"
 input bool   ShowSrBoxes          = true;          // draw the zone outlines on the chart (light blue support / light yellow resistance; no fill)
 input bool   SrNearestOnly        = true;          // battleground filter: draw only nearest active Resistance & Support (eliminates screen clutter)
-input bool   SrEnforceEntry       = false;         // block new entries approaching or inside opposing S/R wall (false = report-only at entry; S/R acts as approach exit)
+input bool   SrEnforceEntry       = true;          // block new entries approaching or inside opposing S/R wall (true = enforce entry/re-entry block & wait for 0.3 ATR clearance)
 input int    SrMaxSpanBars        = 40;            // max historical bars to span backwards (0 = full history; 40 keeps chart clean)
 input double SrVisualMaxHeightPts = 250;           // max visual box height in points (250 pts = $2.50 / 25 pips; 0 = uncapped)
 input string SrTiers              = "H4,H1,M15";   // tiers the verdict honours (drawing always shows all three)

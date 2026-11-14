@@ -353,6 +353,27 @@ def _cb_nav(parts, app, db, message_id):
     return (None, "unknown")
 
 
+def _cb_chart(parts, app, db, message_id):
+    target_sym = parts[2] if len(parts) >= 3 else "XAUUSD"
+    return (None, f"chart: {target_sym}")
+
+
+def _cb_alert(parts, app, db, message_id):
+    """Toggle the 15-minute idle Trade Alert listener on or off."""
+    from app.tg.formatters import _format_trade_alert
+    if len(parts) >= 2:
+        action = parts[1].strip().lower()
+        if action in ("on", "off") and db is not None and hasattr(db, "set_kv"):
+            db.set_kv("trade_alert_enabled", action)
+            if action == "on":
+                app.state.trade_alert_flat_since = time.time()
+                app.state.trade_alert_last_sent = 0.0
+    text, _ = _format_trade_alert(app)
+    enabled = (db.get_kv("trade_alert_enabled") or "on").lower() != "off" if db else True
+    toast = "🔔 15m Trade Alert ON" if enabled else "🔕 15m Trade Alert muted"
+    return (text, toast)
+
+
 CALLBACKS = {
     "mode": _cb_mode,
     "tmode": _cb_tmode,
@@ -371,6 +392,8 @@ CALLBACKS = {
     "brakereset": _cb_brakereset,
     "chan": _cb_chan,
     "nav": _cb_nav,
+    "chart": _cb_chart,
+    "alert": _cb_alert,
 }
 
 

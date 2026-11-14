@@ -12,6 +12,8 @@
 #define XAU_STRAT_HALFTREND_EMA_MQH
 #include <XauAssistant/Strategy.mqh>
 #include <XauAssistant/SrZones.mqh>
+#include <XauAssistant/Modules/FlipEntryModule.mqh>
+#include <XauAssistant/Modules/ReentryModule.mqh>
 
 class CHalfTrendEmaStrategy : public CStrategy
   {
@@ -40,6 +42,9 @@ private:
    int      m_barsSinceFlip; // 0 = the flip (arrow) bar itself
    bool     m_signalDead;    // strict window missed -> ignore until next flip
    bool     m_fired;         // one entry per Half Trend flip
+   bool     m_srBlocked;     // entry deferred by opposing S/R wall; waiting for clearance/breakthrough
+   int      m_srBlockedDir;
+   long     m_srBlockedWave;
    datetime m_lastProcessed;
 
    bool     m_catchupEnabled;
@@ -130,6 +135,11 @@ private:
    ENUM_SIGNAL m_lastRawSignal;
    string      m_lastRefusalReason;
 
+   // Continuous Trading & EMA55 Pyramiding Gate
+   long     m_waveId;
+   bool     m_emaConfirmed;
+   int      m_reentryCount;
+
    // Immediate 0.02 Flip Entry + FMAV (Flip-Midpoint + Asymmetric Exit Verifier)
    bool        m_inProbation;
    int         m_probationBars;
@@ -159,8 +169,24 @@ private:
                 color clr, int width)
      {
       if(t1 == 0 || v1 == 0 || v2 == 0) return;
+      // CRITICAL GUARD: strictly require forward chronological progression (t1 < t2).
+      // Never allow a line to be drawn backwards or span a giant loop across the chart!
+      if(t1 >= t2) return;
+      int maxGapSec = PeriodSeconds(m_tf) * 4;
+      if(t2 - t1 > maxGapSec) return;
+
       string name = prefix + (string)(long)t2;
-      if(ObjectFind(0, name) >= 0) return;
+      if(ObjectFind(0, name) >= 0)
+        {
+         // If an object with this name already exists, verify its t1/t2 points.
+         // If it was a corrupt loop line (t1 >= t2 or giant gap), delete it immediately!
+         datetime exT1 = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME, 0);
+         datetime exT2 = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME, 1);
+         if(exT1 >= exT2 || (exT2 - exT1) > maxGapSec)
+            ObjectDelete(0, name);
+         else
+            return;
+        }
       if(!ObjectCreate(0, name, OBJ_TREND, 0, t1, v1, t2, v2)) return;
       ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
       ObjectSetInteger(0, name, OBJPROP_WIDTH, width);
@@ -185,22 +211,113 @@ private:
 
    void PaintBar(int shift, double emaVal)
      {
-       if(!m_paint) return;
-       datetime bt = iTime(_Symbol, m_tf, shift);
-       double ht = (m_trend == 0) ? m_maxLowPrice : m_minHighPrice;
-       // Colours are pinned to config/chart_spec.json (single source of truth
-       // for every chart surface) -- test_chart_spec.py enforces the match.
-       color htClr = (m_trend == 0) ? C'30,144,255' : C'255,69,0';
-       DrawSeg("xau_ht_", m_prevPaintBar, m_prevHt, bt, ht, htClr, 2);
-       if(emaVal > 0)
-          DrawSeg("xau_ema_", m_prevPaintBar, m_prevEma, bt, emaVal, C'245,197,66', 2);
-       // 9/21 are context-only tints so they read on inspection without
-       // cluttering the chart
-       PaintContextEma(m_ema9Handle,   "xau_ema9_",   C'136,136,136', shift, bt, m_prevEma9);
-       PaintContextEma(m_ema21Handle,  "xau_ema21_",  C'136,136,136', shift, bt, m_prevEma21);
-       PaintContextEma(m_ema200Handle, "xau_ema200_", C'167,139,250', shift, bt, m_prevEma200);
+      if(!m_paint) return;
+      datetime bt = iTime(_Symbol, m_tf, shift);
+      if(bt == 0) return;
+
+      // If m_prevPaintBar is ahead of bt (going backwards) or gap is too large, reset anchor!
+      int maxGapSec = PeriodSeconds(m_tf) * 4;
+      if(m_prevPaintBar != 0 && (m_prevPaintBar >= bt || (bt - m_prevPaintBar) > maxGapSec))
+        {
+         m_prevPaintBar = 0;
+         m_prevHt = 0;
+         m_prevEma = 0;
+         m_prevEma9 = 0;
+         m_prevEma21 = 0;
+         m_prevEma200 = 0;
+        }
+
+      double ht = (m_trend == 0) ? m_maxLowPrice : m_minHighPrice;
+      // Colours are pinned to config/chart_spec.json (single source of truth
+      // for every chart surface) -- test_chart_spec.py enforces the match.
+      color htClr = (m_trend == 0) ? C'30,144,255' : C'255,69,0';
+      DrawSeg("xau_ht_", m_prevPaintBar, m_prevHt, bt, ht, htClr, 2);
+      if(emaVal > 0)
+         DrawSeg("xau_ema_", m_prevPaintBar, m_prevEma, bt, emaVal, C'245,197,66', 2);
+      // 9/21 are context-only tints so they read on inspection without
+      // cluttering the chart
+      PaintContextEma(m_ema9Handle,   "xau_ema9_",   C'136,136,136', shift, bt, m_prevEma9);
+      PaintContextEma(m_ema21Handle,  "xau_ema21_",  C'136,136,136', shift, bt, m_prevEma21);
+      PaintContextEma(m_ema200Handle, "xau_ema200_", C'167,139,250', shift, bt, m_prevEma200);
       m_prevPaintBar = bt; m_prevHt = ht;
       if(emaVal > 0) m_prevEma = emaVal;
+     }
+
+   void ProcessFlipBar(int shift, double close, double barLow, double barHigh)
+     {
+      // Reset cycle tracking on HalfTrend flip
+      m_fired = false;   // a flip re-arms the once-per-trend entry
+      m_signalDead = false;
+      m_barsSinceFlip = 0;                   // this IS the arrow bar
+      m_extreme = (m_trend == 0) ? barLow : barHigh;
+      m_consecAbove = 0; m_consecBelow = 0;  // restart EMA count after flip
+
+      m_waveId = (long)iTime(_Symbol, m_tf, shift);
+      m_reentryCount = 0;
+      GlobalVariableSet(ReentryCountKey(), 0.0);
+      m_srBlocked = false;
+      m_srBlockedDir = SIGNAL_NONE;
+      m_srBlockedWave = 0;
+      GlobalVariableSet(SrBlockedKey(), 0.0);
+
+      // Arm immediate entry on the flip candle
+      m_confirmShift = shift;
+      m_confirmClose = close;
+      m_confirmTime  = iTime(_Symbol, m_tf, shift);
+
+      // Check if flip candle immediately closes on trend side of EMA55
+      double emaVal = GetSafeEma(shift);
+      if(emaVal > 0.0)
+         m_emaConfirmed = (m_trend == 0) ? (close >= emaVal) : (close <= emaVal);
+      else
+         m_emaConfirmed = false;
+
+      double e200Buf[];
+      m_confirmEma200 = (CopyBuffer(m_ema200Handle, 0, shift, 1, e200Buf) == 1) ? e200Buf[0] : 0.0;
+      double rsiBuf[];
+      m_confirmRsi = (m_rsiHandle != INVALID_HANDLE && CopyBuffer(m_rsiHandle, 0, shift, 1, rsiBuf) == 1) ? rsiBuf[0] : -1.0;
+     }
+
+   double GetSafeAtr(int shift = 1)
+     {
+      double ab[];
+      if(m_atrHandle == INVALID_HANDLE)
+         m_atrHandle = iATR(_Symbol, m_tf, 14);
+      if(m_atrHandle != INVALID_HANDLE)
+        {
+         if(CopyBuffer(m_atrHandle, 0, shift, 1, ab) == 1 && ab[0] > 0 && ab[0] != EMPTY_VALUE)
+            return ab[0];
+         if(CopyBuffer(m_atrHandle, 0, shift + 1, 1, ab) == 1 && ab[0] > 0 && ab[0] != EMPTY_VALUE)
+            return ab[0];
+         m_atrHandle = iATR(_Symbol, m_tf, 14);
+         if(m_atrHandle != INVALID_HANDLE && CopyBuffer(m_atrHandle, 0, shift, 1, ab) == 1 && ab[0] > 0 && ab[0] != EMPTY_VALUE)
+            return ab[0];
+        }
+      double sumRange = 0.0;
+      int cnt = 0;
+      for(int k = shift; k < shift + 5; k++)
+        {
+         double r = iHigh(_Symbol, m_tf, k) - iLow(_Symbol, m_tf, k);
+         if(r > 0.0) { sumRange += r; cnt++; }
+        }
+      if(cnt > 0) return sumRange / cnt;
+      return 10 * _Point;
+     }
+
+   double GetSafeEma(int shift = 1)
+     {
+      double eb[];
+      if(m_emaHandle == INVALID_HANDLE)
+         m_emaHandle = iMA(_Symbol, m_tf, m_emaLen, 0, MODE_EMA, PRICE_CLOSE);
+      if(m_emaHandle != INVALID_HANDLE)
+        {
+         if(CopyBuffer(m_emaHandle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
+            return eb[0];
+         m_emaHandle = iMA(_Symbol, m_tf, m_emaLen, 0, MODE_EMA, PRICE_CLOSE);
+         if(m_emaHandle != INVALID_HANDLE && CopyBuffer(m_emaHandle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
+            return eb[0];
+        }
+      return 0.0;
      }
 
    void ProcessClosedBar(int shift)
@@ -224,6 +341,7 @@ private:
          m_trend = 0; m_nextTrend = 0;
          m_maxLowPrice = prevLow; m_minHighPrice = prevHigh;
          m_extreme = lowPrice;
+         m_waveId = (long)iTime(_Symbol, m_tf, shift);
          m_signalDead = true;   // a synthetic seed is not an arrow: never a confirm
         }
 
@@ -245,76 +363,7 @@ private:
       double barHigh = iHigh(_Symbol, m_tf, shift);
       if(m_trend != prevTrend)
         {
-         // If prior entry was in 2-bar probation or locked in Model B (non-pyramiding), arm mandatory exit on this flip!
-         if(m_isFakeEntry || m_inProbation)
-           {
-            m_mandatoryFlipExit = true;
-            if(m_lastProcessed != 0)
-               Print(m_id + ": 🚨 MANDATORY FLIP EXIT armed — closing previous counter-trend position immediately on this HalfTrend flip!");
-           }
-
-         // Reset cycle tracking and IMMEDIATELY enter 0.02 lots at the close of this first flip candle!
-         m_fired = false;   // a flip re-arms the once-per-trend entry
-         m_signalDead = false;
-         m_barsSinceFlip = 0;                   // this IS the arrow bar
-         m_extreme = (m_trend == 0) ? barLow : barHigh;
-         m_consecAbove = 0; m_consecBelow = 0;  // restart EMA count after flip
-
-         m_confirmShift = shift;
-         m_confirmClose = close;
-         m_confirmTime  = iTime(_Symbol, m_tf, shift);
-         double e200Buf[];
-         m_confirmEma200 = (CopyBuffer(m_ema200Handle, 0, shift, 1, e200Buf) == 1) ? e200Buf[0] : 0.0;
-         double rsiBuf[];
-         m_confirmRsi = (m_rsiHandle != INVALID_HANDLE && CopyBuffer(m_rsiHandle, 0, shift, 1, rsiBuf) == 1) ? rsiBuf[0] : -1.0;
-
-         // Read the immediate 3 past candles (shift, shift+1, shift+2) at the flip point
-         double atrBuf[];
-         double atrVal = (CopyBuffer(m_atrHandle, 0, shift, 1, atrBuf) == 1) ? atrBuf[0] : 0.0;
-         double o0 = iOpen(_Symbol, m_tf, shift);
-         double c1 = iClose(_Symbol, m_tf, shift + 1);
-         double o1 = iOpen(_Symbol, m_tf, shift + 1);
-         double c2 = iClose(_Symbol, m_tf, shift + 2);
-         double o2 = iOpen(_Symbol, m_tf, shift + 2);
-
-         double dirBody0  = (m_trend == 0) ? (close - o0) : (o0 - close);
-         double dirMove1  = (m_trend == 0) ? (close - c1) : (c1 - close);
-         double dirMove3  = (m_trend == 0) ? (close - o2) : (o2 - close);
-         double dirClose2 = (m_trend == 0) ? (close - c2) : (c2 - close);
-
-         int dirCount = 0;
-         if((m_trend == 0 && close > o0) || (m_trend == 1 && close < o0)) dirCount++;
-         if((m_trend == 0 && c1 > o1)    || (m_trend == 1 && c1 < o1))    dirCount++;
-         if((m_trend == 0 && c2 > o2)    || (m_trend == 1 && c2 < o2))    dirCount++;
-         m_pastDirCount = dirCount;
-
-         m_pastImpulseOk = (atrVal > 0.0 && (dirBody0 >= 0.6 * atrVal || dirMove1 >= 0.6 * atrVal ||
-                                             dirMove3 >= 1.0 * atrVal || (dirCount >= 2 && dirClose2 > 0.0)));
-
-         double emaBufCheck[];
-         m_pastEmaAligned = false;
-         if(CopyBuffer(m_emaHandle, 0, shift, 1, emaBufCheck) == 1)
-            m_pastEmaAligned = (m_trend == 0) ? (close >= emaBufCheck[0]) : (close <= emaBufCheck[0]);
-
-         // FMAV Pillar 1 & 2: Store Flip-Candle 50% Body Midpoint & 3-Past-Candle ADX Expansion
-         m_flipMid = 0.5 * (o0 + close);
-         double adxFlip[];
-         m_pastAdxOk = false;
-         if(m_adxHandle != INVALID_HANDLE && CopyBuffer(m_adxHandle, 0, shift, 3, adxFlip) == 3)
-            m_pastAdxOk = (adxFlip[2] >= 20.0 || adxFlip[2] > adxFlip[0]);
-
-         // Start 2-future-bar FMAV evaluation window with immediate 0.02 lot probe entry
-         m_inProbation = true;
-         m_probationBars = 0;
-         m_isFakeEntry = false;
-         m_pyramidModel = false;
-         m_probationLots = 0.02;
-
-         if(m_lastProcessed != 0)
-            PrintFormat("%s: ⚡ IMMEDIATE 0.02 FLIP ENTRY armed on %s flip at %.2f (flipMid=%.2f) | 3-past-candles: dir=%d/3, impulse=%s, EMA%d=%s, ADX_exp=%s -> FMAV observing next 2 bars",
-                        m_id, (m_trend == 0 ? "UP (BUY)" : "DOWN (SELL)"), close, m_flipMid,
-                        m_pastDirCount, (m_pastImpulseOk ? "YES" : "NO"),
-                        m_emaLen, (m_pastEmaAligned ? "YES" : "NO"), (m_pastAdxOk ? "YES" : "NO"));
+         ProcessFlipBar(shift, close, barLow, barHigh);
         }
       else
         {
@@ -322,144 +371,60 @@ private:
                                     : MathMax(m_extreme, barHigh);
          m_barsSinceFlip++;
 
-         // FMAV (Flip-Midpoint + Asymmetric Exit Verifier) on bars +1 and +2
-         if(m_inProbation && !m_isFakeEntry)
+         // Track EMA confirmation to unlock pyramiding
+         if(!m_emaConfirmed)
            {
-            double emaBufProb[];
-            if(CopyBuffer(m_emaHandle, 0, shift, 1, emaBufProb) == 1)
+            double emaVal = GetSafeEma(shift);
+            if(emaVal > 0.0)
               {
-               m_probationBars++;
-               double atrBufProb[];
-               double atrProb = (CopyBuffer(m_atrHandle, 0, shift, 1, atrBufProb) == 1) ? atrBufProb[0] : 0.0;
-               double openProb = iOpen(_Symbol, m_tf, shift);
-               bool emaOk = (m_trend == 0) ? (close > emaBufProb[0]) : (close < emaBufProb[0]);
-               bool holdsFlipMid = (m_trend == 0) ? (close >= m_flipMid) : (close <= m_flipMid);
-               double ema200Prob[];
-               bool e200Ok = true;
-               if(m_ema200Handle != INVALID_HANDLE && CopyBuffer(m_ema200Handle, 0, shift, 1, ema200Prob) == 1 && ema200Prob[0] > 0)
-                  e200Ok = (m_trend == 0) ? (close > ema200Prob[0]) : (close < ema200Prob[0]);
-               double adxProb[];
-               bool adxOk = m_pastAdxOk;
-               if(m_adxHandle != INVALID_HANDLE && CopyBuffer(m_adxHandle, 0, shift, 2, adxProb) == 2)
-                  adxOk = (adxProb[1] >= 20.0 || adxProb[1] > adxProb[0] || m_pastAdxOk);
-               double advanceFromFlip = (m_trend == 0) ? (close - m_confirmClose) : (m_confirmClose - close);
-               bool dirCandle = (m_trend == 0) ? (close > openProb) : (close < openProb);
-               bool progressed = (advanceFromFlip > 0.0) || dirCandle;
-               bool strongExpansion = (atrProb > 0.0 && advanceFromFlip >= 0.35 * atrProb);
-
-               bool graduate = false;
-               if(m_probationBars == 1)
+               if((m_trend == 0 && close >= emaVal) || (m_trend == 1 && close <= emaVal))
                  {
-                  if(emaOk && holdsFlipMid && (strongExpansion || (m_pastImpulseOk && m_pastEmaAligned && progressed)))
-                     graduate = true;
-                 }
-               else if(m_probationBars >= 2)
-                 {
-                  if(emaOk && holdsFlipMid && advanceFromFlip > 0.0 && (m_pastImpulseOk || (e200Ok && (dirCandle || adxOk))))
-                     graduate = true;
-                 }
-
-               if(graduate)
-                 {
-                  m_inProbation = false;
-                  m_isFakeEntry = false;
-                  m_pyramidModel = true;
-                  m_probationLots = 0.0;
-                  if(m_lastProcessed != 0)
-                     PrintFormat("%s: ✅ FMAV MODEL A (TREND RIDE + PYRAMID) verified at bar +%d/2! (holdsMid=%s, past3: dir=%d/3, imp=%s, adx=%s | close %.2f vs flipMid %.2f & EMA%d %.2f, adv %.2f)",
-                                 m_id, m_probationBars, (holdsFlipMid ? "YES" : "NO"), m_pastDirCount,
-                                 (m_pastImpulseOk ? "YES" : "NO"), (adxOk ? "YES" : "NO"),
-                                 close, m_flipMid, m_emaLen, emaBufProb[0], advanceFromFlip);
-                 }
-               else if(m_probationBars >= 2)
-                 {
-                  m_inProbation = false;
-                  m_isFakeEntry = true;
-                  m_pyramidModel = false;
-                  m_probationLots = 0.02;
-                  bool cutNow = (!emaOk || !holdsFlipMid);
-                  if(cutNow)
-                     m_mandatoryFlipExit = true; // Cut failed flip probe at bar +2 if it lost EMA50 or Flip Midpoint
-                  if(m_lastProcessed != 0)
-                     PrintFormat("%s: ⚠️ FMAV MODEL B (NON-PYRAMID 1.0R SCALP / CUT) at bar +2! (close %.2f vs flipMid %.2f & EMA%d %.2f, adv %.2f) — %s.",
-                                 m_id, close, m_flipMid, m_emaLen, emaBufProb[0], advanceFromFlip,
-                                 (cutNow ? "cutting failed probe now (CutB)" : "100% full scalp bank at 1.0R, no adds"));
-                 }
-               else
-                 {
-                  if(m_lastProcessed != 0)
-                     PrintFormat("%s: ⏳ Trade Model eval bar %d/2: observing follow-through (close %.2f vs EMA%d %.2f, adv %.2f)...",
-                                 m_id, m_probationBars, close, m_emaLen, emaBufProb[0], advanceFromFlip);
+                  m_emaConfirmed = true;
+                  PrintFormat("%s: ✅ Closed beyond EMA%d (%.2f vs %.2f) — Pyramiding UNLOCKED for wave #%I64d",
+                              m_id, m_emaLen, close, emaVal, m_waveId);
                  }
               }
            }
         }
 
-      double emaBuf[];
-      bool haveEma = (CopyBuffer(m_emaHandle, 0, shift, 1, emaBuf) == 1);
+      double emaVal = GetSafeEma(shift);
+      bool haveEma = (emaVal > 0.0);
       if(haveEma)
         {
-         if(close > emaBuf[0])      { m_consecAbove++; m_consecBelow = 0; }
-         else if(close < emaBuf[0]) { m_consecBelow++; m_consecAbove = 0; }
+         if(close > emaVal)      { m_consecAbove++; m_consecBelow = 0; }
+         else if(close < emaVal) { m_consecBelow++; m_consecAbove = 0; }
         }
-      PaintBar(shift, haveEma ? emaBuf[0] : 0);
+      PaintBar(shift, haveEma ? emaVal : 0);
      }
 
-   // Per-symbol MT5 global holding the bar time of the last bar this
-   // strategy processed while the EA was actually running (LIVE branch of
-   // Evaluate only — never written during warm-up backfill). Same
-   // "XAU_<name>_<login>_<symbol>" shape RiskManager uses.
+
+
+
+
+   // Per-symbol + per-lane MT5 globals so M5 and M15 shadow instances never
+   // overwrite each other's state.
    string LastLiveKey()
      {
-      return "XAU_LASTLIVE_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol;
+      return "XAU_LASTLIVE_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol + "_" + m_id;
      }
 
+   string SrBlockedKey()       { return "XAU_SR_BLOCKED_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol + "_" + m_id; }
+   string SrBlockedWaveKey()   { return "XAU_SR_BLOCKED_W_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol + "_" + m_id; }
+   string SrBlockedDirKey()    { return "XAU_SR_BLOCKED_D_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol + "_" + m_id; }
+   string LastStoppedWaveKey() { return "XAU_STOPPED_WAVE_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string ActiveWaveKey()      { return "XAU_WAVE_ID_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrReentryArmedKey()  { return "XAU_SR_REENTRY_ARM_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string ReentryCountKey()    { return "XAU_REENTRY_CNT_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol + "_" + m_id; }
+
    // Missed-entry catch-up guards, evaluated on CURRENT data. True = the
-   // outage-spanning signal is still tradeable now. Every rejection prints
-   // its reason once (this runs once, at warm-up).
+   // outage-spanning signal is still tradeable now. Delegated to Module 2 (CReentryModule).
    bool CatchupOk()
      {
-      if(!m_catchupEnabled)
-        { Print(m_id + ": catch-up disabled — stale entry suppressed"); return false; }
-      if(m_confirmShift == 0 || m_confirmClose <= 0)
-        { Print(m_id + ": catch-up — no confirm bar recorded, suppressed"); return false; }
-      string liveKey = LastLiveKey();
-      if(!GlobalVariableCheck(liveKey))
-        { Print(m_id + ": catch-up — no live-bar watermark yet, suppressed (first run)"); return false; }
-      datetime lastLive = (datetime)(long)GlobalVariableGet(liveKey);
-      if(m_confirmTime <= lastLive)
-        { Print(m_id + ": catch-up rejected — confirm happened while EA was live, not a missed signal"); return false; }
-      int ageBars = m_confirmShift - 1;   // bars between confirm bar and newest closed bar
-      if(ageBars > m_catchupMaxAge)
-        {
-         PrintFormat("%s: catch-up rejected — signal %d bars old (max %d)",
-                     m_id, ageBars, m_catchupMaxAge);
-         return false;
-        }
-      double emaBuf[];
-      if(CopyBuffer(m_emaHandle, 0, 1, 1, emaBuf) != 1 || emaBuf[0] <= 0)
-        { Print(m_id + ": catch-up — EMA unavailable, suppressed"); return false; }
-      double atrBuf[];
-      if(CopyBuffer(m_atrHandle, 0, 1, 1, atrBuf) != 1 || atrBuf[0] <= 0)
-        { Print(m_id + ": catch-up — ATR unavailable, suppressed"); return false; }
-      double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-      if(m_trend == 1)   // SELL thesis
-        {
-         if(bid >= emaBuf[0])
-           { Print(m_id + ": catch-up rejected — price back above EMA, thesis gone"); return false; }
-         if(m_confirmClose - bid > m_catchupMaxChaseAtr * atrBuf[0])
-           { Print(m_id + ": catch-up rejected — price already ran, not chasing"); return false; }
-        }
-      else               // BUY thesis
-        {
-         if(bid <= emaBuf[0])
-           { Print(m_id + ": catch-up rejected — price back below EMA, thesis gone"); return false; }
-         if(bid - m_confirmClose > m_catchupMaxChaseAtr * atrBuf[0])
-           { Print(m_id + ": catch-up rejected — price already ran, not chasing"); return false; }
-        }
-      PrintFormat("%s: catch-up entry — %s confirmed %d bars ago during downtime, guards passed",
-                  m_id, m_trend == 1 ? "SELL" : "BUY", ageBars);
-      return true;
+      ENUM_SIGNAL wanted = (m_trend == 1) ? SIGNAL_SELL : SIGNAL_BUY;
+      double slPx = StopPrice(wanted);
+      return CReentryModule::CheckDowntimeCatchup(
+         m_id, m_catchupEnabled, m_confirmShift, m_confirmClose, m_waveId,
+         m_catchupMaxAge, GetSafeAtr(1), m_trend, slPx, LastStoppedWaveKey());
      }
 
 public:
@@ -489,6 +454,8 @@ public:
         m_allowAdds(allowAdds), m_addsEligible(addsEligible), m_addsOverride(""),
         m_srZones(NULL), m_srTiers(""), m_srRoomAtr(0.0), m_srConfirm(true), m_srOverride(""),
         m_lastSrAgree(-1), m_lastSrTier(""),
+        m_waveId(0), m_emaConfirmed(false), m_reentryCount(0),
+        m_srBlocked(false), m_srBlockedDir(SIGNAL_NONE), m_srBlockedWave(0),
         m_inProbation(false), m_probationBars(0), m_isFakeEntry(false),
         m_pyramidModel(false), m_pastImpulseOk(false), m_pastEmaAligned(false), m_pastAdxOk(false),
         m_pastDirCount(0), m_flipMid(0.0),
@@ -647,8 +614,8 @@ public:
      }
    virtual double TargetRatioMultiplier() const override
      {
-      // 1.5R target when macro EMA-200 agrees; 1.0R tighter scalp target when counter-trend
-      return (m_lastEma200Agree == 1) ? 1.5 : 1.0;
+      // 0.5R first TP target (0.50 ATR pyramid harvest)
+      return 0.5;
      }
 
    // May the RSI 70/30 verdict BLOCK an entry? Service override wins over
@@ -747,9 +714,156 @@ public:
    virtual string LastSrTier()  const { return m_lastSrTier; }
    virtual ENUM_SIGNAL LastRawSignal() const override { return m_lastRawSignal; }
    virtual string      LastRefusalReason() const override { return m_lastRefusalReason; }
+   virtual ENUM_SIGNAL TrendDirection() const override
+     {
+      if(m_trend == 0) return SIGNAL_BUY;
+      if(m_trend == 1) return SIGNAL_SELL;
+      return SIGNAL_NONE;
+     }
    // Hand this lane the EA's shared zone engine. Called once from OnInit.
    void SetSrZones(CSrZoneSet *zones, string tiers, double roomAtr)
      { m_srZones = zones; m_srTiers = tiers; m_srRoomAtr = roomAtr; }
+
+   bool EvaluateHtfGate(int wanted, double px)
+     {
+      bool htfOk = HtfAgrees(wanted, px);
+      m_lastHtfAgree = htfOk ? 1 : 0;
+      if(!htfOk && !HtfEnforced())
+         Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
+               " — ", EnumToString(m_htfTf), " DISAGREES but the tape is trending, so the check does not block; entering anyway");
+      else if(!htfOk && HtfEnforced())
+         Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
+               " — ", EnumToString(m_htfTf), " DISAGREES -> entering 0.02 probe anyway (2-bar Trade Model Selector will decide graduation)");
+      return htfOk;
+     }
+
+   bool EvaluateEma200Gate(int wanted)
+     {
+      bool e200Ok = Ema200Agrees(wanted);
+      m_lastEma200Agree = e200Ok ? 1 : 0;
+      if(!e200Ok)
+         PrintFormat("%s: %s — EMA200 DISAGREES (price %s vs EMA200 %s) -> taking trade with MINIMIZED ratio (0.5x risk, 1.0R target)",
+                     m_id, (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
+                     DoubleToString(m_confirmClose, 2),
+                     DoubleToString(m_confirmEma200, 2));
+      else
+         PrintFormat("%s: %s — EMA200 AGREES (price %s vs EMA200 %s) -> normal ratio (1.0x risk, 1.0R target)",
+                     m_id, (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
+                     DoubleToString(m_confirmClose, 2),
+                     DoubleToString(m_confirmEma200, 2));
+      return e200Ok;
+     }
+
+   bool EvaluateRsiGate(int wanted)
+     {
+      if(m_confirmRsi < 0)
+        {
+         m_lastRsiAgree = -1;
+         return true;
+        }
+      m_lastRsiAgree = (wanted == SIGNAL_BUY) ? (m_confirmRsi < 70.0 ? 1 : 0) : (m_confirmRsi > 30.0 ? 1 : 0);
+      if(m_lastRsiAgree == 0 && !RsiEnforced())
+         Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
+               " — RSI(14) at ", DoubleToString(m_confirmRsi, 1),
+               " DISAGREES (", (wanted == SIGNAL_BUY ? ">=70 overbought" : "<=30 oversold"),
+               ") but the check is report-only; entering anyway");
+      else if(m_lastRsiAgree == 0 && RsiEnforced())
+         Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
+               " — RSI(14) at ", DoubleToString(m_confirmRsi, 1),
+               " DISAGREES -> entering 0.02 probe anyway (2-bar Trade Model Selector will decide graduation)");
+      return (m_lastRsiAgree == 1);
+     }
+
+   bool EvaluateSrGate(int wanted, double px)
+     {
+      m_lastSrAgree = -1;
+      m_lastSrTier = "";
+      if(m_srZones == NULL) return true;
+      double atrVal = GetSafeAtr(1);
+      double room = (atrVal > 0.0) ? m_srRoomAtr * atrVal : 0.0;
+      m_lastSrAgree = m_srZones.Verdict(wanted, px, room, m_srTiers, m_lastSrTier);
+      if(m_lastSrAgree == 0)
+        {
+         PrintFormat("%s: %s near S/R wall (%s within %.2f ATR) — %s",
+                     m_id, (wanted == SIGNAL_BUY ? "BUY" : "SELL"), m_lastSrTier, m_srRoomAtr,
+                     SrEnforced() ? "BLOCKING" : "entering anyway");
+         if(SrEnforced())
+           {
+            m_lastRefusalReason = "S/R wall " + m_lastSrTier;
+            return false;
+           }
+        }
+      return true;
+     }
+
+   virtual void OnEntryRejected(ENUM_SIGNAL dir) override
+     {
+      m_fired = false;
+      if(m_reentryCount > 0)
+        {
+         m_reentryCount--;
+         GlobalVariableSet(ReentryCountKey(), (double)m_reentryCount);
+        }
+     }
+
+   // Module 1: Primary 0.03 Flip Entry & EMA55 Crossover Latch (CFlipEntryModule)
+   ENUM_SIGNAL EvaluateFlipSignal()
+     {
+      if(m_fired || m_confirmShift == 0) return SIGNAL_NONE;
+      m_lastRawSignal = (m_trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
+      int wanted = m_lastRawSignal;
+
+      // Confluence Gate Checks
+      EvaluateHtfGate(wanted, m_confirmClose);
+      EvaluateEma200Gate(wanted);
+      EvaluateRsiGate(wanted);
+      bool srGateOk = EvaluateSrGate(wanted, m_confirmClose);
+
+      return CFlipEntryModule::EvaluateFlipEntry(
+         srGateOk, m_trend, m_confirmClose, m_waveId, m_id, m_emaLen, m_emaConfirmed,
+         m_lastSrTier, m_srRoomAtr,
+         SrBlockedKey(), SrBlockedWaveKey(), SrBlockedDirKey(),
+         m_fired, m_srBlocked, m_srBlockedDir, m_srBlockedWave, m_lastRefusalReason);
+     }
+
+   virtual bool EmaConfirmed() override
+     {
+      return CFlipEntryModule::CheckLiveEma55Crossover(
+         m_trend, m_tf, GetSafeEma(0), GetSafeEma(1), m_id, m_emaLen, m_waveId, m_emaConfirmed);
+     }
+   virtual long WaveId() const override { return m_waveId; }
+
+   // Module 2: Continuous Same-Wave & S/R Re-Entry (CReentryModule)
+   virtual ENUM_SIGNAL CheckBlockClearance(double currentPx, double atrVal, double &outSl) override
+     {
+      if(m_trend != 0 && m_trend != 1) { outSl = 0.0; return SIGNAL_NONE; }
+      ENUM_SIGNAL wanted = (m_trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
+      double waveStopPx = StopPrice(wanted);
+      double effAtr = (atrVal > 0.0) ? atrVal : GetSafeAtr(1);
+      return CReentryModule::CheckSrBlockClearance(
+         m_id, m_trend, m_waveId, currentPx, effAtr, waveStopPx,
+         m_srZones, SrEnforced(), m_srRoomAtr, m_srTiers,
+         ActiveWaveKey(), LastStoppedWaveKey(), SrReentryArmedKey(), SrBlockedKey(),
+         m_srBlocked, m_srBlockedDir, m_srBlockedWave,
+         m_fired, m_lastRawSignal, m_lastRefusalReason, outSl);
+     }
+
+   virtual ENUM_SIGNAL CheckTrendContinuousReentry(datetime lastExitTime, double &outSl) override
+     {
+      if(m_waveId <= 0 || (m_trend != 0 && m_trend != 1)) { outSl = 0.0; return SIGNAL_NONE; }
+      ENUM_SIGNAL wanted = (m_trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
+      double waveStopPx = StopPrice(wanted);
+      return CReentryModule::CheckSameWaveReentry(
+         m_id, m_tf, m_trend, m_waveId, lastExitTime, waveStopPx, GetSafeEma(1),
+         m_srZones, SrEnforced(), m_srRoomAtr, m_srTiers, GetSafeAtr(1), ReentryCountKey(),
+         m_reentryCount, m_emaConfirmed, m_fired,
+         m_lastRawSignal, m_lastRefusalReason, outSl);
+     }
+
+   virtual ENUM_SIGNAL CheckWaveReentry(long lastStoppedWave, datetime lastSlTime, double &outSl) override
+     {
+      return CheckTrendContinuousReentry(lastSlTime, outSl);
+     }
 
    virtual ENUM_SIGNAL Evaluate()
      {
@@ -761,6 +875,8 @@ public:
         {
          int avail = Bars(_Symbol, m_tf) - m_amplitude - 2;
          int from = MathMin(m_warmupBars, MathMax(avail, 1));
+         m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
+         m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
          for(int s = from; s >= 1; s--) ProcessClosedBar(s);   // oldest -> newest
 
          // this trend's entry already confirmed during the gap: normally a
@@ -768,10 +884,6 @@ public:
          // catch-up guards say the thesis is still intact right now, in
          // which case m_fired stays false and the first Evaluate() below
          // emits the signal through the normal gate path.
-         // "Would I have entered if I had been here from the beginning?" —
-         // the warm-up replay applied the SAME strict window to the real
-         // bars, so a recorded confirm (m_confirmShift != 0) means yes and a
-         // dead/unrecorded signal means no. Only a yes may be caught up.
          if(m_confirmShift != 0)
            {
             if(!CatchupOk())
@@ -779,11 +891,6 @@ public:
            }
          else if(m_signalDead || m_barsSinceFlip >= m_confirm)
             m_fired = true;   // decided (dead) or past the window -> nothing to enter
-         // else: the arrow just happened (fewer than m_confirm waiting bars seen)
-         // -> the decision is still PENDING; leave m_fired false so the next
-         // live bar can record a legitimate bar-3 confirm (review 2026-08-17:
-         // an unconditional m_fired=true here silently missed that entry
-         // after every restart landing within one bar of an arrow).
         }
       else
         {
@@ -792,134 +899,33 @@ public:
         }
       m_lastProcessed = closed;
 
-      // Emit ONLY on a strict-window confirm (recorded by ProcessClosedBar
-      // exactly once per flip, on the last waiting bar's close). A late
-      // drift across the EMA can never fire: it never records a confirm.
-      if(!m_fired && m_confirmShift != 0)
-        {
-         m_fired = true;
-         m_lastRawSignal = (m_trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
-         int wanted = m_lastRawSignal;
-         // Verdict first and ALWAYS -- it is reported whether or not it is
-         // allowed to act. Enforcement is separate and chop-only.
-         bool htfOk = HtfAgrees(wanted, m_confirmClose);
-         m_lastHtfAgree = htfOk ? 1 : 0;
-         // EMA200 (own-timeframe) verdict -- same "always evaluated" rule,
-         // computed alongside the HTF verdict so both describe this same
-         // confirm event even if HTF ends up refusing the entry below.
-         bool e200Ok = Ema200Agrees(wanted);
-         m_lastEma200Agree = e200Ok ? 1 : 0;
-         // RSI(14) verdict (owner 2026-09-02) — report-only, never blocks:
-         // BUY agrees when RSI < 70, SELL when RSI > 30, judged at the
-         // confirm bar (m_confirmRsi). -1 (unreadable) stays "not evaluated".
-         if(m_confirmRsi < 0)
-            m_lastRsiAgree = -1;
-         else if(wanted == SIGNAL_BUY)
-            m_lastRsiAgree = (m_confirmRsi < 70.0) ? 1 : 0;
-         else
-            m_lastRsiAgree = (m_confirmRsi > 30.0) ? 1 : 0;
-         if(m_lastRsiAgree == 0 && !RsiEnforced())
-            Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  " — RSI(14) at ", DoubleToString(m_confirmRsi, 1),
-                  " DISAGREES (", (wanted == SIGNAL_BUY ? ">=70 overbought" : "<=30 oversold"),
-                  ") but the check is report-only; entering anyway");
-         // S/R zone verdict (owner 2026-09-05) — report-only, never blocks.
-         // Room is SrRoomAtr x ATR(14) of THIS lane's timeframe (shift 1 =
-         // the bar that just closed, i.e. the confirm bar on a live confirm).
-         m_lastSrAgree = -1; m_lastSrTier = "";
-         if(m_srZones != NULL)
-           {
-            double srAb[]; double room = 0.0;
-            if(CopyBuffer(m_atrHandle, 0, 1, 1, srAb) == 1 && srAb[0] > 0)
-               room = m_srRoomAtr * srAb[0];
-            m_lastSrAgree = m_srZones.Verdict(wanted, m_confirmClose, room, m_srTiers, m_lastSrTier);
-            if(m_lastSrAgree == 0 && !SrEnforced())
-               Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                     " — S/R WALL: ", m_lastSrTier,
-                     (wanted == SIGNAL_BUY ? " resistance" : " support"),
-                     " inside/within ", DoubleToString(m_srRoomAtr, 2), " ATR of ",
-                     DoubleToString(m_confirmClose, 2),
-                     " but the check is report-only; entering anyway");
-           }
-         if(!htfOk && !HtfEnforced())
-            Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  " — ", EnumToString(m_htfTf), " DISAGREES but the tape is "
-                  "trending, so the check does not block; entering anyway");
-         if(!e200Ok)
-           {
-            PrintFormat("%s: %s — EMA200 DISAGREES (price %s vs EMA200 %s) -> taking trade with MINIMIZED ratio (0.5x risk, 1.0R target)",
-                        m_id, (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                        DoubleToString(m_confirmClose, 2),
-                        DoubleToString(m_confirmEma200, 2));
-           }
-         else
-           {
-            PrintFormat("%s: %s — EMA200 AGREES (price %s vs EMA200 %s) -> normal ratio (1.0x risk, 1.5R target)",
-                        m_id, (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                        DoubleToString(m_confirmClose, 2),
-                        DoubleToString(m_confirmEma200, 2));
-           }
-         if(!htfOk && HtfEnforced())
-           {
-            Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  " — ", EnumToString(m_htfTf), " DISAGREES -> entering 0.02 probe anyway (2-bar Trade Model Selector will decide graduation)");
-           }
-         if(m_lastRsiAgree == 0 && RsiEnforced())
-           {
-            Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  " — RSI(14) at ", DoubleToString(m_confirmRsi, 1),
-                  " DISAGREES -> entering 0.02 probe anyway (2-bar Trade Model Selector will decide graduation)");
-           }
-         // S/R wall: report-only; S/R walls never block entry (S/R acts as exit/de-risker during trade travel)
-         if(m_lastSrAgree == 0)
-           {
-            Print(m_id + ": ", (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  " near S/R wall (", m_lastSrTier, " within ", DoubleToString(m_srRoomAtr, 2),
-                  " ATR) — entering anyway (S/R blocks only trades approaching wall)");
-           }
-         m_lastRefusalReason = "";
-         if(m_trend == 0)
-           {
-            Print(m_id + ": BUY confirmed — entry bar opens above EMA",
-                  m_emaLen, " (", DoubleToString(m_confirmClose, 2), ")");
-            return SIGNAL_BUY;
-           }
-         Print(m_id + ": SELL confirmed — entry bar opens below EMA",
-               m_emaLen, " (", DoubleToString(m_confirmClose, 2), ")");
-         return SIGNAL_SELL;
-        }
-      return SIGNAL_NONE;
+      // Sole Entry Module: Primary HalfTrend Flip + Candle Close on trend side of EMA
+      return EvaluateFlipSignal();
      }
 
    virtual bool ConditionStillTrue(ENUM_SIGNAL dir)
      {
-      double emaBuf[];
-      if(CopyBuffer(m_emaHandle, 0, 1, 1, emaBuf) != 1) return false;
+      double emaVal = GetSafeEma(1);
+      if(emaVal <= 0.0) return false;
       double close = iClose(_Symbol, m_tf, 1);
       double open1 = iOpen(_Symbol, m_tf, 1);
       double high1 = iHigh(_Symbol, m_tf, 1);
       double low1  = iLow(_Symbol, m_tf, 1);
-      double atrBuf[];
-      double atr = (CopyBuffer(m_atrHandle, 0, 1, 1, atrBuf) == 1) ? atrBuf[0] : 0.0;
+      double atr   = GetSafeAtr(1);
       double oppWick = (dir == SIGNAL_BUY) ? (high1 - close) : (close - low1);
       bool dirCandle = (dir == SIGNAL_BUY) ? (close > open1) : (close < open1);
       bool wickOk = (atr <= 0.0) || (oppWick < 0.75 * atr);
-      if(dir == SIGNAL_BUY)  return m_trend == 0 && close > emaBuf[0] && dirCandle && wickOk;
-      if(dir == SIGNAL_SELL) return m_trend == 1 && close < emaBuf[0] && dirCandle && wickOk;
+      if(dir == SIGNAL_BUY)  return m_trend == 0 && close > emaVal && dirCandle && wickOk;
+      if(dir == SIGNAL_SELL) return m_trend == 1 && close < emaVal && dirCandle && wickOk;
       return false;
      }
 
-   // Pad the wick-extreme stop by k*ATR(14) so ordinary noise (one
-   // ATR-fraction) can't snipe the exact wick; sizing is risk-based so
-   // padding the stop distance does not change dollar risk per trade.
+   // Initial hard broker Stop Loss: 1.75 x ATR(14) on Gold, 2.00 x ATR(14) on Bitcoin (Module 1: CFlipEntryModule).
    virtual double StopPrice(ENUM_SIGNAL dir)
      {
-      double atr = 0; double ab[];
-      if(CopyBuffer(m_atrHandle, 0, 1, 1, ab) == 1) atr = ab[0];
-      double pad = (m_stopBufferAtr > 0 && atr > 0) ? m_stopBufferAtr * atr : 0;
-      if(dir == SIGNAL_BUY  && m_trend == 0) return m_extreme - pad;
-      if(dir == SIGNAL_SELL && m_trend == 1) return m_extreme + pad;
-      return 0.0;
+      double mult = (m_stopBufferAtr > 0.0) ? m_stopBufferAtr
+                  : ((StringFind(_Symbol, "BTC") >= 0) ? 2.00 : 1.75);
+      return CFlipEntryModule::CalcInitialBrokerStop(dir, GetSafeAtr(1), m_confirmClose, m_tf, mult);
      }
 
    virtual void ClearPaint()
@@ -932,16 +938,68 @@ public:
       ChartRedraw();
      }
 
-   // Reset the paint-chain start point whenever painting is (re)enabled, so a
-   // strategy that was deactivated and later reactivated doesn't reconnect
-   // its next segment back to a stale bar/price from before the gap.
-   virtual void EnablePaint(bool on)
+   void PurgeCorruptLines()
+     {
+      int maxGapSec = PeriodSeconds(m_tf) * 4;
+      int total = ObjectsTotal(0, 0, OBJ_TREND);
+      for(int i = total - 1; i >= 0; i--)
+        {
+         string name = ObjectName(0, i, 0, OBJ_TREND);
+         if(StringFind(name, "xau_") == 0)
+           {
+            datetime t1 = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME, 0);
+            datetime t2 = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME, 1);
+            if(t1 >= t2 || (t2 - t1) > maxGapSec)
+              {
+               ObjectDelete(0, name);
+              }
+           }
+        }
+     }
+
+   void RepaintHistory()
+     {
+      if(!m_paint) return;
+      ClearPaint(); // Always wipe all existing segments before replaying history!
+      int avail = Bars(_Symbol, m_tf) - m_amplitude - 2;
+      int from = MathMin(m_warmupBars, MathMax(avail, 1));
+      m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
+      m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
+      m_trend = -1;
+      for(int s = from; s >= 1; s--)
+        {
+         ProcessClosedBar(s);
+        }
+      ChartRedraw();
+     }
+
+   virtual void EnsurePainted() override
+     {
+      if(!m_paint) return;
+      PurgeCorruptLines();
+      bool hasHt = false;
+      int total = ObjectsTotal(0, 0, OBJ_TREND);
+      for(int i = 0; i < total; i++)
+        {
+         string name = ObjectName(0, i, 0, OBJ_TREND);
+         if(StringFind(name, "xau_ht_") == 0) { hasHt = true; break; }
+        }
+      if(!hasHt)
+        {
+         RepaintHistory();
+        }
+     }
+
+   // Reset the paint-chain start point and immediately paint historical bars
+   // whenever painting is (re)enabled, so chart indicators appear instantly.
+   virtual void EnablePaint(bool on) override
      {
       CStrategy::EnablePaint(on);
       if(on)
         {
          m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
          m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
+         RepaintHistory();
         }
      }
   };

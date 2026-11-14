@@ -117,6 +117,40 @@ class TelegramClient:
         return self.transport(
             "editMessageText", payload, None)
 
+    def edit_caption(self, message_id, caption: str, reply_markup: dict | None = None):
+        payload = {
+            "chat_id": self.chat_id,
+            "message_id": message_id,
+            "caption": strip_html_tags(str(caption))[:1024],
+        }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        return self.transport("editMessageCaption", payload, None)
+
+    def delete_message(self, message_id) -> bool:
+        result = self.transport(
+            "deleteMessage",
+            {"chat_id": self.chat_id, "message_id": message_id}, None)
+        return bool(result and result.get("ok"))
+
+    def edit_message_media(self, message_id: int, caption: str, png_bytes: bytes,
+                           reply_markup: dict | None = None):
+        media_obj = {
+            "type": "photo",
+            "media": "attach://photo",
+            "caption": strip_html_tags(str(caption)),
+        }
+        payload = {
+            "chat_id": self.chat_id,
+            "message_id": int(message_id),
+            "media": json.dumps(media_obj),
+        }
+        if reply_markup is not None:
+            payload["reply_markup"] = json.dumps(reply_markup)
+        return self.transport(
+            "editMessageMedia", payload,
+            {"photo": ("chart.png", png_bytes, "image/png")})
+
     # Channel-addressed sends. Deliberately no reply_markup parameter:
     # the channel must never carry interactive controls (spec invariant),
     # so the restriction is structural, not a call-site convention.
@@ -143,6 +177,18 @@ class TelegramClient:
         result = self.transport(
             "pinChatMessage",
             {"chat_id": self.chat_id, "message_id": message_id}, None)
+        return bool(result and result.get("ok"))
+
+    def set_chat_menu_button(self, url: str, text: str = "📊 Live Chart") -> bool:
+        payload = {
+            "chat_id": self.chat_id,
+            "menu_button": {
+                "type": "web_app",
+                "text": text,
+                "web_app": {"url": url}
+            }
+        }
+        result = self.transport("setChatMenuButton", payload, None)
         return bool(result and result.get("ok"))
 
     def get_updates(self, offset) -> list:

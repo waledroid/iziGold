@@ -102,17 +102,24 @@ HB_AFTER_WINDOW_S = 600          # first heartbeat within 10 min after the
                                  # close = the account's "balance after"
 
 
-def _server_offset_s() -> int:
+def _server_offset_s(ts_utc: int | None = None) -> int:
+    if ts_utc is not None:
+        try:
+            from app.config import get_broker_utc_offset_hours
+            dt = _dt.datetime.fromtimestamp(ts_utc, _dt.timezone.utc)
+            return get_broker_utc_offset_hours(dt) * 3600
+        except Exception:
+            pass
     return SERVER_UTC_OFFSET_H * 3600
 
 
 def _server_date(ts_utc: int) -> _dt.date:
     """Broker-calendar date of a UTC epoch second."""
-    return _dt.datetime.fromtimestamp(ts_utc + _server_offset_s(), _dt.timezone.utc).date()
+    return _dt.datetime.fromtimestamp(ts_utc + _server_offset_s(ts_utc), _dt.timezone.utc).date()
 
 
 def _server_hhmm(ts_utc: int) -> str:
-    return _dt.datetime.fromtimestamp(ts_utc + _server_offset_s(),
+    return _dt.datetime.fromtimestamp(ts_utc + _server_offset_s(ts_utc),
                                       _dt.timezone.utc).strftime("%H:%M")
 
 

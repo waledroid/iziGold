@@ -37,6 +37,9 @@ class TickerState:
     channel_msg_id: int | None = None
     channel_text: str = ""
     last_edit_ts: float = 0.0
+    is_photo: bool = False
+    trade_id: int = 0
+    base_caption: str = ""
 
 
 def _money(x: float) -> str:
@@ -52,19 +55,36 @@ def _channel_chart_link() -> str:
 
 def format_ticker(hb, mode: str, ts_str: str, closed=False,
                   redacted=False) -> str:
+    from app.tg.formatters import format_kv_table
     direction = hb.positions[0].direction if hb.positions else "?"
     sym = getattr(hb, "symbol", "") or ""
-    sym_tag = "₿ BTC " if "BTC" in sym.upper() else ""
-    head = "📊 CLOSED" if closed else "📊 LIVE"
-    lines = [f"{head} — {sym_tag}{direction} basket ({mode})"]
+    logo = "₿" if "BTC" in sym.upper() else "🥇"
+    if sym:
+        head = f"{logo} 📊 CLOSED" if closed else f"{logo} LIVE"
+    else:
+        head = "📊 CLOSED" if closed else f"{logo} LIVE"
+    head_line = f"{head} — {direction} basket ({mode})"
+
+    pairs = []
     if not redacted:
-        lines.append(f"Equity     ${hb.equity:,.2f}")
-    lines.append(f"Floating   {_money(hb.floating_pl)}")
-    lines.append("")
-    for p in hb.positions:
-        lines.append(f"{p.direction} {p.lots:g} @ {p.open_price:g}   "
-                     f"{_money(p.profit)}")
-    lines.append("")
+        pairs.append(("Equity", f"${hb.equity:,.2f}"))
+
+    pos_list = list(getattr(hb, "positions", None) or [])
+    if len(pos_list) == 1:
+        p = pos_list[0]
+        if redacted and abs(float(getattr(hb, "floating_pl", 0.0) or 0.0) - float(getattr(p, "profit", 0.0) or 0.0)) >= 0.005:
+            pairs.append(("Floating", _money(hb.floating_pl)))
+        pairs.append((f"{p.direction} {p.lots:g} @ {p.open_price:g}", _money(p.profit)))
+    elif len(pos_list) > 1:
+        p0 = pos_list[0]
+        pairs.append((f"{p0.direction} {p0.lots:g} @ {p0.open_price:g}", _money(p0.profit)))
+        for idx, p in enumerate(pos_list[1:], start=1):
+            pairs.append((f"🔺 ADD #{idx} {p.lots:g} @ {p.open_price:g}", _money(p.profit)))
+        pairs.append(("Total P/L", _money(hb.floating_pl)))
+    else:
+        pairs.append(("Floating", _money(hb.floating_pl)))
+
+    lines = [head_line, "", format_kv_table(pairs, "Metric", "Value"), ""]
     if redacted and not closed:
         # channel copies can't carry buttons — give members a tap link;
         # placed ABOVE the timestamp so _body()'s last-line strip still works
@@ -75,7 +95,7 @@ def format_ticker(hb, mode: str, ts_str: str, closed=False,
         lines.append(f"closed {ts_str} — final P/L in the close report")
     else:
         lines.append(f"updated {ts_str}")
-    return "\n".join(lines)
+    return "\n".join(lines).strip()
 
 
 def _channel_id(app) -> str | None:
@@ -100,13 +120,24 @@ _KV_CHANNEL_TEXT = "ticker_channel_text"
 def _kv_keys(symbol: str = "XAUUSD"):
     sym = (symbol or "XAUUSD").upper()
     if sym == "XAUUSD":
-        return _KV_OWNER, _KV_OWNER_TEXT, _KV_CHANNEL, _KV_CHANNEL_TEXT
+        return (
+            _KV_OWNER,
+            _KV_OWNER_TEXT,
+            _KV_CHANNEL,
+            _KV_CHANNEL_TEXT,
+            "ticker_is_photo",
+            "ticker_trade_id",
+            "ticker_base_caption",
+        )
     prefix = f"ticker_{sym.lower()}_"
     return (
         f"{prefix}owner_msg_id",
         f"{prefix}owner_text",
         f"{prefix}channel_msg_id",
         f"{prefix}channel_text",
+        f"{prefix}is_photo",
+        f"{prefix}trade_id",
+        f"{prefix}base_caption",
     )
 
 
@@ -137,11 +168,14 @@ def _kv_write(app, pairs) -> None:
 
 
 def _persist(app, st, symbol: str = "XAUUSD") -> None:
-    k_owner, k_owner_text, k_chan, k_chan_text = _kv_keys(symbol)
+    k_owner, k_owner_text, k_chan, k_chan_text, k_photo, k_tid, k_base = _kv_keys(symbol)
     _kv_write(app, [(k_owner, str(st.owner_msg_id or "")),
                     (k_owner_text, st.owner_text or ""),
                     (k_chan, str(st.channel_msg_id or "")),
-                    (k_chan_text, st.channel_text or "")])
+                    (k_chan_text, st.channel_text or ""),
+                    (k_photo, "1" if getattr(st, "is_photo", False) else ""),
+                    (k_tid, str(getattr(st, "trade_id", 0) or "")),
+                    (k_base, getattr(st, "base_caption", "") or "")])
 
 
 def _clear_persisted(app, symbol: str = "XAUUSD") -> None:
@@ -161,11 +195,15 @@ def load_ticker_state(app, symbol: str = "XAUUSD") -> "TickerState":
                 "PRAGMA database_list").fetchone()[2]
         except Exception:
             app.state.ticker_db_path = None
-        k_owner, k_owner_text, k_chan, k_chan_text = _kv_keys(symbol)
+        k_owner, k_owner_text, k_chan, k_chan_text, k_photo, k_tid, k_base = _kv_keys(symbol)
         owner = db.get_kv(k_owner)
         if owner:
             st.owner_msg_id = int(owner)
             st.owner_text = db.get_kv(k_owner_text) or ""
+            st.is_photo = (db.get_kv(k_photo) == "1")
+            tid_raw = db.get_kv(k_tid)
+            st.trade_id = int(tid_raw) if tid_raw and tid_raw.isdigit() else 0
+            st.base_caption = db.get_kv(k_base) or ""
             chan = db.get_kv(k_chan)
             if chan:
                 st.channel_msg_id = int(chan)
@@ -191,6 +229,36 @@ def _get_ticker_state(app, symbol: str) -> TickerState:
     return app.state.tickers[sym]
 
 
+def bind_entry_photo_ticker(app, symbol: str, msg_id: int, trade_id: int,
+                            base_caption: str, full_caption: str) -> None:
+    """Bind the Entry chart photo message as the live basket ticker so all
+    subsequent basket updates and pyramid adds edit the Entry photo caption
+    in-place instead of sending a second notification."""
+    sym = (symbol or "XAUUSD").upper()
+    st = _get_ticker_state(app, sym)
+    tg = getattr(app.state, "telegram", None)
+    if st.owner_msg_id is not None and st.owner_msg_id != msg_id and not st.is_photo and tg is not None:
+        try:
+            tg.delete_message(st.owner_msg_id)
+        except Exception:
+            pass
+    st.owner_msg_id = msg_id
+    st.owner_text = full_caption
+    st.is_photo = True
+    st.trade_id = trade_id
+    st.base_caption = base_caption
+    st.last_edit_ts = time.time()
+    _persist(app, st, sym)
+
+
+def _combine_photo_caption(base_caption: str, ticker_block: str) -> str:
+    base = (base_caption or "").strip()
+    if not base:
+        return ticker_block
+    combined = f"{base}\n\n{ticker_block}"
+    return combined[:1024]
+
+
 def ticker_tick(app, hb, now: float, previous=None) -> None:
     """One heartbeat's worth of ticker work. Sync (call via to_thread or
     directly in tests); never raises."""
@@ -207,6 +275,16 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
     cid = _channel_id(app)
 
     if hb.positions and st.owner_msg_id is None:
+        # If /trade-event just opened a trade within the last 8s, wait for
+        # /screenshot to send the unified Entry Chart + Live Basket photo so
+        # only ONE entry notification is sent.
+        pending_map = getattr(app.state, "pending_open_trade", None)
+        if isinstance(pending_map, dict) and sym in pending_map:
+            pts, _ = pending_map[sym]
+            if (now - pts) < 8.0:
+                return
+            pending_map.pop(sym, None)
+
         # flat -> open: post the LIVE message(s)
         text = format_ticker(hb, mode, ts_str)
         try:
@@ -217,6 +295,7 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
         if msg_id is None:
             return  # retry the open on the next heartbeat
         st.owner_msg_id, st.owner_text = msg_id, text
+        st.is_photo = False
         st.last_edit_ts = now
         if cid:
             ch_text = format_ticker(hb, mode, ts_str, redacted=True)
@@ -232,15 +311,23 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
 
     if hb.positions and st.owner_msg_id is not None:
         # open -> open: silent in-place edit, throttled, only on change.
-        # The timestamp line alone always differs, so compare without it —
-        # otherwise every heartbeat would count as "changed".
-        if now - st.last_edit_ts < TICKER_MIN_EDIT_S:
+        # Bypass the throttle immediately whenever a pyramid add leg is added
+        # so the Entry caption shows new pyramid adds with zero delay.
+        ticker_block = format_ticker(hb, mode, ts_str)
+        text = (_combine_photo_caption(st.base_caption, ticker_block)
+                if getattr(st, "is_photo", False) else ticker_block)
+        leg_changed = (text.count("🔺 ADD #") != (st.owner_text or "").count("🔺 ADD #"))
+        if not leg_changed and (now - st.last_edit_ts < TICKER_MIN_EDIT_S):
             return
-        text = format_ticker(hb, mode, ts_str)
         if _body(text) == _body(st.owner_text):
             return
         try:
-            edit_result = tg.edit_message(st.owner_msg_id, text)
+            if getattr(st, "is_photo", False) and hasattr(tg, "edit_caption"):
+                from app.tg.keyboards import EXIT_NOW_KB
+                kb_markup = EXIT_NOW_KB(getattr(st, "trade_id", 0) or 0)
+                edit_result = tg.edit_caption(st.owner_msg_id, text, reply_markup=kb_markup)
+            else:
+                edit_result = tg.edit_message(st.owner_msg_id, text)
         except Exception:
             edit_result = None
         if (edit_result or {}).get("ok", False):
@@ -275,9 +362,14 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
         # The frozen numbers are the LAST OPEN snapshot (this heartbeat is
         # already flat); the close report remains the authoritative P/L.
         snapshot = (previous[1] if previous is not None and previous[1].positions else hb)
-        text = format_ticker(snapshot, mode, ts_str, closed=True)
+        ticker_block = format_ticker(snapshot, mode, ts_str, closed=True)
+        text = (_combine_photo_caption(st.base_caption, ticker_block)
+                if getattr(st, "is_photo", False) else ticker_block)
         try:
-            tg.edit_message(st.owner_msg_id, text)
+            if getattr(st, "is_photo", False) and hasattr(tg, "edit_caption"):
+                tg.edit_caption(st.owner_msg_id, text)
+            else:
+                tg.edit_message(st.owner_msg_id, text)
         except Exception:
             pass
         if cid and st.channel_msg_id is not None:
@@ -298,3 +390,86 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
 def _body(text: str) -> str:
     """Ticker text minus its trailing 'updated HH:MM:SS' line."""
     return text.rsplit("\n", 1)[0]
+
+
+def refresh_ticker_on_add(app, ev, now: float | None = None) -> None:
+    """Immediately update the live basket ticker / Entry photo caption the
+    instant a pyramid 'add' trade event arrives, without waiting for the next
+    heartbeat or edit throttle."""
+    import types as _types
+    now_ts = time.time() if now is None else float(now)
+    sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
+    st = _get_ticker_state(app, sym)
+    if st.owner_msg_id is None:
+        return
+    latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+    hb_tuple = latest_hbs.get(sym)
+    if hb_tuple is None and sym == "XAUUSD":
+        hb_tuple = getattr(app.state, "latest_heartbeat", None)
+    hb_obj = hb_tuple[1] if hb_tuple is not None else None
+    pos_list = list(getattr(hb_obj, "positions", None) or [])
+    ev_tk = int(getattr(ev, "ticket", 0) or 0)
+    if not any(int(getattr(p, "ticket", -1) or -1) == ev_tk and ev_tk > 0 for p in pos_list):
+        pos_list.append(_types.SimpleNamespace(
+            ticket=ev_tk,
+            direction=getattr(ev, "direction", "BUY"),
+            lots=float(getattr(ev, "lots", 0.01) or 0.01),
+            open_price=float(getattr(ev, "price", 0.0) or 0.0),
+            sl=float(getattr(ev, "sl", 0.0) or 0.0),
+            profit=0.0,
+            symbol=sym,
+        ))
+    hb_snap = _types.SimpleNamespace(
+        symbol=sym,
+        equity=float(getattr(hb_obj, "equity", 0.0) or 0.0),
+        floating_pl=round(sum(float(getattr(p, "profit", 0.0) or 0.0) for p in pos_list), 2),
+        positions=pos_list,
+    )
+    if hb_obj is not None:
+        try:
+            hb_obj.positions = pos_list
+        except Exception:
+            pass
+    st.last_edit_ts = 0.0
+    ticker_tick(app, hb_snap, now_ts)
+
+
+def refresh_ticker_on_leg_close(app, ev, now: float | None = None) -> None:
+    """Immediately update the live basket ticker / Entry photo caption when a
+    non-final pyramid leg closes (e.g. 0.50 ATR TP harvest or internal SL hit)
+    while the base 0.03 runner remains open."""
+    import types as _types
+    if getattr(ev, "final", True):
+        return
+    now_ts = time.time() if now is None else float(now)
+    sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
+    st = _get_ticker_state(app, sym)
+    if st.owner_msg_id is None:
+        return
+    latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+    hb_tuple = latest_hbs.get(sym)
+    if hb_tuple is None and sym == "XAUUSD":
+        hb_tuple = getattr(app.state, "latest_heartbeat", None)
+    hb_obj = hb_tuple[1] if hb_tuple is not None else None
+    pos_list = list(getattr(hb_obj, "positions", None) or [])
+    ev_tk = int(getattr(ev, "ticket", 0) or 0)
+    if ev_tk > 0:
+        pos_list = [p for p in pos_list if int(getattr(p, "ticket", -1) or -1) != ev_tk]
+    elif len(pos_list) > 1:
+        pos_list = pos_list[:-1]
+    if not pos_list:
+        return
+    if hb_obj is not None:
+        try:
+            hb_obj.positions = pos_list
+        except Exception:
+            pass
+    hb_snap = _types.SimpleNamespace(
+        symbol=sym,
+        equity=float(getattr(hb_obj, "equity", 0.0) or 0.0),
+        floating_pl=round(sum(float(getattr(p, "profit", 0.0) or 0.0) for p in pos_list), 2),
+        positions=pos_list,
+    )
+    st.last_edit_ts = 0.0
+    ticker_tick(app, hb_snap, now_ts)
+

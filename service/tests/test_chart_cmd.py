@@ -253,3 +253,52 @@ def test_chart_channel_mirror_prefers_direct_link(tmp_path, monkeypatch):
     chan = [s for s in photos if s[1]["chat_id"] == "-1001234"][0]
     assert "https://t.me/bot/chart" in chan[1]["caption"]
     assert "reply_markup" not in chan[1]
+
+
+def test_chart_inline_kb_symbol_and_tf_switch():
+    from app.tg.keyboards import CHART_INLINE_KB
+    # Test Gold M15
+    kb_gold = CHART_INLINE_KB("XAUUSD", "M15")
+    buttons_gold = kb_gold["inline_keyboard"]
+    assert "🥇 Gold ◉" in buttons_gold[0][0]["text"]
+    assert "₿ Bitcoin" in buttons_gold[0][1]["text"]
+    assert "M15 ◉" in buttons_gold[1][1]["text"]
+
+    # Test BTC M5
+    kb_btc = CHART_INLINE_KB("BTCUSD", "M5")
+    buttons_btc = kb_btc["inline_keyboard"]
+    assert "🥇 Gold" in buttons_btc[0][0]["text"]
+    assert "₿ Bitcoin ◉" in buttons_btc[0][1]["text"]
+    assert "M5 ◉" in buttons_btc[1][0]["text"]
+
+
+def test_chart_symbol_switch_renders_btcusd(tmp_path):
+    from app.tg.service import send_photo_snapshot
+    candles = _candles(base=90000.0)
+    app, t, m = _snap_app(tmp_path, candles)
+    # Register BTCUSD in candles_by_series
+    app.state.candles_by_series = {("BTCUSD", "M15"): candles}
+    asyncio.run(send_photo_snapshot(app, target_symbol="BTCUSD", target_tf="M15"))
+    photos = t.of("sendPhoto")
+    assert len(photos) == 1
+    assert "BTCUSD" in photos[0][1]["caption"]
+    assert "reply_markup" in photos[0][1]
+
+
+def test_chart_edit_message_media_called(tmp_path):
+    from app.tg.service import send_photo_snapshot
+    candles = _candles()
+    app, t, m = _snap_app(tmp_path, candles)
+    asyncio.run(send_photo_snapshot(app, target_symbol="XAUUSD", edit_message_id=999))
+    edits = t.of("editMessageMedia")
+    assert len(edits) == 1
+    assert edits[0][1]["message_id"] == 999
+    assert "XAUUSD" in edits[0][1]["media"]
+
+
+def test_chart_command_registered():
+    from app.tg.commands import handle_command
+    reply = handle_command("/chart", types.SimpleNamespace(state=types.SimpleNamespace()))
+    assert reply is not None
+    assert "Live chart" in reply[0]
+    assert "inline_keyboard" in reply[1]

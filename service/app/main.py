@@ -67,6 +67,7 @@ from app.routers.ui import router as ui_router, _OVERLAY_BUILDERS
 from app.tg.service import (
     pinned_editor,
     telegram_poller,
+    trade_alert_listener,
 )
 
 log = logging.getLogger("uvicorn.error")
@@ -90,7 +91,7 @@ async def _apply_telegram(app: FastAPI) -> None:
     """Single owner of the Telegram client/task lifecycle."""
     async with app.state.telegram_lock:
         try:
-            for attr in ("telegram_task", "pinned_task"):
+            for attr in ("telegram_task", "pinned_task", "trade_alert_task"):
                 task = getattr(app.state, attr, None)
                 if task is not None:
                     task.cancel()
@@ -102,10 +103,17 @@ async def _apply_telegram(app: FastAPI) -> None:
             token, chat_id = _effective_telegram(app)
             app.state.telegram = TelegramClient(token, chat_id) if token and chat_id else None
             set_active_client(app.state.telegram)
+            if app.state.telegram and settings.miniapp_public_url:
+                try:
+                    await asyncio.to_thread(app.state.telegram.set_chat_menu_button, settings.miniapp_public_url)
+                except Exception:
+                    pass
             app.state.telegram_task = (
                 asyncio.create_task(telegram_poller(app)) if app.state.telegram else None)
             app.state.pinned_task = (
                 asyncio.create_task(pinned_editor(app)) if app.state.telegram else None)
+            app.state.trade_alert_task = (
+                asyncio.create_task(trade_alert_listener(app)) if app.state.telegram else None)
         except Exception:
             log.exception("rebuilding the Telegram client/tasks failed")
 
@@ -114,6 +122,14 @@ async def _apply_telegram(app: FastAPI) -> None:
 async def lifespan(app: FastAPI):
     app.state.forecaster = get_forecaster(settings)
     app.state.db = SignalDb(settings.db_path)
+    profile = app.state.db.get_profile() or {}
+    domain = str(profile.get("ngrok_domain") or "").strip()
+    if domain:
+        domain_url = f"https://{domain.removeprefix('https://').removeprefix('http://').rstrip('/')}"
+        settings.miniapp_public_url = domain_url
+    direct_link = str(profile.get("miniapp_direct_link") or "").strip()
+    if direct_link:
+        settings.miniapp_direct_link = direct_link
     app.state.latest_heartbeat = None
     app.state.chart_subscribers = set()
     app.state.ticker = load_ticker_state(app, "XAUUSD")
@@ -149,6 +165,9 @@ async def lifespan(app: FastAPI):
     app.state.telegram = None
     app.state.telegram_task = None
     app.state.pinned_task = None
+    app.state.trade_alert_task = None
+    app.state.trade_alert_flat_since = None
+    app.state.trade_alert_last_sent = 0.0
     app.state.telegram_lock = asyncio.Lock()
     app.state.loop = asyncio.get_running_loop()
     app.state.agent = AgentClient(settings) if settings.agent_enabled else None
@@ -166,7 +185,7 @@ async def lifespan(app: FastAPI):
             await asyncio.wait_for(app.state.agent_task, timeout=2.0)
         except (asyncio.TimeoutError, asyncio.CancelledError):
             pass
-    for task in (app.state.telegram_task, app.state.pinned_task):
+    for task in (app.state.telegram_task, app.state.pinned_task, app.state.trade_alert_task):
         if task is not None:
             task.cancel()
             try:
@@ -183,6 +202,8 @@ app.include_router(stream_router)
 app.include_router(backtest_router)
 app.include_router(ea_router)
 app.include_router(ui_router)
+from app.routers.miniapp_bridge import router as miniapp_bridge_router  # noqa: E402
+app.include_router(miniapp_bridge_router)
 
 # Backward compatibility exports for existing tests and external callers
 from app.routers.ea import analyze

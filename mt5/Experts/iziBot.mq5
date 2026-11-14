@@ -46,20 +46,21 @@ input int            NewsBlackoutMin        = 30;  // blackout radius: minutes b
 input bool           EnablePyramiding       = true;
 input int            MaxPositions           = 3;
 input double         AddTriggerATR          = 1.0;
-input double         FirstAddTriggerATR     = 3.0;  // first pyramid add needs 3x ATR from entry; later adds keep AddTriggerATR
+input double         FirstAddTriggerATR     = 3.0;  // first pyramid add needs 3.0x ATR from entry; later adds keep AddTriggerATR
 input double         ProfitTargetPct        = 2.0;  // basket banks at +2% of cycle balance; 0 = off
 input double         TrailLockPct           = 50;  // keep this % of peak basket profit once armed; 0 = off
 input double         TrailActivateR         = 1.0; // arm lock when peak profit >= this multiple of the per-trade risk budget
-input double         StopAtrMult            = 2.0;
+input double         StopAtrMult            = 1.75; // hard broker stop loss fallback: 1.75 ATR on Gold (2.00 on BTC)
 input double         MaxSpreadPoints        = 500;
 input int            TradingWindowStartHour = 4;   // server time; skips rollover (23-01) + thin Tokyo open (01-04)
 input int            TradingWindowEndHour   = 22;  // pre-rollover hour (22-23 server) cut: backtest 17mo showed it is the single worst hour (-$1.3k); window 4-22 nets +133% vs +90% at 4-23
 input int            MaxDailyExposureMin    = 0;   // daily open-position minutes budget; 0 = off / unlimited
 input int            FlattenBeforeBreakMin  = 5;   // close ALL positions this many min before the 23:59 break; 0 = off
-input double         AdxTrendThreshold      = 20.0; // institutional momentum gate: filter dead tape and chop
+input double         AdxTrendThreshold      = 15.0; // institutional momentum gate: filter dead tape and chop
 input bool           DebugFireTestSignal    = false;
 input long           MagicNumber            = 20260729;
 input bool           ApplyChartTheme        = true;
+input bool           EnableAlertPopup       = false; // Popup dialog box on alerts (false = silent / log to Experts tab only)
 
 enum ENUM_ENTRY_MODE { ENTRY_ADR = 0, ENTRY_FIXED = 1, ENTRY_HYBRID = 2 };
 input ENUM_ENTRY_MODE EntryMode  = ENTRY_HYBRID; // ADR = 1% risk; FIXED = 0.03; HYBRID = risk-calibrated 0.03 + Multi-Stage TP
@@ -76,13 +77,16 @@ input double         Tp2RatioR                 = 2.0;  // TP2 at 2.0R: bank 50% 
 input double         Tp2LotsPct                = 0.50; // 50% scale-out of remaining runner
 input double         Tp3RatioR                 = 0.0;  // TP3 full target in R (0 = let runner ride until HT flip)
 input double         Tp3LotsPct                = 0.0;
+input bool           EnableTwinOrders          = true; // Option 2 Twin Orders: Leg 1 Banker with Hard Broker TP + Leg 2 Trend Runner
+input double         BankerTpRatioR            = 1.0;  // Banker Hard Broker TP ratio in R (default 1.0R)
+input double         BreakevenTriggerR         = 1.0;  // Lock Stop Loss at Breakeven when advance reaches +R (default 1.0R)
 input bool           EnableReversalExit        = true; // exit basket on heavy pullback from profit peak
 input double         ReversalMinPeakAtr        = 1.5;  // minimum peak ATR advance required before reversal exit arms
 input double         ReversalThresholdAtr      = 1.0;  // pullback ATR from peak that triggers reversal exit
 input bool           EnableContinuationReentry = true; // re-enter when trend resumes after heavy reversal exit
 input bool           EnableSrExit              = true; // exit trade when approaching/touching opposing S/R wall in profit
 input double         SrExitRoomAtr             = 0.3;  // exit distance to opposing S/R wall (x ATR)
-input double         SrExitMinProfitR          = 0.7;  // min profit advance in R before S/R exit activates (requires 0.7R profit before wall exit fires)
+input double         SrExitMinProfitR          = 0.3;  // min profit advance in R before S/R exit activates (requires 0.3R profit before wall exit fires)
 
 input string ActiveStrategy = "iziGold15"; // which registered strategy trades
 
@@ -105,7 +109,7 @@ input bool   Ema200Confirm  = false;     // EMA-200 (own timeframe) agreement: B
 
 input group "Gold M15 (iziGold15) — second lane, owner runs ONE at a time via ActiveStrategy"
 input int    M15Amplitude    = 4;                  // Half Trend amplitude (same as M5 default)
-input int    M15EmaLength    = 50;                 // confirmation EMA. 45→50 on 2026-08-31 (owner request, sweep-checked same day: 50 nets +$10,069 vs 45's +$9,945 over 17 mo, better in BOTH halves, same dd — 45/50 sit on one plateau). 55→45 history: 2026-08-27 sweep, "55 calls the entry late on M15"
+input int    M15EmaLength    = 55;                 // confirmation EMA55
 input int    M15ConfirmCloses = 1;                 // waiting bars after the HT arrow (M5 uses 2). 2026-08-25 trend-rider sweep (FIXED ride, 30 configs x 3 windows): confirm 1 + 1.5 ATR stop = +$9,674/17mo, BOTH halves positive, lowest dd ($1,365) — old 3 was tuned for ADR/target style and loses H1 in ride mode
 input double M15ConfirmClearATR = 0.3;             // confirm close must CLEAR EMA by this x ATR(14), else the signal dies — a confirm hanging on the line is treated like a wrong-side one (owner 2026-09-01; sweep: net -0.9%, max dd -10%, dd lower in BOTH halves). 0 = plain side test
 input double M15StopBufferATR = 1.75;              // pad wick stop by k*ATR(14) (M5 uses 0.75). 1.5→1.75 on 2026-08-27: MAE study over 17mo (293 trades, near-infinite stop) — 1.75 survives 95.1% of eventual winners' reversals vs 93.5%, net identical (+$9,670 vs +$9,674), win% 40.1 vs 39.4, same dd. Past 1.75 the net falls off — do not widen further without new evidence
@@ -131,7 +135,7 @@ input int    Btc5HtfChopBars        = 48;                 // chop path window
 
 input group "Bitcoin M15 (iziBit15) — BTC/USDT M15 lane"
 input int    Btc15Amplitude         = 4;                  // Half Trend amplitude
-input int    Btc15EmaLength         = 50;                 // confirmation EMA
+input int    Btc15EmaLength         = 55;                 // confirmation EMA55
 input int    Btc15ConfirmCloses     = 1;                  // waiting bars after HT arrow
 input double Btc15ConfirmClearATR   = 0.3;                // confirm close must clear EMA by k*ATR
 input double Btc15StopBufferATR     = 2.00;               // pad wick stop by k*ATR (2.00 for crypto wicks)
@@ -168,7 +172,7 @@ input bool   ShowMacdPanel = false;  // MACD removed from charts; true re-attach
 input group "S/R zones — three timeframe tiers drawn as outlines (spec 2026-09-05)"
 input bool   ShowSrBoxes          = true;          // draw the zone outlines on the chart (light blue support / light yellow resistance; no fill)
 input bool   SrNearestOnly        = true;          // battleground filter: draw only nearest active Resistance & Support (eliminates screen clutter)
-input bool   SrEnforceEntry       = false;         // block new entries approaching or inside opposing S/R wall (false = report-only at entry; S/R acts as approach exit)
+input bool   SrEnforceEntry       = true;          // block new entries approaching or inside opposing S/R wall (true = enforce entry/re-entry block & wait for 0.3 ATR clearance)
 input int    SrMaxSpanBars        = 40;            // max historical bars to span backwards (0 = full history; 40 keeps chart clean)
 input double SrVisualMaxHeightPts = 250;           // max visual box height in points (250 pts = $2.50 / 25 pips; 0 = uncapped)
 input string SrTiers              = "H4,H1,M15";   // tiers the verdict honours (drawing always shows all three)
@@ -216,16 +220,63 @@ CSrBoxes       g_srBoxes;
 // (+$458/dd $817 vs +$2,407/dd $586) AND raises drawdown. Every backtest
 // always used the trading TF's own ATR, so this also closes a live-vs-replay
 // divergence. Called at init and after every successful lane switch.
+bool              g_isTradingChart    = true;
+ENUM_TIMEFRAMES   g_configuredTradeTf = PERIOD_M15;
+
+void ResolveTradingRole()
+  {
+   g_configuredTradeTf = TradeTimeframe;
+   string stratPref = ActiveStrategy;
+   if(StringFind(stratPref, "15") >= 0)
+      g_configuredTradeTf = PERIOD_M15;
+   else if(StringFind(stratPref, "5") >= 0)
+      g_configuredTradeTf = PERIOD_M5;
+
+   g_isTradingChart = (Period() == g_configuredTradeTf);
+  }
+
 void SyncAtrToActiveLane()
   {
-   ENUM_TIMEFRAMES tf = TradeTimeframe;
+   ENUM_TIMEFRAMES tf = g_isTradingChart ? g_configuredTradeTf : Period();
    CStrategy *active = g_registry.Active();
    if(active != NULL && active.TradeTf() != PERIOD_CURRENT)
       tf = active.TradeTf();
-   if(g_atrHandle != INVALID_HANDLE) IndicatorRelease(g_atrHandle);
+   // Never call IndicatorRelease(g_atrHandle) here because MQL5 shares indicator handles
+   // with the active strategy's m_atrHandle when (_Symbol, tf, 14) match!
    g_atrHandle = iATR(_Symbol, tf, 14);
-   PrintFormat("XauAssistant: TradeManager ATR now %s (active lane)",
-               StringSubstr(EnumToString(tf), 7));
+   PrintFormat("XauAssistant: ATR handle now %s (active lane %s)",
+               StringSubstr(EnumToString(tf), 7),
+               (active != NULL ? active.Id() : "none"));
+  }
+
+double GetSafeAtr()
+  {
+   ENUM_TIMEFRAMES tf = g_isTradingChart ? g_configuredTradeTf : Period();
+   CStrategy *active = g_registry.Active();
+   if(active != NULL && active.TradeTf() != PERIOD_CURRENT)
+      tf = active.TradeTf();
+   double atrBuf[];
+   if(g_atrHandle == INVALID_HANDLE)
+      g_atrHandle = iATR(_Symbol, tf, 14);
+   if(g_atrHandle != INVALID_HANDLE)
+     {
+      if(CopyBuffer(g_atrHandle, 0, 1, 1, atrBuf) == 1 && atrBuf[0] > 0 && atrBuf[0] != EMPTY_VALUE)
+         return atrBuf[0];
+      if(CopyBuffer(g_atrHandle, 0, 2, 1, atrBuf) == 1 && atrBuf[0] > 0 && atrBuf[0] != EMPTY_VALUE)
+         return atrBuf[0];
+      g_atrHandle = iATR(_Symbol, tf, 14);
+      if(g_atrHandle != INVALID_HANDLE && CopyBuffer(g_atrHandle, 0, 1, 1, atrBuf) == 1 && atrBuf[0] > 0 && atrBuf[0] != EMPTY_VALUE)
+         return atrBuf[0];
+     }
+   double sumRange = 0.0;
+   int cnt = 0;
+   for(int k = 1; k <= 5; k++)
+     {
+      double r = iHigh(_Symbol, tf, k) - iLow(_Symbol, tf, k);
+      if(r > 0.0) { sumRange += r; cnt++; }
+     }
+   if(cnt > 0) return sumRange / cnt;
+   return 10 * _Point;
   }
 datetime       g_lastBar = 0;
 bool           g_debugFired = false;
@@ -297,7 +348,7 @@ CReconciler g_recon;
 // Side effect the owner relies on: attaching the EA to ANY chart "moves" it
 // there — the previous instance steps down by itself.
 double g_instToken = 0.0;
-string OwnerKey()  { return "XAU_OWNER_" + _Symbol; }
+string OwnerKey()  { return "XAU_OWNER_" + _Symbol + "_" + EnumToString(Period()); }
 bool   IsOwner()   { return GlobalVariableGet(OwnerKey()) == g_instToken; }
 void ClaimOwnership()
   {
@@ -323,7 +374,27 @@ void ApplyDarkTheme()
    ChartSetInteger(0, CHART_SHOW_GRID, true);
    ChartSetInteger(0, CHART_SHOW_VOLUMES, CHART_VOLUME_HIDE);
    ChartSetInteger(0, CHART_SHOW_PERIOD_SEP, false);
+   ChartSetInteger(0, CHART_SCALE, 4);
+   ChartSetInteger(0, CHART_SHIFT, true);
+   ChartSetDouble(0, CHART_SHIFT_SIZE, 20.0);
+   ChartSetInteger(0, CHART_AUTOSCROLL, true);
+   ChartNavigate(0, CHART_END, 0);
    ChartRedraw();
+  }
+
+void EnsureChartView()
+  {
+   static bool s_done = false;
+   if(!s_done)
+     {
+      ChartSetInteger(0, CHART_SCALE, 4);
+      ChartSetInteger(0, CHART_SHIFT, true);
+      ChartSetDouble(0, CHART_SHIFT_SIZE, 20.0);
+      ChartSetInteger(0, CHART_AUTOSCROLL, true);
+      ChartNavigate(0, CHART_END, 0);
+      ChartRedraw(0);
+      s_done = true;
+     }
   }
 
 // Global-variable-key migration and reconcile-on-reconnect (g_recon) live in
@@ -331,6 +402,7 @@ void ApplyDarkTheme()
 
 int OnInit()
   {
+   g_alerts.SetPopupEnabled(EnableAlertPopup);
    if(ExecutionMode == EXEC_AUTO && !AllowLiveTrading &&
       AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_REAL)
      {
@@ -349,80 +421,81 @@ int OnInit()
    g_srZones.Init(srp, SrLookbackH4, SrLookbackH1, SrLookbackM15);
    g_srBoxes.Init(&g_srZones, ShowSrBoxes, SrNearestOnly, SrMaxSpanBars, SrVisualMaxHeightPts);
    g_registry.Register(new CStrategy());   // "stub" — kept as a shadow baseline
-   CHalfTrendEmaStrategy *laneM5 = new CHalfTrendEmaStrategy("iziGold5", PERIOD_M5, HtAmplitude, EmaLength,
-                       ConfirmCloses, StopBufferATR,
-                       CatchupEnabled, CatchupMaxAgeBars, CatchupMaxChaseATR,
-                       HtfConfirm, HtfConfirmTf, HtfConfirmEma, HtfConfirmBufferATR,
-                       HtfChopOnly, HtfChopBars, HtfChopEffMax, Ema200Confirm);
-   laneM5.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
-   laneM5.SetSrConfirm(SrEnforceEntry);
-   g_registry.Register(laneM5);
-   // Second, independently-parameterised HalfTrend lane trading M15 (owner
-   // request 2026-08-22): same rules, own inputs, shadow-evaluated every bar
-   // like every other registered strategy. Only ActiveStrategy trades/alerts
-   // — registering this does NOT make it live. M15ConfirmCloses=3 (measured
-   // positive in BOTH halves of the 17-month M15 history). No HTF module on
-   // this lane (owner 2026-08-22: "for this m15 the only confirmation is the
-   // ema 200") -- htfConfirm=false with placeholder HTF args that are never
-   // used (no M15Htf* inputs exist to source them from any more).
-   CHalfTrendEmaStrategy *laneM15 = new CHalfTrendEmaStrategy("iziGold15", PERIOD_M15, M15Amplitude, M15EmaLength,
-                       M15ConfirmCloses, M15StopBufferATR,
-                       M15CatchupEnabled, M15CatchupMaxAgeBars, M15CatchupMaxChaseATR,
-                       false, PERIOD_H1, 55, 0.0, false, 48, 0.08, M15Ema200Confirm,
-                       M15ConfirmClearATR,
-                       M15RsiConfirm, true,      // RSI 70/30: eligible to enforce (sweep-earned)
-                       M15EnableAdds, true);     // adds switchable on this lane only
-   laneM15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
-   laneM15.SetSrConfirm(SrEnforceEntry);
-   g_registry.Register(laneM15);
+   if(IsBtcSymbol(_Symbol))
+     {
+      // Bitcoin M5 lane (iziBit5)
+      CHalfTrendEmaStrategy *laneBtc5 = new CHalfTrendEmaStrategy("iziBit5", PERIOD_M5, Btc5Amplitude, Btc5EmaLength,
+                          Btc5ConfirmCloses, Btc5StopBufferATR,
+                          CatchupEnabled, CatchupMaxAgeBars, CatchupMaxChaseATR,
+                          HtfConfirm, HtfConfirmTf, Btc5HtfConfirmEma, Btc5HtfConfirmBufferATR,
+                          HtfChopOnly, Btc5HtfChopBars, Btc5HtfChopEffMax, Ema200Confirm);
+      laneBtc5.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
+      laneBtc5.SetSrConfirm(SrEnforceEntry);
+      g_registry.Register(laneBtc5);
 
-   // Bitcoin M5 lane (iziBit5)
-   CHalfTrendEmaStrategy *laneBtc5 = new CHalfTrendEmaStrategy("iziBit5", PERIOD_M5, Btc5Amplitude, Btc5EmaLength,
-                       Btc5ConfirmCloses, Btc5StopBufferATR,
-                       CatchupEnabled, CatchupMaxAgeBars, CatchupMaxChaseATR,
-                       HtfConfirm, HtfConfirmTf, Btc5HtfConfirmEma, Btc5HtfConfirmBufferATR,
-                       HtfChopOnly, Btc5HtfChopBars, Btc5HtfChopEffMax, Ema200Confirm);
-   laneBtc5.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
-   laneBtc5.SetSrConfirm(SrEnforceEntry);
-   g_registry.Register(laneBtc5);
+      // Bitcoin M15 lane (iziBit15)
+      CHalfTrendEmaStrategy *laneBtc15 = new CHalfTrendEmaStrategy("iziBit15", PERIOD_M15, Btc15Amplitude, Btc15EmaLength,
+                          Btc15ConfirmCloses, Btc15StopBufferATR,
+                          M15CatchupEnabled, M15CatchupMaxAgeBars, M15CatchupMaxChaseATR,
+                          false, PERIOD_H1, 55, 0.0, false, 48, 0.08, M15Ema200Confirm,
+                          Btc15ConfirmClearATR,
+                          M15RsiConfirm, true,
+                          M15EnableAdds, true);
+      laneBtc15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
+      laneBtc15.SetSrConfirm(SrEnforceEntry);
+      g_registry.Register(laneBtc15);
+     }
+   else
+     {
+      CHalfTrendEmaStrategy *laneM5 = new CHalfTrendEmaStrategy("iziGold5", PERIOD_M5, HtAmplitude, EmaLength,
+                          ConfirmCloses, StopBufferATR,
+                          CatchupEnabled, CatchupMaxAgeBars, CatchupMaxChaseATR,
+                          HtfConfirm, HtfConfirmTf, HtfConfirmEma, HtfConfirmBufferATR,
+                          HtfChopOnly, HtfChopBars, HtfChopEffMax, Ema200Confirm);
+      laneM5.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
+      laneM5.SetSrConfirm(SrEnforceEntry);
+      g_registry.Register(laneM5);
 
-   // Bitcoin M15 lane (iziBit15)
-   CHalfTrendEmaStrategy *laneBtc15 = new CHalfTrendEmaStrategy("iziBit15", PERIOD_M15, Btc15Amplitude, Btc15EmaLength,
-                       Btc15ConfirmCloses, Btc15StopBufferATR,
-                       M15CatchupEnabled, M15CatchupMaxAgeBars, M15CatchupMaxChaseATR,
-                       false, PERIOD_H1, 55, 0.0, false, 48, 0.08, M15Ema200Confirm,
-                       Btc15ConfirmClearATR,
-                       M15RsiConfirm, true,
-                       M15EnableAdds, true);
-   laneBtc15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
-   laneBtc15.SetSrConfirm(SrEnforceEntry);
-   g_registry.Register(laneBtc15);
+      CHalfTrendEmaStrategy *laneM15 = new CHalfTrendEmaStrategy("iziGold15", PERIOD_M15, M15Amplitude, M15EmaLength,
+                          M15ConfirmCloses, M15StopBufferATR,
+                          M15CatchupEnabled, M15CatchupMaxAgeBars, M15CatchupMaxChaseATR,
+                          false, PERIOD_H1, 55, 0.0, false, 48, 0.08, M15Ema200Confirm,
+                          M15ConfirmClearATR,
+                          M15RsiConfirm, true,      // RSI 70/30: eligible to enforce (sweep-earned)
+                          M15EnableAdds, true);     // adds switchable on this lane only
+      laneM15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
+      laneM15.SetSrConfirm(SrEnforceEntry);
+      g_registry.Register(laneM15);
+     }
+
+   ResolveTradingRole();
 
    string effectiveStrat = ActiveStrategy;
    long   effectiveMagic = MagicNumber;
 
    // Multi-Asset smart defaults (Gold vs Bitcoin):
-   // Bitcoin strictly trades on M15 (iziBit15) per operator mandate.
+   // Resolve effective strategy based on trading chart vs monitor chart role.
    // Offset MagicNumber so both Gold and BTC instances operate concurrently.
-   if(StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "btc") >= 0)
+   if(IsBtcSymbol(_Symbol))
      {
-      effectiveStrat = "iziBit15";
       if(effectiveMagic == 20260729)
          effectiveMagic = 20260730;
+
+      if(g_isTradingChart)
+         effectiveStrat = (g_configuredTradeTf == PERIOD_M15) ? "iziBit15" : "iziBit5";
+      else
+         effectiveStrat = (Period() == PERIOD_M15) ? "iziBit15" : "iziBit5";
      }
    else
      {
-      // Gold chart: map legacy aliases or select default based on chart timeframe
+      // Gold chart: map legacy aliases or select default based on configured trade timeframe
       if(effectiveStrat == "izi5") effectiveStrat = "iziGold5";
       else if(effectiveStrat == "izi15") effectiveStrat = "iziGold15";
-      else if(effectiveStrat == "iziBit5" || effectiveStrat == "iziBit15")
-        {
+
+      if(g_isTradingChart)
+         effectiveStrat = (g_configuredTradeTf == PERIOD_M15) ? "iziGold15" : "iziGold5";
+      else
          effectiveStrat = (Period() == PERIOD_M15) ? "iziGold15" : "iziGold5";
-        }
-      else if(effectiveStrat == "iziGold5" && Period() == PERIOD_M15)
-        {
-         effectiveStrat = "iziGold15";
-        }
      }
 
    if(!g_registry.SetActive(effectiveStrat))
@@ -433,10 +506,12 @@ int OnInit()
    g_recon.MigrateGlobalKeys();
    if(ApplyChartTheme) ApplyDarkTheme();
 
-   // Chart view configuration: shift end of chart from right border (20% margin) + autoscroll
+   // Chart view configuration: zoom in, shift end of chart from right border (20% margin) + autoscroll
+   ChartSetInteger(0, CHART_SCALE, 4);
    ChartSetInteger(0, CHART_SHIFT, true);
    ChartSetDouble(0, CHART_SHIFT_SIZE, 20.0);
    ChartSetInteger(0, CHART_AUTOSCROLL, true);
+   ChartNavigate(0, CHART_END, 0);
    g_registry.Active().EnablePaint(true);
    ENUM_TIMEFRAMES activeTf = TradeTimeframe;
    if(g_registry.Active() != NULL && g_registry.Active().TradeTf() != PERIOD_CURRENT)
@@ -459,6 +534,7 @@ int OnInit()
                  TrailLockPct, TrailActivateR, &g_uiSink);
    g_trades.SetSrZones(&g_srZones, SrTiers, SrPyramidRoomAtr, SrPyramidGuard);
    g_trades.SetFixedSizing(UseFixedLot || (g_entryMode == ENTRY_FIXED), FixedLots);
+   g_trades.SetTwinOrders(EnableTwinOrders, BankerTpRatioR, BreakevenTriggerR);
    g_trades.SetPartialScaleOut(EnableMultiStageTp, Tp1RatioR, Tp1LotsPct, Tp2RatioR, Tp2LotsPct, Tp3RatioR, Tp3LotsPct);
    g_trades.SetReversalExit(EnableReversalExit, ReversalMinPeakAtr, ReversalThresholdAtr, EnableContinuationReentry);
    g_trades.SetSrExit(EnableSrExit, SrExitRoomAtr, SrExitMinProfitR);
@@ -476,25 +552,128 @@ int OnInit()
    g_lastBar = 0;
    SyncAtrToActiveLane();
    if(ShowVolumeProfile) g_volumeProfile.DrawOnEntry(0, 0, VpLookbackBars);
+   g_srZones.Update();
+   g_srBoxes.Redraw();
+   if(g_registry.Active() != NULL) g_registry.Active().EnsurePainted();
    g_chartPanels.Init(ShowRsiPanel, ShowMacdPanel);
    g_heartbeatSec = (HeartbeatSec >= 1 && HeartbeatSec <= 60) ? HeartbeatSec : 1;
    EventSetTimer(g_heartbeatSec);
-   if(Period() != TradeTimeframe)
-      PrintFormat("XauAssistant: trading TF %s (chart %s — visual only)",
-                  StringSubstr(EnumToString(TradeTimeframe), 7),
-                  StringSubstr(EnumToString(Period()), 7));
+   ChartSetString(0, CHART_COMMENT, "");
+   if(g_isTradingChart)
+     {
+      PrintFormat("iziBot: [TRADING ACTIVE] Symbol: %s | Timeframe: %s | Active Lane: %s | Magic: %d",
+                  _Symbol, EnumToString(Period()), effectiveStrat, effectiveMagic);
+     }
+   else
+     {
+      string targetTfStr = (g_configuredTradeTf == PERIOD_M15) ? "M15" : "M5";
+      string chartTfStr  = (Period() == PERIOD_M15) ? "M15" : (Period() == PERIOD_M5 ? "M5" : EnumToString(Period()));
+      PrintFormat("iziBot: [CHART SECURITY: MONITOR ONLY] Symbol: %s (%s) — trading is locked to %s. All %s signals & entries are DISABLED.",
+                  _Symbol, chartTfStr, targetTfStr, chartTfStr);
+     }
    return INIT_SUCCEEDED;
+  }
+
+void CheckContinuousEntry()
+  {
+   if(!g_isTradingChart || g_execMode != EXEC_AUTO || g_agentPaused || g_trades.OpenCount() > 0)
+      return;
+   CStrategy *active = g_registry.Active();
+   if(active == NULL) return;
+
+   string why = "";
+   if(!g_risk.CanEnter(why)) return;
+
+   double atrVal = GetSafeAtr();
+   if(atrVal <= 0.0) return;
+
+   double currentPx = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   if(currentPx <= 0.0) return;
+
+   double sl = 0.0;
+   // 1. Continuous trend following: check if an S/R block from flip has cleared / broken through
+   ENUM_SIGNAL sig = active.CheckBlockClearance(currentPx, atrVal, sl);
+   if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
+     {
+      bool opened = g_trades.OnSignal(sig, atrVal, sl, true, FixedLots);
+      if(opened)
+        {
+         g_trades.SetActiveWave(active.WaveId());
+         PrintFormat("iziBot: ⚡ Opened %s %.2f on S/R clearance / breakout (wave #%I64d) at %.2f",
+                     SignalToString(sig), FixedLots, active.WaveId(), currentPx);
+         return;
+        }
+     }
+
+   // 2. Check S/R breakout re-entry (if a previous trade exited at the S/R wall and price broke out)
+   ENUM_SIGNAL reSig = SIGNAL_NONE;
+   double reSl = 0.0, exitPx = 0.0;
+   ENUM_SIGNAL bDir = active.TrendDirection();
+   if(g_trades.CheckSrBreakoutReentry(atrVal, active.ConditionStillTrue(bDir), reSig, reSl, exitPx))
+     {
+      bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl, true, FixedLots);
+      if(reOpened)
+        {
+         g_trades.SetActiveWave(active.WaveId());
+         PrintFormat("iziBot: ⚡ Opened S/R Breakout Re-Entry %s %.2f at %.2f (wave #%I64d)",
+                     SignalToString(reSig), FixedLots, currentPx, active.WaveId());
+         return;
+        }
+     }
+
+   // 3. Always-on continuous trend re-entry after stoppage, network issues, or prior exit
+   double trendSl = 0.0;
+   ENUM_SIGNAL trendSig = active.CheckTrendContinuousReentry(g_trades.LastExitTime(), trendSl);
+   if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)
+     {
+      string waveTime = TimeToString((datetime)active.WaveId(), TIME_MINUTES);
+      string reReason = StringFormat("same %s wave of %s re-entry", SignalToString(trendSig), waveTime);
+      bool trendOpened = g_trades.OnSignal(trendSig, atrVal, trendSl, (g_entryMode == ENTRY_FIXED), FixedLots,
+                                           false, (int)g_entryMode, 1.0, 0.0, reReason);
+      if(trendOpened)
+        {
+         g_trades.SetActiveWave(active.WaveId());
+         PrintFormat("iziBot: 🚀 ALWAYS-ON CONTINUOUS RE-ENTRY: Opened %s %.2f on wave #%I64d (%s) at %.2f (SL=%.2f)",
+                     SignalToString(trendSig), FixedLots, active.WaveId(), waveTime, currentPx, trendSl);
+         return;
+        }
+      else
+        {
+         active.OnEntryRejected(trendSig);
+        }
+     }
   }
 
 void OnTick()
   {
+   EnsureChartView();
    if(!IsOwner()) return;   // superseded — OnTimer will remove this instance
-   ENUM_TIMEFRAMES barTf = TradeTimeframe;
+   ENUM_TIMEFRAMES barTf = g_isTradingChart ? g_configuredTradeTf : Period();
    CStrategy *active = g_registry.Active();
-   if(active != NULL && active.TradeTf() != PERIOD_CURRENT)
+   if(g_isTradingChart && active != NULL && active.TradeTf() != PERIOD_CURRENT)
       barTf = active.TradeTf();
+   else if(!g_isTradingChart)
+      barTf = Period();
    datetime bar = iTime(_Symbol, barTf, 0);
-   if(bar == 0 || bar == g_lastBar) return;   // 0 = transient resync (non-chart-TF series); act once per new bar
+   if(bar == 0 || bar == g_lastBar)
+     {
+      // Intra-bar tick: manage open positions in real time (internal SLs, 0.10 pyramid adds, 0.50 ATR TP harvest)
+      if(g_isTradingChart && g_trades.OpenCount() > 0 && active != NULL)
+        {
+         double atrVal = GetSafeAtr();
+         if(atrVal > 0.0)
+           {
+            ENUM_SIGNAL bDir = g_trades.BasketDirection();
+            g_trades.SetAddsAllowed(active.AllowsAdds());
+            g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
+            g_trades.Manage(atrVal, active.ConditionStillTrue(bDir), g_risk.GetCurrentAdx(), active.EmaConfirmed());
+           }
+        }
+      // Intra-bar tick: evaluate continuous entry / S/R block clearance immediately without waiting for candle close
+      if(g_isTradingChart && g_execMode == EXEC_AUTO && !g_agentPaused && g_trades.OpenCount() == 0)
+         CheckContinuousEntry();
+      return;
+     }
    g_lastBar = bar;
    RollSpreadBar();               // freeze the closed bar's spread aggregates
    ProcessBar();
@@ -555,23 +734,56 @@ bool IsBtcSymbol(const string sym)
 
 void OnTimer()
   {
+   EnsureChartView();
+   // Cold-market startup guard: if market is closed (e.g. rollover break or weekend),
+   // ticks do not arrive. Run ProcessBar once to ensure indicators and S/R zones paint.
+   if(g_lastBar == 0)
+     {
+      ENUM_TIMEFRAMES curBarTf = g_isTradingChart ? g_configuredTradeTf : Period();
+      if(g_isTradingChart && g_registry.Active() != NULL && g_registry.Active().TradeTf() != PERIOD_CURRENT)
+         curBarTf = g_registry.Active().TradeTf();
+      else if(!g_isTradingChart)
+         curBarTf = Period();
+      datetime bar0 = iTime(_Symbol, curBarTf, 0);
+      if(bar0 != 0)
+        {
+         g_lastBar = bar0;
+         ProcessBar();
+        }
+     }
+
    // Single-instance guard: a newer attachment claimed ownership — step down and close duplicate chart.
    if(!IsOwner())
      {
-      PrintFormat("iziBot: superseded by a newer instance on %s — closing duplicate chart (id %I64d)",
-                  _Symbol, ChartID());
+      PrintFormat("iziBot: superseded by a newer instance on %s %s — closing duplicate chart (id %I64d)",
+                  _Symbol, EnumToString(Period()), ChartID());
       ChartClose(ChartID());
       return;
      }
 
-   // Continuous strict 2-chart housekeeping:
-   // MT5 must ONLY have exactly two charts: one Gold chart and one Bitcoin chart.
-   // Any duplicate chart of our asset or non-whitelisted chart is closed.
+   // Continuous housekeeping:
    static datetime g_lastHousekeepingTime = 0;
    datetime nowHb = TimeCurrent();
    if(nowHb - g_lastHousekeepingTime >= 5)
      {
       g_lastHousekeepingTime = nowHb;
+      g_srBoxes.Redraw();
+      if(g_registry.Active() != NULL) g_registry.Active().EnsurePainted();
+      if(g_isTradingChart && g_execMode == EXEC_AUTO && g_registry.Active() != NULL)
+        {
+         ENUM_SIGNAL cDir = g_trades.BasketDirection();
+         ENUM_SIGNAL tDir = g_registry.Active().TrendDirection();
+         if(cDir != SIGNAL_NONE && tDir != SIGNAL_NONE && cDir != tDir)
+           {
+            PrintFormat("iziBot: 🛡️ Housekeeping check: basket (%s) opposes trend (%s) — closing to go flat",
+                        SignalToString(cDir), SignalToString(tDir));
+            g_trades.CloseAll("reversal exit (basket opposes trend)");
+           }
+         if(g_trades.OpenCount() == 0 && !g_agentPaused)
+           {
+            CheckContinuousEntry();
+           }
+        }
       long cid = ChartFirst();
       while(cid >= 0)
         {
@@ -579,17 +791,19 @@ void OnTimer()
          if(cid != ChartID())
            {
             string cSym = ChartSymbol(cid);
+            if(StringLen(cSym) == 0) { cid = nextCid; continue; }
+            ENUM_TIMEFRAMES cTf = ChartPeriod(cid);
             bool isGold = IsGoldSymbol(cSym);
             bool isBtc  = IsBtcSymbol(cSym);
 
-            if(IsGoldSymbol(_Symbol) && isGold)
+            if(IsGoldSymbol(_Symbol) && isGold && cTf == Period())
               {
-               PrintFormat("iziBot: closing duplicate Gold chart (sym=%s, id=%I64d)", cSym, cid);
+               PrintFormat("iziBot: closing duplicate Gold %s chart (sym=%s, id=%I64d)", EnumToString(cTf), cSym, cid);
                ChartClose(cid);
               }
-            else if(IsBtcSymbol(_Symbol) && isBtc)
+            else if(IsBtcSymbol(_Symbol) && isBtc && cTf == Period())
               {
-               PrintFormat("iziBot: closing duplicate Bitcoin chart (sym=%s, id=%I64d)", cSym, cid);
+               PrintFormat("iziBot: closing duplicate Bitcoin %s chart (sym=%s, id=%I64d)", EnumToString(cTf), cSym, cid);
                ChartClose(cid);
               }
             else if(!isGold && !isBtc)
@@ -600,6 +814,12 @@ void OnTimer()
            }
          cid = nextCid;
         }
+     }
+
+   // Multi-chart trade security: monitor chart DOES NOT manage trades, post heartbeats or auto-spawn!
+   if(!g_isTradingChart)
+     {
+      return;
      }
 
    // Periodic auto-spawn / template re-attachment of Bitcoin chart from the Gold instance
@@ -668,6 +888,10 @@ void OnTimer()
               }
            }
         }
+       if(g_trades.OpenCount() == 0 && !g_agentPaused)
+         {
+          CheckContinuousEntry();
+         }
      }
 
    // Periodic auto-spawn of Gold M15 chart from the Bitcoin instance
@@ -735,6 +959,10 @@ void OnTimer()
               }
            }
         }
+       if(g_trades.OpenCount() == 0 && !g_agentPaused)
+         {
+          CheckContinuousEntry();
+         }
      }
    // At most once per 60s: back-fill any close reports missed while MT5 or
    // the service was down (fail-open, throttled — see ReconcileOfflineCloses).
@@ -899,8 +1127,7 @@ void OnTimer()
          else
            {
             ENUM_SIGNAL dir = (cmdDir == "BUY") ? SIGNAL_BUY : SIGNAL_SELL;
-            double atrBuf[];
-            double atrVal = (CopyBuffer(g_atrHandle, 0, 1, 1, atrBuf) == 1) ? atrBuf[0] : 0;
+            double atrVal = GetSafeAtr();
             CStrategy *act = g_registry.Active();
             bool opened = false;
             if(atrVal > 0 && act != NULL)
@@ -913,6 +1140,10 @@ void OnTimer()
                                     ok ? "opened" : "blocked by risk checks");
            }
         }
+       if(g_trades.OpenCount() == 0 && !g_agentPaused)
+         {
+          CheckContinuousEntry();
+         }
      }
    else if(cmd == "reset_brake")
      {
@@ -1009,6 +1240,7 @@ void OnTimer()
 
 void OnDeinit(const int reason)
   {
+   ChartSetString(0, CHART_COMMENT, "");
    EventKillTimer();
    g_chartPanels.Deinit();
    g_srBoxes.Clear();
@@ -1040,7 +1272,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    if(!HistoryDealSelect(trans.deal)) return;
 
    if(HistoryDealGetString(trans.deal, DEAL_SYMBOL) != _Symbol) return;
-   if((long)HistoryDealGetInteger(trans.deal, DEAL_MAGIC) != MagicNumber) return;
+   if((long)HistoryDealGetInteger(trans.deal, DEAL_MAGIC) != g_trades.Magic()) return;
    if((ENUM_DEAL_ENTRY)HistoryDealGetInteger(trans.deal, DEAL_ENTRY) != DEAL_ENTRY_OUT) return;
 
    // Every own closing deal changes today's realized P/L — drop the daily
@@ -1049,11 +1281,22 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    // CanEnter even within the same bar (e.g. a Telegram-approved execute
    // arriving via OnTimer seconds after the stop-out).
    g_risk.InvalidateDailyCache();
+   if(g_trades.OpenCount() == 0)
+      g_trades.RecordExitTime();
 
    ENUM_DEAL_REASON dealReason = (ENUM_DEAL_REASON)HistoryDealGetInteger(trans.deal, DEAL_REASON);
    string reason;
-   if(dealReason == DEAL_REASON_SL)      reason = "stop-loss";
-   else if(dealReason == DEAL_REASON_TP) reason = "profit target";
+   if(dealReason == DEAL_REASON_SL)
+     {
+      reason = "stop-loss";
+      long waveId = (long)GlobalVariableGet(g_trades.WaveIdKey());
+      if(waveId > 0) g_trades.RecordStoppedWave(waveId);
+     }
+   else if(dealReason == DEAL_REASON_TP)
+     {
+      reason = "profit target (banker TP)";
+      g_trades.LockRunnerAtBreakeven();
+     }
    else return;   // every other reason is TradeManager-initiated and already reported
 
    // The deal that closes a position carries the opposite type of the
@@ -1068,8 +1311,10 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    // A leg stop-out with survivors still in the basket is NOT the basket's
    // final close -- OpenCount() reflects live state right after this deal
    // landed, so it tells us whether any own positions remain.
+   bool isFinal = (g_trades.OpenCount() == 0);
+   if(isFinal) g_trades.RecordExitTime();
    g_uiSink.OnTradeEvent("close", dir, lots, price, 0.0, reason, (long)trans.deal, profit, 0.0,
-                         g_trades.OpenCount() == 0, g_trades.EntryModeStr());
+                         isFinal, g_trades.EntryModeStr());
   }
 
 void ProcessBar()
@@ -1088,6 +1333,10 @@ void ProcessBar()
      {
       string sw = g_pendingSwitch;
       g_pendingSwitch = "";
+      if(StringFind(sw, "15") >= 0) g_configuredTradeTf = PERIOD_M15;
+      else if(StringFind(sw, "5") >= 0) g_configuredTradeTf = PERIOD_M5;
+      g_isTradingChart = (Period() == g_configuredTradeTf);
+
       // Capture the OLD active strategy before SetActive runs — once SetActive
       // succeeds, g_registry.Active() returns the NEW strategy, so calling
       // EnablePaint(false) via a post-switch Active() lookup would wrongly
@@ -1103,17 +1352,27 @@ void ProcessBar()
             g_api.SetTimeframe(g_registry.Active().TradeTf());
             g_ui.SetTimeframe(g_registry.Active().TradeTf());
            }
-         // Print only — no MT5 Alert() popup (owner 2026-09-02: the service
-         // re-asserts the lane after EVERY EA reinit, so the popup fired on
-         // every restart and became noise). The switch is still visible in
-         // the expert log and confirmed on Telegram's /mode.
-         Print("XauAssistant: switched active strategy to '", sw, "'");
+         Print("XauAssistant: switched active strategy to '", sw, "' — trading active on this chart: ", (g_isTradingChart ? "YES" : "NO (monitor only)"));
         }
       else
          Print("XauAssistant: remote switch requested unknown strategy id '", sw, "'");
      }
 
    CStrategy *active = g_registry.Active();
+
+   // --- STRICT CHART TRADE SECURITY GATE ---
+   // When M15 is selected, M5 chart is 100% IDLE from trading: NO signals, NO entries, NO exits, NO trade actions.
+   // When M5 is selected, M15 chart is 100% IDLE from trading: NO signals, NO entries, NO exits, NO trade actions.
+   // The idle/monitor chart draws all indicators (HalfTrend, EMAs, S/R zones, Volume Profile) only.
+   if(!g_isTradingChart)
+     {
+      if(active != NULL)
+        {
+         active.Evaluate();
+         active.EnsurePainted();
+        }
+      return; // Absolute trade lockdown: NO orders, NO trade management, NO alerts, NO exits!
+     }
    ENUM_SIGNAL sig = SIGNAL_NONE;
    string shadowIds[];
    ENUM_SIGNAL shadowSigs[];
@@ -1140,8 +1399,7 @@ void ProcessBar()
      }
 
    g_risk.OnBarUpdate();
-   double atrBuf[];
-   double atrVal = (CopyBuffer(g_atrHandle, 0, 1, 1, atrBuf) == 1) ? atrBuf[0] : 0;
+   double atrVal = GetSafeAtr();
 
    if(g_trades.OpenCount() > 0) g_tradeBoxes.OnBarUpdate();
 
@@ -1159,6 +1417,23 @@ void ProcessBar()
    // AUTO mode executes FIRST — the AI is never in the trade path (spec 2.2)
    if(g_execMode == EXEC_AUTO && atrVal > 0)
      {
+      // Trend reversal exit guard: if the active wave flipped opposite to our open basket,
+      // but the new entry was refused (sig == SIGNAL_NONE) or auto-entries are paused,
+      // close the opposing basket immediately to go flat rather than holding a losing position.
+      ENUM_SIGNAL currentBasketDir = g_trades.BasketDirection();
+      ENUM_SIGNAL trendDir = (active != NULL) ? active.TrendDirection() : SIGNAL_NONE;
+      if(currentBasketDir != SIGNAL_NONE && trendDir != SIGNAL_NONE && currentBasketDir != trendDir)
+        {
+         if(sig == SIGNAL_NONE || g_agentPaused)
+           {
+            string exitReason = "reversal exit (trend flipped to " + SignalToString(trendDir) +
+                                ", new entry refused: " + (refusalReason != "" ? refusalReason : "blocked") + ")";
+            PrintFormat("iziBot: 🔄 HalfTrend flipped to %s — closing opposing %s basket to go flat (%s)",
+                        SignalToString(trendDir), SignalToString(currentBasketDir), exitReason);
+            g_trades.CloseAll(exitReason);
+           }
+        }
+
       // Supervisory-agent governor: a paused agent refuses NEW entries only.
       // The strategy is told the entry was rejected (same contract as a risk
       // refusal) so it cannot hold a phantom position; Manage() below still
@@ -1171,6 +1446,8 @@ void ProcessBar()
                                     false, (int)g_entryMode,
                                     active.RiskRatioMultiplier(),
                                     active.ProbationLotSize());
+         if(opened && active != NULL)
+            g_trades.SetActiveWave(active.WaveId());
         }
       else if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
         {
@@ -1203,26 +1480,53 @@ void ProcessBar()
       // (2026-09-07: the M15 lane rides without adds by default).
       g_trades.SetAddsAllowed(active.AllowsAdds());
       g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
-      g_trades.Manage(atrVal, active.ConditionStillTrue(basketDir == SIGNAL_NONE ? sig : basketDir), g_risk.GetCurrentAdx());
+      g_trades.Manage(atrVal, active.ConditionStillTrue(basketDir == SIGNAL_NONE ? sig : basketDir), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()));
 
-      // Check continuation re-entry if basket exited on heavy reversal but trend is still intact
-      if(g_trades.OpenCount() == 0 && !g_agentPaused)
+      // Check same-wave continuous re-entry if flat after SL hit
+      string reWhy = "";
+      if(g_trades.OpenCount() == 0 && !g_agentPaused && active != NULL && g_risk.CanEnter(reWhy))
         {
-         ENUM_SIGNAL armedDir = g_trades.GetReentryDir();
-         if(armedDir != SIGNAL_NONE && active.ConditionStillTrue(armedDir))
+         double reSl = 0.0;
+         ENUM_SIGNAL reSig = active.CheckWaveReentry(g_trades.LastStoppedWave(), g_trades.LastSlTime(), reSl);
+         if(reSig == SIGNAL_BUY || reSig == SIGNAL_SELL)
            {
-            ENUM_SIGNAL reSig = SIGNAL_NONE;
-            double reSl = 0.0;
-            if(g_trades.CheckContinuationReentry(atrVal, true, reSig, reSl))
+            string waveTime = TimeToString((datetime)active.WaveId(), TIME_MINUTES);
+            string reReason = StringFormat("same %s wave of %s re-entry", SignalToString(reSig), waveTime);
+            bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl, true, 0.03,
+                                              false, (int)g_entryMode, 1.0, 0.0, reReason);
+            if(reOpened)
               {
-               bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl,
-                                                 (g_entryMode == ENTRY_FIXED), FixedLots,
-                                                 false, (int)g_entryMode);
-               if(reOpened)
-                  g_ui.PostNotify("🔄 AUTO continuation re-entry: " + SignalToString(reSig));
+               g_trades.SetActiveWave(active.WaveId());
+              }
+            else
+              {
+               active.OnEntryRejected(reSig);
               }
            }
         }
+
+      // Check S/R wall breakout re-entry (when candle closes beyond previous S/R exit price)
+      if(g_trades.OpenCount() == 0 && !g_agentPaused && active != NULL)
+        {
+         ENUM_SIGNAL srSig = SIGNAL_NONE;
+         double srSl = 0.0, prevExit = 0.0;
+         ENUM_SIGNAL bdir = (ENUM_SIGNAL)GlobalVariableGet(g_trades.SrReentryDirKeyPub());
+         bool stillValid = active.ConditionStillTrue(bdir == SIGNAL_NONE ? sig : bdir);
+         if(g_trades.CheckSrBreakoutReentry(atrVal, stillValid, srSig, srSl, prevExit))
+           {
+            bool reOpened = g_trades.OnSignal(srSig, atrVal, srSl, true, 0.03);
+            if(reOpened)
+              {
+               g_trades.SetActiveWave(active.WaveId());
+               g_ui.PostNotify(StringFormat("🚀 S/R Breakout Re-Entry: %s (closed beyond exit %.2f)",
+                                            SignalToString(srSig), prevExit));
+              }
+           }
+        }
+       if(g_trades.OpenCount() == 0 && !g_agentPaused)
+         {
+          CheckContinuousEntry();
+         }
      }
    // MANUAL-mode baskets (opened via a Telegram-approved "execute" command
    // in OnTimer) never pass through the AUTO branch above, so without this
@@ -1234,7 +1538,7 @@ void ProcessBar()
      {
       g_trades.SetAddsAllowed(active.AllowsAdds());
       g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
-      g_trades.Manage(atrVal, active.ConditionStillTrue(g_trades.BasketDirection()), g_risk.GetCurrentAdx());
+      g_trades.Manage(atrVal, active.ConditionStillTrue(g_trades.BasketDirection()), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()));
      }
    else if(g_execMode == EXEC_MANUAL && (sig == SIGNAL_BUY || sig == SIGNAL_SELL))
      {

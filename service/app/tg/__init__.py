@@ -71,23 +71,32 @@ from app.tg.formatters import (
     _miniapp_line,
     _money_line,
     _period_starts,
+    format_idle_trade_alert,
     format_pinned_help,
     format_proposal,
     format_refused_signal,
     format_report,
     market_session,
     market_session_short,
+    _format_trade_alert,
 )
 from app.tg.service import (
+    TRADE_ALERT_INTERVAL_S,
+    TRADE_ALERT_POLL_S,
+    active_open_positions_count,
+    is_trade_alert_enabled,
     mirror_command_text,
     pinned_editor,
     send_chart_snapshot,
     send_manual,
     telegram_poller,
+    trade_alert_listener,
+    trade_alert_tick,
 )
 from app.tg.keyboards import (
     AI_INLINE_KB,
     BRAKE_RESET_KB,
+    CHART_INLINE_KB,
     EXIT_KB,
     EXIT_NOW_KB,
     HISTORY_INLINE_KB,
@@ -99,6 +108,7 @@ from app.tg.keyboards import (
     STATUS_INLINE_KB,
     STRATEGY_LANES,
     TARGET_KB,
+    TRADE_ALERT_INLINE_KB,
     TRADE_KB,
     kb,
 )
@@ -114,6 +124,7 @@ from app.tg.client import (
 __all__ = [
     "AI_INLINE_KB",
     "BRAKE_RESET_KB",
+    "CHART_INLINE_KB",
     "BUTTON_COMMAND_MAP",
     "CALLBACKS",
     "COMMANDS",

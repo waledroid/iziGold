@@ -81,18 +81,25 @@ def derive_basket_band(db: Any, hb: Any | None, profit_target_pct: float = 2.0,
             target_price = 0.0
             
         r_dist = abs(weighted_entry - sl) if (sl > 0 and weighted_entry > 0) else 0.0
+        is_btc = bool(sym and "BTC" in sym.upper())
+        sl_mult = 2.0 if is_btc else 1.75
+        atr_est = (r_dist / sl_mult) if r_dist > 0 else 0.0
+
+        # Multiple TPs:
+        # TP1 = 0.50 ATR (dashed yellow harvest level)
+        # TP2 = 1.00 ATR (upper green target box boundary)
+        tp1_price = (weighted_entry + 0.5 * atr_est) if (atr_est > 0 and is_buy) else ((weighted_entry - 0.5 * atr_est) if atr_est > 0 else 0.0)
+        tp2_price = (weighted_entry + 1.0 * atr_est) if (atr_est > 0 and is_buy) else ((weighted_entry - 1.0 * atr_est) if atr_est > 0 else 0.0)
+
         if target_price <= 0 and weighted_entry > 0:
-            if r_dist > 0:
-                # 1.5R partial scale-out target
-                target_price = (weighted_entry + 1.5 * r_dist) if is_buy else (weighted_entry - 1.5 * r_dist)
-                # 2.0R runner target
-                tp2_price = (weighted_entry + 2.0 * r_dist) if is_buy else (weighted_entry - 2.0 * r_dist)
+            if tp2_price > 0:
+                target_price = tp2_price
             elif profit_target_pct > 0:
                 delta = weighted_entry * (profit_target_pct / 100.0)
                 target_price = (weighted_entry + delta) if is_buy else (weighted_entry - delta)
-        elif target_price > 0 and r_dist > 0:
-            tp2_price = (weighted_entry + 2.0 * r_dist) if is_buy else (weighted_entry - 2.0 * r_dist)
-            
+        elif target_price > 0 and tp2_price <= 0 and r_dist > 0:
+            tp2_price = target_price
+
         legs = []
         for p in positions:
             legs.append({
@@ -109,6 +116,8 @@ def derive_basket_band(db: Any, hb: Any | None, profit_target_pct: float = 2.0,
         sl = round(sl, 2)
         if target_price > 0:
             target_price = round(target_price, 2)
+        if tp1_price > 0:
+            tp1_price = round(tp1_price, 2)
         if tp2_price > 0:
             tp2_price = round(tp2_price, 2)
 
@@ -129,9 +138,12 @@ def derive_basket_band(db: Any, hb: Any | None, profit_target_pct: float = 2.0,
             "entry": weighted_entry,
             "sl": sl,
             "tp": target_price if target_price > 0 else 0.0,
-            "tp_ratio": 1.5,
+            "tp_ratio": round(1.0 / sl_mult, 2),
+            "tp1": tp1_price if tp1_price > 0 else 0.0,
+            "tp1_ratio": round(0.5 / sl_mult, 2),
             "tp2": tp2_price if tp2_price > 0 else 0.0,
-            "tp2_ratio": 2.0,
+            "tp2_ratio": round(1.0 / sl_mult, 2),
+            "atr": round(atr_est, 2),
             "r_distance": round(r_dist, 2),
             "lots": round(total_lots, 2),
             "floating_pl": round(floating_pl, 2),
@@ -210,7 +222,8 @@ def derive_basket_band(db: Any, hb: Any | None, profit_target_pct: float = 2.0,
     r_dist = abs(entry_px - sl_px) if (sl_px > 0 and entry_px > 0) else 0.0
     if tp_px <= 0 and entry_px > 0 and r_dist > 0:
         is_buy = (direction == "BUY")
-        tp_px = (entry_px + 1.5 * r_dist) if is_buy else (entry_px - 1.5 * r_dist)
+        # 0.50 ATR (0.5R) pyramid harvest TP target
+        tp_px = (entry_px + 0.5 * r_dist) if is_buy else (entry_px - 0.5 * r_dist)
 
     entry_px = round(entry_px, 2)
     sl_px = round(sl_px, 2)
@@ -234,7 +247,7 @@ def derive_basket_band(db: Any, hb: Any | None, profit_target_pct: float = 2.0,
         "entry": entry_px,
         "sl": sl_px,
         "tp": tp_px,
-        "tp_ratio": 1.5,
+        "tp_ratio": 0.5,
         "r_distance": round(r_dist, 2),
         "lots": float(last_t.get("lots", 0.0)),
         "floating_pl": round(profit, 2),

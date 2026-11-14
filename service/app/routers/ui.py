@@ -124,7 +124,7 @@ def ui_vocabs():
 
 @router.get("/reports")
 def ui_reports():
-    return FileResponse(Path(__file__).parent.parent / "static" / "miniapp.html",
+    return FileResponse(Path(__file__).parent.parent / "static" / "reports.html",
                         media_type="text/html")
 
 
@@ -265,24 +265,37 @@ def ui_proposal_action(pid: int, body: dict, request: Request = None):
     return {"ok": True, "status": status}
 
 
+class CloseAllRequest(BaseModel):
+    symbol: str = ""
+
+
 @router.post("/api/close-all")
-def ui_close_all(request: Request = None):
+def ui_close_all(req: CloseAllRequest = None, request: Request = None):
     if request is not None:
         _check_dashboard_auth(request)
     target_app = _get_app(request)
     db = target_app.state.db
+
     for st in ("pending", "approved", "dispatched"):
         if db.pending_proposal(kind="exit", status=st) is not None:
             raise HTTPException(status_code=409, detail=f"close already {st}")
-    last = db.last_executed_entry()
-    direction = last["direction"] if last else "BUY"
-    latest = target_app.state.latest_heartbeat
-    strategy_id = latest[1].active_strategy if latest else "dashboard"
-    rc = target_app.state.recent_candles
-    price = rc["candles"][-1].c if rc else 0.0
-    pid = db.create_proposal("exit", direction, strategy_id, price, None)
-    db.set_proposal_status(pid, "approved", expected="pending")
-    return {"ok": True, "proposal_id": pid}
+
+    target_sym = req.symbol if (req and req.symbol) else ""
+    symbols = [target_sym] if target_sym else ["XAUUSD", "BTCUSD"]
+    latest_hbs = getattr(target_app.state, "latest_heartbeats", {})
+    pids = []
+
+    for sym in symbols:
+        is_btc = "BTC" in sym.upper()
+        default_strat = "iziBit15" if is_btc else "iziGold15"
+        hb_tuple = latest_hbs.get(sym)
+        strat_id = getattr(hb_tuple[1], "active_strategy", default_strat) if hb_tuple else default_strat
+        price = getattr(hb_tuple[1], "bar_c", 0.0) if hb_tuple else 0.0
+        pid = db.create_proposal("exit", "SELL", strat_id, price, None, symbol=sym)
+        db.set_proposal_status(pid, "approved", expected="pending")
+        pids.append(pid)
+
+    return {"ok": True, "proposal_id": pids[0] if pids else None, "proposal_ids": pids}
 
 
 class ClosePositionRequest(BaseModel):
@@ -298,12 +311,19 @@ def ui_close_position(req: ClosePositionRequest, request: Request = None) -> dic
     db = target_app.state.db
 
     sym = req.symbol or "XAUUSD"
-    latest = target_app.state.latest_heartbeat
-    strategy_id = latest[1].active_strategy if latest else "dashboard"
-    rc = target_app.state.recent_candles
-    price = rc["candles"][-1].c if rc else 0.0
+    is_btc = "BTC" in sym.upper()
+    strategy_id = "iziBit15" if is_btc else "iziGold15"
 
-    pid = db.create_proposal("exit", "SELL", strategy_id, price, None)
+    price = 0.0
+    latest_hbs = getattr(target_app.state, "latest_heartbeats", {})
+    if sym in latest_hbs and latest_hbs[sym] is not None:
+        hb_obj = latest_hbs[sym][1]
+        price = getattr(hb_obj, "bar_c", 0.0)
+        strategy_id = getattr(hb_obj, "active_strategy", strategy_id)
+    elif target_app.state.latest_heartbeat:
+        price = getattr(target_app.state.latest_heartbeat[1], "bar_c", 0.0)
+
+    pid = db.create_proposal("exit", "SELL", strategy_id, price, None, symbol=sym)
     db.set_proposal_status(pid, "approved", expected="pending")
     if not hasattr(target_app.state, "pending_close_tickets"):
         target_app.state.pending_close_tickets = {}
@@ -521,7 +541,10 @@ def ui_overlays(strategy: str = "", symbol: str = "", request: Request = None):
 
     closes = [c.c for c in candles]
     payload = builder(candles, closes)
-    payload["sr_zones"] = sr_zones_from_db(target_app.state.db, target_app.state.sr_cache)
+    payload["sr_zones"] = sr_zones_from_db(
+        target_app.state.db, target_app.state.sr_cache,
+        symbol=key[0], candles=candles,
+    )
     payload["volume_profile"] = compute_volume_profile(candles, num_bins=28, value_area_pct=0.70)
     prev = preview.build_preview(
         candles,
@@ -588,6 +611,16 @@ async def ui_profile_save(body: dict, request: Request = None):
     if str(body.get("ngrok_authtoken", "")).startswith("•"):
         body.pop("ngrok_authtoken", None)
     row = target_app.state.db.save_profile(body)
+    if "gold_lane" in body and body["gold_lane"]:
+        target_app.state.db.set_kv("active_strategy", str(body["gold_lane"]))
+        pending_switches = getattr(target_app.state, "pending_switches", {})
+        pending_switches["XAUUSD"] = str(body["gold_lane"])
+        target_app.state.pending_switches = pending_switches
+    if "btc_lane" in body and body["btc_lane"]:
+        target_app.state.db.set_kv("active_strategy_btcusd", str(body["btc_lane"]))
+        pending_switches = getattr(target_app.state, "pending_switches", {})
+        pending_switches["BTCUSD"] = str(body["btc_lane"])
+        target_app.state.pending_switches = pending_switches
     if "telegram_bot_token" in body or "telegram_chat_id" in body:
         try:
             import app.main

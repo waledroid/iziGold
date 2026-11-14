@@ -25,6 +25,7 @@ public:
    // Painting: the EA enables this on the ACTIVE strategy only. Strategies
    // that support it draw their indicator state per closed bar; default no-op.
    virtual void EnablePaint(bool on) { m_paint = on; if(!on) ClearPaint(); }
+   virtual void EnsurePainted() {}
 
    // The higher-timeframe verdict behind the current signal, for the trade
    // log: 1 agreed, 0 refused, -1 not evaluated / strategy has no HTF gate.
@@ -104,9 +105,11 @@ public:
    // Last raw un-gated signal and refusal reason (for telemetry/alerts when a setup is refused by a guard)
    virtual ENUM_SIGNAL LastRawSignal() const { return SIGNAL_NONE; }
    virtual string      LastRefusalReason() const { return ""; }
+   // Active HalfTrend wave direction (SIGNAL_BUY, SIGNAL_SELL, or SIGNAL_NONE)
+   virtual ENUM_SIGNAL TrendDirection() const { return SIGNAL_NONE; }
    // Adaptive sizing and target multipliers based on Macro EMA-200 alignment
    virtual double      RiskRatioMultiplier() const { return 1.0; }
-   virtual double      TargetRatioMultiplier() const { return 1.5; }
+   virtual double      TargetRatioMultiplier() const { return 0.5; }
    // Probation and fake entry guards for FAST-TRACK / FMAV setups
    virtual bool        InProbation() const { return false; }
    virtual bool        IsFakeEntry() const { return false; }
@@ -114,5 +117,12 @@ public:
    virtual bool        MandatoryFlipExit() const { return false; }
    virtual void        ResetMandatoryFlipExit() {}
    virtual double      ProbationLotSize() const { return 0.0; }
+   // Continuous Trading & EMA-gated pyramiding state
+   virtual bool        EmaConfirmed() { return false; }
+   virtual long        WaveId() const { return 0; }
+   virtual ENUM_SIGNAL CheckWaveReentry(long lastStoppedWave, datetime lastSlTime, double &outSl) { outSl = 0.0; return SIGNAL_NONE; }
+   virtual ENUM_SIGNAL CheckTrendContinuousReentry(datetime lastExitTime, double &outSl) { outSl = 0.0; return SIGNAL_NONE; }
+   // Continuous trend following: check if an entry blocked by S/R wall has now cleared or broken through
+   virtual ENUM_SIGNAL CheckBlockClearance(double currentPx, double atrVal, double &outSl) { outSl = 0.0; return SIGNAL_NONE; }
   };
 #endif

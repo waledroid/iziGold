@@ -309,10 +309,51 @@ public:
             SrZone z; m_tiers[i].Get(k, z);
             bool wall = false;
             if(dir == SIGNAL_BUY && z.role == SR_ROLE_RES)
-               wall = (entry >= z.lo && entry <= z.hi) || (z.lo > entry && z.lo - entry <= room);
+               wall = (entry >= z.lo - room && entry <= z.hi + room);
             else if(dir == SIGNAL_SELL && z.role == SR_ROLE_SUP)
-               wall = (entry >= z.lo && entry <= z.hi) || (z.hi < entry && entry - z.hi <= room);
+               wall = (entry >= z.lo - room && entry <= z.hi + room);
             if(wall) { tierOut = m_tiers[i].Name(); return 0; }
+           }
+        }
+      return 1;
+     }
+
+   int VerdictWithEdge(int dir, double entry, double room, string tiers, string &tierOut, double &wallEdge, double &farEdge)
+     {
+      tierOut = "";
+      wallEdge = 0.0;
+      farEdge = 0.0;
+      if(StringLen(tiers) == 0) return -1;
+      if(!Seeded()) return -1;
+      for(int i = 2; i >= 0; i--)               // strongest first
+        {
+         if(StringFind(tiers, m_tiers[i].Name()) < 0) continue;
+         for(int k = 0; k < m_tiers[i].Count(); k++)
+           {
+            SrZone z; m_tiers[i].Get(k, z);
+            bool wall = false;
+            if(dir == SIGNAL_BUY && z.role == SR_ROLE_RES)
+              {
+               wall = (entry >= z.lo - room && entry <= z.hi + room);
+               if(wall)
+                 {
+                  wallEdge = z.lo;
+                  farEdge = z.hi;
+                  tierOut = m_tiers[i].Name();
+                  return 0;
+                 }
+              }
+            else if(dir == SIGNAL_SELL && z.role == SR_ROLE_SUP)
+              {
+               wall = (entry >= z.lo - room && entry <= z.hi + room);
+               if(wall)
+                 {
+                  wallEdge = z.hi;
+                  farEdge = z.lo;
+                  tierOut = m_tiers[i].Name();
+                  return 0;
+                 }
+              }
            }
         }
       return 1;

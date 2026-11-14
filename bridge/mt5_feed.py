@@ -27,8 +27,8 @@ TFS = {"M1": mt5.TIMEFRAME_M1, "M5": mt5.TIMEFRAME_M5,
        "H1": mt5.TIMEFRAME_H1, "H4": mt5.TIMEFRAME_H4,
        "D1": mt5.TIMEFRAME_D1}
 BACKFILL = 500
-TICK_EVERY = 0.5
-BARS_EVERY = 2.0
+TICK_EVERY = 0.3
+BARS_EVERY = 1.0
 
 
 def env_value(key: str, default: str = "") -> str:
@@ -125,9 +125,44 @@ def positions_batch() -> dict:
     return {"positions": out}
 
 
+def account_batch() -> dict:
+    try:
+        acc = mt5.account_info()
+        if acc is not None:
+            return {"account": {
+                "equity": round(float(acc.equity), 2),
+                "balance": round(float(acc.balance), 2),
+                "profit": round(float(acc.profit), 2),
+                "margin": round(float(acc.margin), 2),
+            }}
+    except Exception:
+        pass
+    return {}
+
+
 def bars_batch(count: int) -> dict:
     return {"candles": {name: rates(const, count)
                         for name, const in TFS.items()}}
+
+
+def _has_rows(batch: dict) -> bool:
+    candles = batch.get("candles") or {}
+    return any(candles.get(tf) for tf in candles)
+
+
+def _reconnect() -> None:
+    """Drop and re-open the MT5 IPC session (retry forever, quietly)."""
+    print("mt5_feed: MT5 returned no data — reconnecting")
+    try:
+        mt5.shutdown()
+    except Exception:
+        pass
+    last_print = time.time()
+    while not mt5.initialize():
+        if time.time() - last_print >= 60:
+            print("mt5_feed: MT5 initialize failed, retrying:", mt5.last_error())
+            last_print = time.time()
+        time.sleep(5)
 
 
 def main() -> int:
@@ -150,7 +185,7 @@ def main() -> int:
             time.sleep(10)
     try:
         if once:
-            batch = {**tick_batch(), **bars_batch(2), **positions_batch()}
+            batch = {**tick_batch(), **bars_batch(2), **positions_batch(), **account_batch()}
             print(json.dumps({k: (v if k != "candles" else
                                   {tf: len(rows) for tf, rows in v.items()})
                               for k, v in batch.items()}, indent=2))
@@ -160,10 +195,19 @@ def main() -> int:
         # run forever: full backfill on start + whenever pushes recover
         need_backfill = True
         last_bars = 0.0
+        empty_streak = 0
         while True:
             if need_backfill:
-                if push(key, bars_batch(BACKFILL)):
+                fill = bars_batch(BACKFILL)
+                if not _has_rows(fill):
+                    # MT5 returned nothing: the terminal IPC session is
+                    # stale. Pushing an empty "backfill" would look like
+                    # success and leave the chart blank forever (2026-11-11).
+                    _reconnect()
+                    continue
+                if push(key, fill):
                     need_backfill = False
+                    empty_streak = 0
                 else:
                     time.sleep(3)
                     continue
@@ -172,7 +216,19 @@ def main() -> int:
             if now - last_bars >= BARS_EVERY:
                 batch.update(bars_batch(2))
                 batch.update(positions_batch())
+                batch.update(account_batch())
                 last_bars = now
+            # No tick AND no bar rows for ~10 s => MT5 stopped answering
+            # (copy_rates / symbol_info_tick return None on a dead session).
+            if not batch.get("tick") and not _has_rows(batch):
+                empty_streak += 1
+                if empty_streak * TICK_EVERY >= 10:
+                    _reconnect()
+                    need_backfill = True
+                    empty_streak = 0
+                time.sleep(TICK_EVERY)
+                continue
+            empty_streak = 0
             if batch and not push(key, batch):
                 need_backfill = True     # service down -> refill when it's back
                 time.sleep(3)

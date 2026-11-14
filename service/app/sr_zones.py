@@ -195,10 +195,10 @@ def sr_verdict(zones: list, direction: str, entry: float, room: float,
         if zn.tier not in tiers:
             continue
         if direction == "BUY" and zn.role == "resistance":
-            if zn.lo <= entry <= zn.hi or (zn.lo > entry and zn.lo - entry <= room):
+            if zn.lo - room <= entry <= zn.hi + room:
                 walls.add(zn.tier)
         elif direction == "SELL" and zn.role == "support":
-            if zn.lo <= entry <= zn.hi or (zn.hi < entry and entry - zn.hi <= room):
+            if zn.lo - room <= entry <= zn.hi + room:
                 walls.add(zn.tier)
     if not walls:
         return 1, ""
@@ -218,6 +218,16 @@ def zones_from_m5(m5_rows: list) -> list:
     return zones
 
 
+def zones_from_m15(m15_rows: list) -> list:
+    """All three tiers from one M15 history (for M15 lanes like iziGold15
+    and iziBit15 when M15 is the active series)."""
+    zones: list = []
+    for tier in TIER_ORDER:
+        rows = resample(m15_rows, TIER_SEC[tier], src_sec=900)[-LOOKBACK[tier]:]
+        zones.extend(build_zones(rows, tier))
+    return zones
+
+
 def zones_from_rings(candles_by_tf: dict) -> list:
     """All three tiers from the mini-app's per-TF ring buffers. The LAST
     row of each ring is the still-forming bar (the bridge re-sends it on
@@ -229,25 +239,66 @@ def zones_from_rings(candles_by_tf: dict) -> list:
     return zones
 
 
-def sr_zones_from_db(db, cache: dict) -> list:
-    """Zones (as dicts) from the persistent M5 candles table, for surfaces
-    whose own candle window is too short for an H4 lookback (the dashboard
-    accumulator holds 2000 M5 bars ~ 7 days; H4 needs ~50). Memoised in
-    `cache` ({"t": newest bar time, "zones": [...]}) so the 30 s dashboard
-    poll re-reads one cheap row set and rebuilds only after a new M5 bar.
-    FAIL-OPEN: [] on any error, or when the stored series is not M5."""
+def _normalize_rows(candles: list) -> list:
+    out = []
+    for c in candles:
+        if isinstance(c, dict):
+            out.append(c)
+        else:
+            out.append({"t": int(c.t), "o": float(c.o), "h": float(c.h),
+                        "l": float(c.l), "c": float(c.c),
+                        "v": float(getattr(c, "v", 0.0))})
+    return out
+
+
+def sr_zones_from_db(db, cache: dict, symbol: str | None = None,
+                     candles: list | None = None) -> list:
+    """Zones (as dicts) from the persistent candles table. When `symbol` is
+    omitted, preserves the original M5-only contract over `latest_candle_series()`.
+    When `symbol` is provided (e.g. 'XAUUSD' or 'BTCUSD' on the dashboard or
+    Telegram snapshots), resolves M5 or M15 rows for that symbol so both
+    iziGold and iziBit render full H4/H1/M15 S/R walls."""
     try:
-        series = db.latest_candle_series()
-        if not series or series[1] != "M5":
-            return []
-        rows = db.get_candles(series[0], "M5", limit=M5_ROWS_FOR_ZONES)
+        if symbol is None and candles is None:
+            series = db.latest_candle_series()
+            if not series or series[1] != "M5":
+                return []
+            rows = db.get_candles(series[0], "M5", limit=M5_ROWS_FOR_ZONES)
+            if not rows:
+                return []
+            newest = rows[-1]["t"]
+            if cache.get("t") == newest and "zones" in cache:
+                return cache["zones"]
+            zones = zone_dicts(zones_from_m5(rows))
+            cache["t"], cache["zones"] = newest, zones
+            return zones
+
+        sym = (symbol or "XAUUSD").upper()
+        m5_rows = db.get_candles(sym, "M5", limit=M5_ROWS_FOR_ZONES) or []
+        m15_rows = db.get_candles(sym, "M15", limit=max(500, M5_ROWS_FOR_ZONES // 3)) or []
+        if candles:
+            norm = _normalize_rows(candles)
+            if len(norm) >= 2:
+                dt = norm[1]["t"] - norm[0]["t"]
+                if dt == 300 and len(norm) > len(m5_rows):
+                    m5_rows = norm
+                elif dt == 900 and len(norm) > len(m15_rows):
+                    m15_rows = norm
+
+        m5_last = m5_rows[-1]["t"] if m5_rows else 0
+        m15_last = m15_rows[-1]["t"] if m15_rows else 0
+        use_m15 = (len(m15_rows) >= 30 and (m15_last >= m5_last or len(m5_rows) < 60))
+        rows = m15_rows if use_m15 else m5_rows
+        tf_key = "M15" if use_m15 else "M5"
         if not rows:
             return []
         newest = rows[-1]["t"]
-        if cache.get("t") == newest and "zones" in cache:
-            return cache["zones"]
-        zones = zone_dicts(zones_from_m5(rows))
-        cache["t"], cache["zones"] = newest, zones
+        ckey = f"{sym}_{tf_key}"
+        cached = cache.get(ckey)
+        if isinstance(cached, dict) and cached.get("t") == newest and "zones" in cached:
+            return cached["zones"]
+        zones = zone_dicts(zones_from_m15(rows) if use_m15 else zones_from_m5(rows))
+        cache[ckey] = {"t": newest, "zones": zones}
         return zones
     except Exception:
         return []

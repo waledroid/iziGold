@@ -51,22 +51,305 @@ body {
   gap: 12px;
 }
 
-/* --- 1. Stealth Cockpit Header Bar --- */
+/* --- 1. Minimal Header Bar --- */
 .cockpit-header {
   position: relative;
   z-index: 100;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 16px;
+  padding: 8px 16px;
+  height: 52px;
   background: var(--bg-panel);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  gap: 14px;
+}
+
+.brand-logo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.brand-icon {
+  font-size: 16px;
+  color: var(--gold-primary);
+}
+.brand-name {
+  font-family: 'Outfit', sans-serif;
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+.equity-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(245, 197, 66, 0.25);
+  border-radius: 999px;
+  padding: 4px 14px;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.equity-pill-btn:hover {
+  border-color: var(--gold-primary);
+  background: rgba(245, 197, 66, 0.08);
+  box-shadow: 0 0 14px var(--gold-glow);
+}
+.eq-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+.eq-val {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--gold-primary);
+}
+.eq-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.eq-arrow {
+  font-size: 10px;
+  color: var(--text-dim);
+  transition: transform 0.2s ease;
+}
+
+.burger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: rgba(5, 8, 14, 0.7);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.burger-btn:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* --- Collapsible Equity Drawer --- */
+.equity-drawer {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 12px 16px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+  animation: slideDown 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.eq-drawer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.eq-drawer-metrics {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.eq-close-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-size: 20px;
+  cursor: pointer;
+}
+.eq-close-btn:hover { color: #fff; }
+
+/* --- 2. Two Large Asset Tabs (50/50 Split) --- */
+.asset-hero-tabs {
+  position: sticky;
+  top: 10px;
+  z-index: 500;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 4px 0;
+  background: var(--bg-dark);
+}
+.asset-hero-tab {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 18px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+.asset-hero-tab:hover {
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(18, 25, 42, 0.9);
+}
+.asset-hero-tab.gold.active {
+  background: linear-gradient(135deg, rgba(245, 197, 66, 0.12) 0%, rgba(15, 22, 36, 0.9) 100%);
+  border-color: var(--gold-primary);
+  box-shadow: 0 0 20px rgba(245, 197, 66, 0.15);
+}
+.asset-hero-tab.btc.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.12) 0%, rgba(15, 22, 36, 0.9) 100%);
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.15);
+}
+
+.aht-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.aht-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+.aht-name {
+  font-family: 'Outfit', sans-serif;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+.aht-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.aht-price {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+.asset-hero-tab.gold.active .aht-price { color: var(--gold-primary); }
+.asset-hero-tab.btc.active .aht-price { color: var(--accent-cyan); }
+
+.aht-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+/* --- 3. Scoped Workspace & Compact Action Bar --- */
+.asset-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workspace-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  gap: 10px;
   flex-wrap: wrap;
+}
+.ws-left, .ws-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.overlay-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 3px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+}
+
+.hud-action-group {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  flex: 1;
+  margin-top: 4px;
+}
+.hud-action-group .btn-quick-buy,
+.hud-action-group .btn-quick-sell,
+.hud-action-group .btn-flat {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 10px 14px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border-radius: 9px;
+}
+
+.btn-quick-buy {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 14px;
+  border-radius: 7px;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-quick-buy:hover {
+  background: #10b981;
+  color: #0b0f19;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+}
+
+.btn-quick-sell {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 14px;
+  border-radius: 7px;
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  color: #fb7185;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-quick-sell:hover {
+  background: #f43f5e;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.4);
 }
 
 .cockpit-left, .cockpit-center, .cockpit-right {
@@ -489,6 +772,35 @@ body {
   border-radius: 14px;
 }
 
+.chart-restore-btn {
+  display: none;
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  z-index: 10;
+  background: rgba(11, 16, 26, 0.9);
+  border: 1px solid var(--gold-primary);
+  color: var(--gold-primary);
+  font-size: 18px;
+  font-weight: 800;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 16px var(--gold-glow);
+  transition: all 0.15s ease;
+}
+.chart-panel.expanded .chart-restore-btn {
+  display: flex;
+}
+.chart-restore-btn:hover {
+  background: var(--gold-primary);
+  color: #0b0f19;
+  transform: scale(1.05);
+}
+
 .chart-toolbar {
   display: flex;
   justify-content: space-between;
@@ -649,6 +961,87 @@ tr:hover td {
   transition: transform 0.15s ease;
 }
 .thumb-img:hover { transform: scale(1.1); border-color: var(--gold-primary); }
+
+/* --- Trade Groups View Styling --- */
+.trade-group-card {
+  margin-bottom: 8px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.trade-group-card:hover {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.85);
+}
+.trade-group-card.is-buy {
+  border-left: 3px solid #10b981;
+}
+.trade-group-card.is-sell {
+  border-left: 3px solid #f43f5e;
+}
+.trade-group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  user-select: none;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.trade-group-header:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.trade-group-card.expanded .trade-group-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.trade-group-chevron {
+  display: inline-block;
+  font-size: 10px;
+  color: var(--text-dim);
+  transition: transform 0.15s ease;
+  width: 12px;
+  text-align: center;
+}
+.trade-group-card.expanded .trade-group-chevron {
+  transform: rotate(0deg);
+}
+.trade-group-card:not(.expanded) .trade-group-chevron {
+  transform: rotate(-90deg);
+}
+.trade-group-body {
+  padding: 0;
+  background: rgba(0, 0, 0, 0.2);
+}
+.nested-trade-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.nested-trade-table th {
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 10px;
+  padding: 5px 10px;
+  font-weight: 700;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  letter-spacing: 0.04em;
+}
+.nested-trade-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  white-space: nowrap;
+}
+.nested-trade-table tr:hover td {
+  background: rgba(255, 255, 255, 0.02);
+}
+.nested-trade-table tr:last-child td {
+  border-bottom: none;
+}
 
 /* --- 5. Alerts & Floating Proposal Ribbon --- */
 .market-closed-banner {

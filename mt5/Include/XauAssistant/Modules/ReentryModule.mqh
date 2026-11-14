@@ -1,0 +1,275 @@
+// ReentryModule.mqh — Strategy Module 2 of 4:
+// Always-On Continuous Re-Entry & S/R Recovery:
+//   1. S/R Block Clearance (intra-bar 0.03 entry once opposing S/R wall clears)
+//   2. Single Same-Wave Re-Entry (at most 1 re-entry per wave, tagged with wave time)
+//   3. S/R Breakout Re-Entry (re-entry when price breaks past prior S/R exit level)
+//   4. Downtime Catch-Up Guard
+#ifndef XAU_MODULE_REENTRY_MQH
+#define XAU_MODULE_REENTRY_MQH
+
+#include <XauAssistant/Strategy.mqh>
+#include <XauAssistant/SrZones.mqh>
+
+class CReentryModule
+  {
+public:
+   // 1. Missed-entry catch-up guards after downtime/restart.
+   static bool CheckDowntimeCatchup(string id, bool catchupEnabled, int confirmShift,
+                                    double confirmClose, long waveId, int catchupMaxAge,
+                                    double atrVal, int trend, double slPx, string lastStoppedWaveKey)
+     {
+      if(!catchupEnabled)
+        { Print(id + ": [Module 2: Reentry] catch-up disabled — stale entry suppressed"); return false; }
+      if(confirmShift == 0 || confirmClose <= 0)
+        { Print(id + ": [Module 2: Reentry] catch-up — no confirm bar recorded, suppressed"); return false; }
+      long stoppedWave = (long)GlobalVariableGet(lastStoppedWaveKey);
+      if(waveId > 0 && waveId == stoppedWave)
+        {
+         PrintFormat("%s: [Module 2: Reentry] catch-up rejected — wave #%I64d already stopped out (managed by continuous re-entry)",
+                     id, waveId);
+         return false;
+        }
+      int ageBars = confirmShift - 1;
+      if(ageBars > catchupMaxAge)
+        {
+         PrintFormat("%s: [Module 2: Reentry] catch-up rejected — signal %d bars old (max %d)",
+                     id, ageBars, catchupMaxAge);
+         return false;
+        }
+      if(atrVal <= 0.0)
+        { Print(id + ": [Module 2: Reentry] catch-up — ATR unavailable, suppressed"); return false; }
+      double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(trend == 1)
+        {
+         if(slPx > 0.0 && bid >= slPx)
+           { Print(id + ": [Module 2: Reentry] catch-up rejected — price above wave stop, thesis gone"); return false; }
+        }
+      else
+        {
+         if(slPx > 0.0 && bid <= slPx)
+           { Print(id + ": [Module 2: Reentry] catch-up rejected — price below wave stop, thesis gone"); return false; }
+        }
+      PrintFormat("%s: [Module 2: Reentry] catch-up entry — %s confirmed %d bars ago during downtime, guards passed",
+                  id, trend == 1 ? "SELL" : "BUY", ageBars);
+      return true;
+     }
+
+   // 2. Intra-bar S/R block clearance: enters 0.03 immediately when an S/R-blocked flip clears the wall.
+   static ENUM_SIGNAL CheckSrBlockClearance(string id, int trend, long waveId,
+                                            double currentPx, double effAtr, double slPx,
+                                            CSrZoneSet *srZones, bool srEnforced, double srRoomAtr, string srTiers,
+                                            string activeWaveKey, string lastStoppedWaveKey,
+                                            string srReentryArmedKey, string srBlockedKey,
+                                            bool &outSrBlocked, int &outSrBlockedDir, long &outSrBlockedWave,
+                                            bool &outFired, ENUM_SIGNAL &outLastRawSignal,
+                                            string &outLastRefusalReason, double &outSl)
+     {
+      outSl = 0.0;
+      if(trend != 0 && trend != 1) return SIGNAL_NONE;
+
+      long activeWave = (long)GlobalVariableGet(activeWaveKey);
+      if(waveId > 0 && waveId == activeWave) return SIGNAL_NONE;
+
+      long stoppedWave = (long)GlobalVariableGet(lastStoppedWaveKey);
+      if(waveId > 0 && waveId == stoppedWave) return SIGNAL_NONE;
+
+      if(GlobalVariableGet(srReentryArmedKey) > 0.5) return SIGNAL_NONE;
+
+      int wanted = (trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
+      if(wanted == SIGNAL_BUY  && slPx > 0.0 && currentPx <= slPx) return SIGNAL_NONE;
+      if(wanted == SIGNAL_SELL && slPx > 0.0 && currentPx >= slPx) return SIGNAL_NONE;
+
+      if(srZones != NULL && srEnforced)
+        {
+         double room = (srRoomAtr > 0 ? srRoomAtr : 0.3) * effAtr;
+         string tierOut = "";
+         int verdict = srZones.Verdict(wanted, currentPx, room, srTiers, tierOut);
+         if(verdict == 0)
+           {
+            outSrBlocked = true;
+            outSrBlockedDir = wanted;
+            outSrBlockedWave = waveId;
+            return SIGNAL_NONE;
+           }
+        }
+
+      outSrBlocked = false;
+      GlobalVariableSet(srBlockedKey, 0.0);
+      outFired = true;
+      outSl = slPx;
+      outLastRawSignal = (ENUM_SIGNAL)wanted;
+      outLastRefusalReason = "";
+      PrintFormat("%s: [Module 2: Reentry] 🚀 S/R CLEAR! Price %.2f is clear on wave #%I64d — entering 0.03 %s (SL=%.2f)",
+                  id, currentPx, waveId, (wanted == SIGNAL_BUY ? "BUY" : "SELL"), outSl);
+      return (ENUM_SIGNAL)wanted;
+     }
+
+   // 3. Single same-wave continuous re-entry (capped at 1 re-entry per wave).
+   static ENUM_SIGNAL CheckSameWaveReentry(string id, ENUM_TIMEFRAMES tf, int trend, long waveId,
+                                           datetime lastExitTime, double slPx, double emaVal,
+                                           CSrZoneSet *srZones, bool srEnforced, double srRoomAtr,
+                                           string srTiers, double atrVal, string reentryCountKey,
+                                           int &reentryCount, bool &emaConfirmed, bool &outFired,
+                                           ENUM_SIGNAL &outLastRawSignal, string &outLastRefusalReason,
+                                           double &outSl)
+     {
+      outSl = 0.0;
+      if(waveId <= 0 || (trend != 0 && trend != 1)) return SIGNAL_NONE;
+      if(reentryCount == 0 && GlobalVariableCheck(reentryCountKey))
+         reentryCount = (int)GlobalVariableGet(reentryCountKey);
+      if(reentryCount >= 1) return SIGNAL_NONE;
+
+      if(lastExitTime > 0 && TimeCurrent() - lastExitTime < PeriodSeconds(tf))
+         return SIGNAL_NONE;
+
+      int wanted = (trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
+      double currentPx = (wanted == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
+                                                : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(currentPx <= 0.0) return SIGNAL_NONE;
+
+      if(wanted == SIGNAL_BUY  && slPx > 0.0 && currentPx <= slPx) return SIGNAL_NONE;
+      if(wanted == SIGNAL_SELL && slPx > 0.0 && currentPx >= slPx) return SIGNAL_NONE;
+
+      double c1 = iClose(_Symbol, tf, 1);
+      double o1 = iOpen(_Symbol, tf, 1);
+      double o0 = iOpen(_Symbol, tf, 0);
+      if(emaVal > 0.0 && !emaConfirmed)
+        {
+         if((wanted == SIGNAL_BUY  && (c1 >= emaVal || currentPx >= emaVal)) ||
+            (wanted == SIGNAL_SELL && (c1 <= emaVal || currentPx <= emaVal)))
+            emaConfirmed = true;
+        }
+
+      // Structural re-entry condition: only re-enter when the wave's established
+      // extreme (lowest low for SELL, highest high for BUY) is broken by 0.10 ATR.
+      int waveShift = iBarShift(_Symbol, tf, (datetime)waveId, false);
+      if(waveShift < 1) waveShift = 1;
+      if(waveShift > 500) waveShift = 500;
+
+      double waveExtreme = 0.0;
+      double reqPx = 0.0;
+      double effAtr = (atrVal > 0.0) ? atrVal : (10 * _Point);
+
+      if(wanted == SIGNAL_SELL)
+        {
+         double lows[];
+         int copied = CopyLow(_Symbol, tf, 1, waveShift, lows);
+         if(copied > 0)
+           {
+            int minIdx = ArrayMinimum(lows);
+            waveExtreme = lows[minIdx];
+           }
+         else
+           {
+            waveExtreme = iLow(_Symbol, tf, 1);
+           }
+         reqPx = NormalizeDouble(waveExtreme - 0.10 * effAtr, _Digits);
+         if(currentPx > reqPx && c1 > reqPx)
+           {
+            outLastRefusalReason = StringFormat("Waiting wave low break (< %.2f)", reqPx);
+            return SIGNAL_NONE;
+           }
+        }
+      else if(wanted == SIGNAL_BUY)
+        {
+         double highs[];
+         int copied = CopyHigh(_Symbol, tf, 1, waveShift, highs);
+         if(copied > 0)
+           {
+            int maxIdx = ArrayMaximum(highs);
+            waveExtreme = highs[maxIdx];
+           }
+         else
+           {
+            waveExtreme = iHigh(_Symbol, tf, 1);
+           }
+         reqPx = NormalizeDouble(waveExtreme + 0.10 * effAtr, _Digits);
+         if(currentPx < reqPx && c1 < reqPx)
+           {
+            outLastRefusalReason = StringFormat("Waiting wave high break (> %.2f)", reqPx);
+            return SIGNAL_NONE;
+           }
+        }
+
+      string wallTier = "";
+      if(srZones != NULL && srEnforced)
+        {
+         double room = (srRoomAtr > 0 ? srRoomAtr : 0.3) * atrVal;
+         if(srZones.Verdict(wanted, currentPx, room, srTiers, wallTier) == 0)
+           {
+            outLastRefusalReason = StringFormat("Re-entry waiting — opposing %s wall ahead", wallTier);
+            PrintFormat("%s: [Module 2: Reentry] Continuous re-entry waiting — opposing %s wall ahead", id, wallTier);
+            return SIGNAL_NONE;
+           }
+        }
+
+      reentryCount++;
+      GlobalVariableSet(reentryCountKey, (double)reentryCount);
+      outFired = true;
+      outSl = slPx;
+      outLastRawSignal = (ENUM_SIGNAL)wanted;
+      outLastRefusalReason = "";
+      PrintFormat("%s: [Module 2: Reentry] 🚀 SAME-WAVE RE-ENTRY #%d for %s on wave #%I64d at %.2f (Extreme=%.2f, req=%.2f, SL=%.2f)",
+                  id, reentryCount, (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
+                  waveId, currentPx, waveExtreme, reqPx, outSl);
+      return (ENUM_SIGNAL)wanted;
+     }
+
+   // 4. S/R wall breakout re-entry after an earlier S/R rejection exit.
+   static bool CheckSrBreakoutReentry(double atr_value, bool conditionStillTrue,
+                                      string srReentryArmedKey, string srExitPriceKey,
+                                      string srReentryDirKey, string initialRKey,
+                                      ENUM_SIGNAL &outSig, double &outSl, double &outExitPx)
+     {
+      outSig = SIGNAL_NONE;
+      outSl = 0.0;
+      outExitPx = 0.0;
+      if(GlobalVariableGet(srReentryArmedKey) < 0.5) return false;
+
+      if(!conditionStillTrue)
+        {
+         GlobalVariableSet(srReentryArmedKey, 0);
+         Print("TradeManager: [Module 2: Reentry] S/R Breakout re-entry cancelled — trend condition no longer valid");
+         return false;
+        }
+
+      double exitPx = GlobalVariableGet(srExitPriceKey);
+      if(exitPx <= 0.0) { GlobalVariableSet(srReentryArmedKey, 0); return false; }
+
+      long rDir = (long)GlobalVariableGet(srReentryDirKey);
+      double c1 = iClose(_Symbol, _Period, 1);
+      double currentPx = (rDir == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
+                                              : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+
+      double initR = GlobalVariableGet(initialRKey);
+      if(initR <= 0.0 && atr_value > 0) initR = atr_value;
+
+      if(rDir == SIGNAL_BUY)
+        {
+         if(currentPx > exitPx || c1 > exitPx)
+           {
+            GlobalVariableSet(srReentryArmedKey, 0);
+            outSig = SIGNAL_BUY;
+            outSl = NormalizeDouble(currentPx - 1.0 * initR, _Digits);
+            outExitPx = exitPx;
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Price %.2f > exit price %.2f", currentPx, exitPx);
+            return true;
+           }
+        }
+      else if(rDir == SIGNAL_SELL)
+        {
+         if(currentPx < exitPx || c1 < exitPx)
+           {
+            GlobalVariableSet(srReentryArmedKey, 0);
+            outSig = SIGNAL_SELL;
+            outSl = NormalizeDouble(currentPx + 1.0 * initR, _Digits);
+            outExitPx = exitPx;
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Price %.2f < exit price %.2f", currentPx, exitPx);
+            return true;
+           }
+        }
+      return false;
+     }
+  };
+
+#endif

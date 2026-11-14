@@ -67,19 +67,60 @@ def market_session_short(dt: datetime | None = None) -> str:
     return SESSION_SHORT.get(market_session(dt), "\u2014")
 
 
+# Compact header underline length (15 chars) to prevent line-wrapping on mobile portrait screens
+_TABLE_DIVIDER_LEN = 15
+
+
+def format_kv_table(pairs: list[tuple[str, str]], col1_name: str = "Metric", col2_name: str = "Value") -> str:
+    """Format a 2-column key-value table with clean spacing and a compact divider."""
+    if not pairs:
+        return ""
+    c1_w = max(len(col1_name), max(len(str(k)) for k, _ in pairs))
+    c2_w = max(len(col2_name), max(len(str(v)) for _, v in pairs))
+    divider = "─" * min(c1_w + 3 + c2_w, _TABLE_DIVIDER_LEN)
+    lines = [f"{col1_name.ljust(c1_w)}   {col2_name}", divider]
+    for k, v in pairs:
+        lines.append(f"{str(k).ljust(c1_w)}   {str(v)}")
+    return "\n".join(lines)
+
+
+def format_grid_table(headers: list[str], rows: list[list[str]]) -> str:
+    """Format a multi-column table with aligned widths and a compact divider."""
+    if not rows:
+        return ""
+    widths = [len(h) for h in headers]
+    for row in rows:
+        for i, cell in enumerate(row):
+            if i < len(widths):
+                widths[i] = max(widths[i], len(str(cell)))
+            else:
+                widths.append(len(str(cell)))
+    header_line = "  ".join(h.ljust(widths[i]) for i, h in enumerate(headers))
+    divider = "─" * min(len(header_line), _TABLE_DIVIDER_LEN)
+    lines = [header_line, divider]
+    for row in rows:
+        line = "  ".join(str(cell).ljust(widths[i]) for i, cell in enumerate(row))
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def format_report(req, resp) -> str:
     if getattr(resp, "grade_pending", False):
         ai = "grading…"
     else:
-        ai = (f"{resp.direction} {resp.confidence:.0%} — {resp.verdict} {_ICON[resp.verdict]}"
-              if resp.ai_available else "AI unavailable ❌")
+        ai = (f"{resp.direction} {resp.confidence:.0%} — {resp.verdict} {_ICON.get(resp.verdict, '')}".strip())
+        if not resp.ai_available:
+            ai = "AI unavailable ❌"
     sym = getattr(req, "symbol", "XAUUSD")
     badge = get_asset(sym).badge
-    return (f"{badge} {sym} {req.timeframe} — {req.signal}\n"
-            f"Strategy: {req.signal}\n"
-            f"AI: {ai}\n"
-            f"Regime: {resp.regime}\n"
-            f"Mode: {resp.mode}")
+    head = f"{badge} {sym} {req.timeframe} — {req.signal}"
+    pairs = [
+        ("Strategy", str(req.signal)),
+        ("AI Forecast", ai),
+        ("Regime", str(resp.regime)),
+        ("Mode", str(resp.mode)),
+    ]
+    return f"{head}\n\n{format_kv_table(pairs, 'Metric', 'Value')}"
 
 
 def format_refused_signal(req, resp, refusal_reason: str) -> str:
@@ -98,35 +139,37 @@ def format_refused_signal(req, resp, refusal_reason: str) -> str:
 
     refusal_text = refusal_reason
     if "outside trading window" in refusal_reason.lower():
-        refusal_text += (
-            "\nℹ️ <i>Broker server clock is outside Gold session hours. Trading halts at 22:00 server "
-            "to protect from rollover spread spikes (Crypto is 24/7). Check Settings to view your local time equivalent.</i>"
-        )
+        refusal_text = "Outside trading window (halting 22-04 server)"
 
-    return (
-        f"⚠️ {badge} [{sym} {tf}] {sig} Signal Formed ({strat})\n"
-        f"⛔ <b>Order REFUSED</b>: {refusal_text}\n\n"
-        f"📍 Bar Close: {price:.2f}\n"
-        f"🤖 AI Forecast: {ai}\n"
-        f"🌊 Market Regime: {resp.regime}\n"
-        f"🕒 {market_session()}"
-    )
+    head = f"⛔ Order REFUSED: {badge} [{sym} {tf}] {sig} ({strat})"
+    pairs = [
+        ("Reason", refusal_text),
+        ("Bar Close", f"{price:.2f}"),
+        ("AI Forecast", ai),
+        ("Regime", str(resp.regime)),
+        ("Session", market_session()),
+    ]
+    return f"{head}\n\n{format_kv_table(pairs, 'Property', 'Value')}"
 
 
 def format_proposal(kind, direction, price, resp, symbol: str = "XAUUSD") -> str:
     if getattr(resp, "grade_pending", False):
         ai = "grading…"
     else:
-        ai = (f"{resp.direction} {resp.confidence:.0%} — {resp.verdict} {_ICON[resp.verdict]}"
+        ai = (f"{resp.direction} {resp.confidence:.0%} — {resp.verdict} {_ICON.get(resp.verdict, '')}".strip()
               if resp.ai_available else "AI unavailable ❌")
     head = "📥 Entry proposal" if kind == "entry" else "📤 Exit proposal"
     badge = get_asset(symbol).badge
     sym_tag = f" [{badge} {symbol}]" if symbol != "XAUUSD" else ""
-    body = (f"{head}{sym_tag}: {direction} @ {price}\n"
-            f"AI: {ai}\nRegime: {resp.regime}")
+    head_line = f"{head}{sym_tag}: {direction} @ {price}"
+    pairs = [
+        ("AI Forecast", ai),
+        ("Regime", str(resp.regime)),
+    ]
+    table = format_kv_table(pairs, "Metric", "Value")
     if kind == "entry":
-        return f"🕒 {market_session()}\n{body}"
-    return body
+        return f"🕒 {market_session()}\n{head_line}\n\n{table}"
+    return f"{head_line}\n\n{table}"
 
 
 _EA_CONNECTED_MAX_AGE_S = 30
@@ -229,133 +272,114 @@ def _format_status(app, redacted=False) -> str:
     session_line = f"🕒 {market_session()}"
     miniapp_line = _miniapp_line()
     ai_line = _ai_status_line(app)
-    sep = "----------------------------------------"
+
     if latest is None and not hbs:
         return f"{session_line}\n{connection}\n{miniapp_line}\n{ai_line}\nno heartbeat yet"
 
+    lines = [session_line, connection, miniapp_line]
     if len(hbs) > 1:
-        _, primary_hb = latest if latest is not None else next(iter(hbs.values()))
-        db = getattr(app.state, "db", None)
-        mode = db.exec_mode().upper() if db is not None and hasattr(db, "exec_mode") else "?"
-        lines = [session_line, connection, miniapp_line]
         if any(getattr(h, "algo_trading", True) is False for _, h in hbs.values()):
             lines.append("⚠️ ALGO TRADING OFF — MT5 cannot execute trades")
-        lines.append(ai_line)
-        lines.append(sep)
-        if not redacted:
-            total_floating = sum(getattr(h, "floating_pl", 0.0) for _, h in hbs.values())
-            lines.append(f"💰 {primary_hb.equity} equity · {primary_hb.balance} balance "
-                         f"· {total_floating:+g} floating")
-            money = _money_line(app)
-            if money:
-                lines.append(money)
-            lines.append(sep)
-
-        all_positions = []
-        for sym, (_, h) in sorted(hbs.items()):
-            badge = "₿" if "BTC" in sym.upper() else "🥇"
-            st = h.active_strategy
-            pending = app.state.pending_switch
-            if pending and pending != st:
-                st = f"{st} → {pending}"
-            is_paused = db.entries_paused(sym) if db else False
-            from app.config import is_weekend_market, is_gold_active_window
-            if "XAU" in sym.upper() and is_weekend_market():
-                state_label = " · 🌙 CLOSED (Weekend — reopens Sun 22:00 UTC)"
-            elif "XAU" in sym.upper() and not is_gold_active_window():
-                state_label = " · 🌙 CLOSED (Window 04-22 — reopens 04:00 server)"
-            elif is_paused:
-                state_label = " · 🔴 STOPPED"
-            elif "BTC" in sym.upper():
-                state_label = " · ⚡ RUNNING (24/7)"
-            else:
-                state_label = " · 🟢 RUNNING"
-            price_val = getattr(h, "bar_c", 0.0) or 0.0
-            price_str = f" · ${price_val:,.1f}" if "BTC" in sym.upper() else f" · ${price_val:.2f}"
-            lines.append(f"🎯 [{badge} {sym}] {st} · {mode}{price_str}{state_label}")
-            if h.kill_switch:
-                lines.append(f"⛔ [{badge} {sym}] KILL SWITCH TRIPPED — trading halted")
-            else:
-                prot = f"🛡 [{badge} {sym}] Protection armed"
-                if h.hwm and not redacted:
-                    dd = max(0.0, (1 - h.equity / h.hwm) * 100)
-                    prot += f" · DD {dd:.1f}%"
-                daily_loss_pct = getattr(h, "daily_loss_pct", 0.0) or 0.0
-                if daily_loss_pct > 0:
-                    prot += f" · daily loss {daily_loss_pct:.0f}%"
-                lines.append(prot)
-            for p in h.positions:
-                all_positions.append((sym, p))
-
-        lines.append(sep)
-        if all_positions:
-            lines.append(f"📬 Positions ({len(all_positions)}):")
-            for sym, p in all_positions:
-                badge = "₿" if "BTC" in sym.upper() else "🥇"
-                lines.append(f"  #{p.ticket} {p.direction} [{badge} {sym}] {p.lots} @ {p.open_price} "
-                            f"· P/L {p.profit:+g}")
-        else:
-            lines.append("📭 No open positions")
-        return "\n".join(lines)
-
-    _, hb = latest if latest is not None else next(iter(hbs.values()))
-    pending = app.state.pending_switch
-    strategy = hb.active_strategy
-    if pending and pending != strategy:
-        strategy = f"{strategy} → {pending}"
-    if hb.kill_switch:
-        protection = "⛔ KILL SWITCH TRIPPED — trading halted"
     else:
-        protection = "🛡 Protection armed"
-        if hb.hwm and not redacted:
-            dd = max(0.0, (1 - hb.equity / hb.hwm) * 100)
-            protection += f" · drawdown {dd:.1f}%"
-    daily_loss_pct = getattr(hb, "daily_loss_pct", 0.0) or 0.0
-    brake_reset = getattr(hb, "brake_reset", False)
-    if daily_loss_pct > 0 or brake_reset:
-        protection += f" · daily loss {daily_loss_pct:.0f}%"
-        if brake_reset:
-            protection += " since reset"
-    db = getattr(app.state, "db", None)
-    mode = db.exec_mode().upper() if db is not None and hasattr(db, "exec_mode") else "?"
-    lines = [
-        session_line,
-        connection,
-        miniapp_line,
-    ]
-    if getattr(hb, "algo_trading", True) is False:
-        lines.append("⚠️ ALGO TRADING OFF — MT5 cannot execute trades")
+        _, single_hb = latest if latest is not None else next(iter(hbs.values()))
+        if getattr(single_hb, "algo_trading", True) is False:
+            lines.append("⚠️ ALGO TRADING OFF — MT5 cannot execute trades")
     lines.append(ai_line)
-    lines.append(sep)
+    lines.append("")
+
+    target_hbs = hbs if len(hbs) > 1 else ({"XAUUSD": latest} if latest else {})
+    if not target_hbs and hbs:
+        target_hbs = hbs
+
+    primary_hb = (latest[1] if latest is not None else next(iter(hbs.values()))[1])
     if not redacted:
-        lines.append(f"💰 {hb.equity} equity · {hb.balance} balance "
-                     f"· {hb.floating_pl:+g} floating")
+        if len(target_hbs) > 1:
+            total_floating = sum(getattr(h, "floating_pl", 0.0) for _, h in target_hbs.values())
+            m_pairs = [
+                ("Balance", f"${primary_hb.balance:g}"),
+                ("Equity", f"${primary_hb.equity}"),
+                ("Floating", f"{total_floating:+g}"),
+            ]
+        else:
+            m_pairs = [
+                ("Balance", f"${primary_hb.balance:g}"),
+                ("Equity", f"${primary_hb.equity}"),
+                ("Floating", f"{primary_hb.floating_pl:+g}"),
+            ]
+        lines.append(format_kv_table(m_pairs, "Financials", "Amount"))
         money = _money_line(app)
         if money:
             lines.append(money)
-        lines.append(sep)
+        lines.append("")
+
     from app.config import is_weekend_market, is_gold_active_window
-    sym_name = getattr(hb, "symbol", "XAUUSD")
-    if "XAU" in sym_name.upper() and is_weekend_market():
-        state_label = " · 🌙 CLOSED (Weekend — reopens Sun 22:00 UTC)"
-    elif "XAU" in sym_name.upper() and not is_gold_active_window():
-        state_label = " · 🌙 CLOSED (Window 04-22 — reopens 04:00 server)"
-    else:
-        state_label = ""
-    lines += [
-        protection,
-        f"🎯 {strategy} · {mode}{state_label}",
-    ]
-    lines.append(sep)
-    positions = hb.positions
-    if positions:
-        lines.append(f"📬 Positions ({len(positions)}):")
-        for p in positions:
-            lines.append(f"  #{p.ticket} {p.direction} {p.lots} @ {p.open_price} "
-                        f"· P/L {p.profit:+g}")
+    lane_headers = ["Asset", "Strategy", "Mode", "State"]
+    lane_rows = []
+    all_positions = []
+    db = getattr(app.state, "db", None)
+    mode = db.exec_mode().upper() if db is not None and hasattr(db, "exec_mode") else "?"
+
+    for sym, (_, h) in sorted(target_hbs.items()):
+        badge = "₿" if "BTC" in sym.upper() else "🥇"
+        st = h.active_strategy
+        pending = getattr(app.state, "pending_switch", None)
+        if pending and pending != st and (("bit" in pending.lower()) == ("bit" in sym.lower())):
+            st = f"{st}→{pending}"
+        is_paused = db.entries_paused(sym) if db and hasattr(db, "entries_paused") else False
+        if "XAU" in sym.upper() and is_weekend_market():
+            state_label = "🌙 Closed (Weekend)"
+        elif "XAU" in sym.upper() and not is_gold_active_window():
+            state_label = "🌙 Closed (04-22)"
+        elif is_paused:
+            state_label = "🔴 Stopped"
+        elif "BTC" in sym.upper():
+            state_label = "⚡ Running (24/7)"
+        else:
+            state_label = "🟢 Running"
+        lane_rows.append([f"[{badge} {sym}]", st, mode, state_label])
+        for p in getattr(h, "positions", []):
+            all_positions.append((sym, p))
+
+    lines.append(format_grid_table(lane_headers, lane_rows))
+    lines.append("")
+
+    for sym, (_, h) in sorted(target_hbs.items()):
+        badge = "₿" if "BTC" in sym.upper() else "🥇"
+        if getattr(h, "kill_switch", False):
+            lines.append(f"⛔ [{badge} {sym}] KILL SWITCH TRIPPED — trading halted")
+        else:
+            prot = f"🛡 [{badge} {sym}] Protection armed" if len(target_hbs) > 1 else "🛡 Protection armed"
+            if getattr(h, "hwm", 0) and not redacted:
+                dd = max(0.0, (1 - h.equity / h.hwm) * 100)
+                prot += f" · DD {dd:.1f}%" if len(target_hbs) > 1 else f" · drawdown {dd:.1f}%"
+            daily_loss_pct = getattr(h, "daily_loss_pct", 0.0) or 0.0
+            brake_reset = getattr(h, "brake_reset", False)
+            if daily_loss_pct > 0 or brake_reset:
+                prot += f" · daily loss {daily_loss_pct:.0f}%"
+                if brake_reset:
+                    prot += " since reset"
+            lines.append(prot)
+    lines.append("")
+
+    if all_positions:
+        pos_headers = ["Position", "Lots", "Price", "P/L"]
+        pos_rows = []
+        for sym, p in all_positions:
+            badge = "₿" if "BTC" in sym.upper() else "🥇"
+            sym_tag = f"[{badge} {sym}]" if len(target_hbs) > 1 else ""
+            pos_label = f"#{p.ticket} {p.direction} {sym_tag}".strip()
+            pos_rows.append([
+                pos_label,
+                f"{p.lots:g}",
+                f"{p.open_price:g}",
+                f"{p.profit:+g}",
+            ])
+        lines.append(f"📬 Positions ({len(all_positions)}):")
+        lines.append(format_grid_table(pos_headers, pos_rows))
     else:
         lines.append("📭 No open positions")
-    return "\n".join(lines)
+
+    return "\n".join(lines).strip()
 
 
 def _format_stats(app) -> str:
@@ -365,18 +389,26 @@ def _format_stats(app) -> str:
         return "no stats yet"
     pnl = (app.state.db.strategy_pnl()
            if hasattr(app.state.db, "strategy_pnl") else {})
-    sep = "----------------------------------------"
-    lines = ["📈 Stats by strategy:", sep]
+    head = "📈 Strategy Hit Rates"
+    headers = ["Strategy", "Signals", "Resolved", "Hit %", "Avg Move", "P/L"]
+    rows = []
     for sid, s in by_strategy.items():
-        line = (f"• {sid}: {s['signals']} signals, {s['resolved']} resolved, "
-                f"{s['hit_pct']}% hit, avg move {s['avg_move']}")
         if sid in pnl:
-            total, n = pnl[sid]
-            line += f", P/L {_fmt_money(total)} over {n} trades"
-        lines.append(line)
-    lines.append(sep)
-    lines.append(f"Total resolved: {stats.get('resolved', 0)} signals")
-    return "\n".join(lines)
+            tot, n = pnl[sid]
+            pnl_str = f"{_fmt_money(tot)} ({n} trade{'s' if n != 1 else ''})"
+        else:
+            pnl_str = "—"
+        rows.append([
+            sid,
+            str(s.get("signals", 0)),
+            str(s.get("resolved", 0)),
+            f"{s.get('hit_pct', 0)}%",
+            str(s.get("avg_move", 0)),
+            pnl_str,
+        ])
+    table = format_grid_table(headers, rows)
+    footer = f"\nTotal resolved: {stats.get('resolved', 0)} signals"
+    return f"{head}\n\n{table}\n{footer}"
 
 
 def _format_report(app) -> tuple:
@@ -385,28 +417,26 @@ def _format_report(app) -> tuple:
     from app.tg.keyboards import REPORT_INLINE_KB
     db = getattr(app.state, "db", None)
     conn = getattr(db, "conn", None) if db is not None else None
-    sep = "----------------------------------------"
     if conn is None:
-        return (f"📊 Performance Report\n{sep}\nNo database connection.", REPORT_INLINE_KB())
+        return ("📊 Performance Report\n\nNo database connection.", REPORT_INLINE_KB())
     periods = build_periodic_summary(conn)
-    lines = ["📊 Performance Report", sep]
-    for label, key in (("📅 Today", "today"), ("🗓 This Week", "week"), ("📆 This Month", "month")):
+    head = "📊 Performance Report"
+    headers = ["Period", "P/L", "Win Rate", "Gold", "BTC"]
+    rows = []
+    for label, key in (("Today", "today"), ("This Week", "week"), ("This Month", "month")):
         p = periods[key]
         if p["trades"] == 0:
-            lines.append(f"{label}: $0.00 (0 trades)")
+            rows.append([label, "$0.00", "0% (0)", "$0.00 (0)", "$0.00 (0)"])
         else:
-            lines.append(
-                f"{label}: {_fmt_money(p['pl'])} "
-                f"({p['wins']}W / {p['losses']}L · {p['win_pct']:.0f}%)"
-            )
+            pl_str = _fmt_money(p["pl"])
+            wr_str = f"{p['win_pct']:.0f}% ({p['wins']}W/{p['losses']}L)"
             g = p["gold"]
             b = p["btc"]
-            lines.append(
-                f"  🥇 Gold: {_fmt_money(g['pl'])} ({g['trades']})  ·  "
-                f"₿ BTC: {_fmt_money(b['pl'])} ({b['trades']})"
-            )
-        lines.append(sep)
-    return ("\n".join(lines[:-1]), REPORT_INLINE_KB())
+            g_str = f"{_fmt_money(g['pl'])} ({g['trades']})"
+            b_str = f"{_fmt_money(b['pl'])} ({b['trades']})"
+            rows.append([label, pl_str, wr_str, g_str, b_str])
+    table = format_grid_table(headers, rows)
+    return (f"{head}\n\n{table}", REPORT_INLINE_KB())
 
 
 def _fmt_money(amount: float) -> str:
@@ -441,44 +471,50 @@ def _format_history(app) -> str:
     trades = app.state.db.recent_trades(10)
     if not trades:
         return "no trade history yet"
-    sep = "----------------------------------------"
-    lines = ["🕘 Last trades:", sep]
+    head = "🕘 Last trades:"
+    headers = ["Time", "Event", "Strategy", "Side", "Lots@Price", "Detail"]
+    rows = []
     closed_total, closed_n = 0.0, 0
     for t in trades:
-        when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t["ts"]))
-        dot = {"BUY": "🟢", "SELL": "🔴"}.get(t.get("direction"), "▫️")
-        line = (f"{dot} {when} {t['event']} {t.get('strategy_id')} "
-                f"{t.get('direction')} {t.get('lots')}@{t.get('price')}")
+        when = time.strftime("%H:%M:%S", time.localtime(t["ts"]))
+        event = t.get("event") or ""
+        strat = t.get("strategy_id") or ""
+        side_val = t.get("direction") or ""
+        dot = {"BUY": "🟢", "SELL": "🔴"}.get(side_val, "▫️")
+        side = f"{dot} {side_val}".strip() if side_val else "—"
+        lots_price = f"{t.get('lots')}@{t.get('price')}"
         reason = t.get("reason")
-        if reason:
-            line += f" ({reason})"
-        if t.get("event") == "close":
+        if event == "close":
             profit = t.get("profit") or 0.0
-            line += f" P/L {profit:+.2f}"
+            pnl_part = f"P/L {profit:+.2f}"
+            detail = f"{pnl_part} ({reason})" if reason else pnl_part
             closed_total += profit
             closed_n += 1
-        lines.append(line)
-    if closed_n:
-        lines.append(sep)
-        lines.append(f"Σ closed shown: {_fmt_money(closed_total)} ({closed_n})")
-    return "\n".join(lines)
+        else:
+            detail = f"({reason})" if reason else "—"
+        rows.append([when, event, strat, side, lots_price, detail])
+    table = format_grid_table(headers, rows)
+    footer = f"\n\nΣ closed shown: {_fmt_money(closed_total)} ({closed_n})" if closed_n else ""
+    return f"{head}\n\n{table}{footer}"
 
 
 def _format_balance(app, redacted=False) -> str:
     """/bal reply: balance, equity, floating P/L from latest heartbeat."""
-    latest = app.state.latest_heartbeat
+    latest = getattr(app.state, "latest_heartbeat", None)
     if latest is None:
         return "no EA heartbeat yet"
     _, hb = latest
     sign = "+" if hb.floating_pl >= 0 else "-"
     floating = f"{sign}${abs(hb.floating_pl):.2f}"
-    if redacted:
-        return f"💰 Balance: {REDACTED} | Equity: {REDACTED} | Floating: {floating}"
-    text = (f"💰 Balance: ${hb.balance:.2f} | Equity: ${hb.equity:.2f} | "
-            f"Floating: {floating}")
-    money = _money_line(app)
-    sep = "----------------------------------------"
-    return f"{text}\n{sep}\n{money}" if money else text
+    head = "💰 Balance & Equity"
+    pairs = [
+        ("Balance", REDACTED if redacted else f"${hb.balance:.2f}"),
+        ("Equity", REDACTED if redacted else f"${hb.equity:.2f}"),
+        ("Floating", floating),
+    ]
+    table = format_kv_table(pairs, 'Metric', 'Value')
+    money = _money_line(app) if not redacted else None
+    return f"{head}\n\n{table}\n\n{money}" if money else f"{head}\n\n{table}"
 
 
 def _format_mode(app) -> tuple:
@@ -507,19 +543,19 @@ def _format_mode(app) -> tuple:
 
     curr_eq = (app.state.latest_heartbeat[1].equity if app.state.latest_heartbeat else 1000.0)
     at_info = calculate_adaptive_tier(curr_eq)
-    hybrid_note = f"\n⚡ Adaptive Sizing: {at_info['tier'].upper()} ({at_info['description']})" if emode == "hybrid" else ""
-
     tier_note = f" · {at_info['tier'].upper()} (≤{at_info['max_lots']:.2f}L)" if emode == "hybrid" else ""
 
     def mark(label, is_active):
         return ("● " + label) if is_active else label
 
+    head = "⚙️ Settings"
     if has_btc:
-        text = (f"⚙️ Settings\n"
-                f"• Execution mode: {mode.upper()} (AUTO executes · MANUAL proposes)\n"
-                f"• Entry mode: {emode.upper()}{tier_note}\n"
-                f"• 🥇 Gold: {gold_active}\n"
-                f"• ₿ Bitcoin: {btc_active}")
+        headers = ["Setting", "Value"]
+        rows = [
+            ["Execution mode", f"{mode.upper()} (AUTO / MANUAL)"],
+            ["Entry mode", f"{emode.upper()}{tier_note}"],
+            ["Lanes", f"🥇 {gold_active} · ₿ {btc_active}"],
+        ]
         kb_rows = [
             [(mark("🤖 AUTO", mode == "auto"), "mode:auto"),
              (mark("👤 MANUAL", mode == "manual"), "mode:manual")],
@@ -534,10 +570,12 @@ def _format_mode(app) -> tuple:
     else:
         active_label = (app.state.latest_heartbeat[1].active_strategy if app.state.latest_heartbeat else "")
         norm_active = STRATEGY_ALIASES.get(active_label, active_label)
-        text = (f"⚙️ Settings\n"
-                f"• Execution mode: {mode.upper()} (AUTO executes · MANUAL proposes)\n"
-                f"• Entry mode: {emode.upper()}{tier_note}\n"
-                f"• Strategy: {active_label or '?'}")
+        headers = ["Setting", "Value"]
+        rows = [
+            ["Execution mode", f"{mode.upper()} (AUTO / MANUAL)"],
+            ["Entry mode", f"{emode.upper()}{tier_note}"],
+            ["Strategy", active_label or "?"],
+        ]
         kb_rows = [
             [(mark("🤖 AUTO", mode == "auto"), "mode:auto"),
              (mark("👤 MANUAL", mode == "manual"), "mode:manual")],
@@ -548,8 +586,9 @@ def _format_mode(app) -> tuple:
              for label, sid in STRATEGY_LANES],
         ]
 
+    text = f"{head}\n\n{format_grid_table(headers, rows)}"
     if pending and (has_btc or pending != (app.state.latest_heartbeat[1].active_strategy if app.state.latest_heartbeat else "")):
-        text += f"\npending: {pending} (applies on the next heartbeat)"
+        text += f"\n\npending: {pending} (applies on next heartbeat)"
     return (text, kb(kb_rows))
 
 
@@ -565,16 +604,15 @@ def _format_agree(app) -> tuple:
     sr_on = sr == "on"
     adds = db.m15_adds()
     adds_on = adds == "on"
-    sep = "----------------------------------------"
-    body = (
-        "🎛️ Strategy Confirmation Gates & Filters\n"
-        f"{sep}\n"
-        f"• HTF Bias (M5): {'ENFORCING on ' + cur if on else 'CHECK ONLY (off, reported)'}\n"
-        f"• EMA-200 (M5/M15): {'ENFORCING' if e200_on else 'CHECK ONLY (off, reported)'}\n"
-        f"• RSI 70/30 (M15 lane only): {'ENFORCING' if rsi_on else 'CHECK ONLY (off)'}\n"
-        f"• S/R Wall Guard & Exit: {'ENFORCING' if sr_on else 'CHECK ONLY (off)'}\n"
-        f"• Pyramid adds on the M15 lane: {'ON (ADR adds)' if adds_on else 'OFF (pure ride)'}"
-    )
+    head = "🎛️ Strategy Confirmation Gates & Filters"
+    pairs = [
+        ("HTF Bias (M5)", f"ENFORCING on {cur} (choppy)" if on else "CHECK ONLY (off, reported)"),
+        ("EMA-200 (M5/M15)", "ENFORCING" if e200_on else "CHECK ONLY (off, reported)"),
+        ("RSI 70/30 (M15 lane only)", "ENFORCING" if rsi_on else "CHECK ONLY (off)"),
+        ("S/R Wall Guard & Exit", "ENFORCING" if sr_on else "CHECK ONLY (off)"),
+        ("Pyramid adds on the M15 lane", "ON (ADR adds)" if adds_on else "OFF (pure ride)"),
+    ]
+    body = f"{head}\n\n{format_kv_table(pairs, 'Gate / Filter', 'Enforcement')}"
     row = [(("● " if cur == c else "") + ("Off (report only)" if c == "off" else c),
             f"agree:{c}") for c in db.HTF_CHOICES]
     e200_row = [(("● " if e200 == c else "")
@@ -606,18 +644,21 @@ def _format_ai(app) -> tuple:
         acc = overall.get("accuracy_pct")
         resolved = overall.get("resolved", 0)
         if acc is not None and resolved > 0:
-            acc_text = f" · Accuracy: {acc:.1f}% ({resolved} resolved)"
+            acc_text = f"{acc:.1f}% ({resolved} resolved)"
     except Exception:
         pass
 
-    sep = "----------------------------------------"
+    head = "🤖 AI Supervisor"
+    pairs = [
+        ("Status", st_text),
+        ("Model", model),
+        ("Role", "Risk & Context Supervision"),
+    ]
+    if acc_text:
+        pairs.append(("Accuracy", acc_text))
     body = (
-        "🤖 AI Supervisor\n"
-        f"{sep}\n"
-        f"• Status: {st_text}\n"
-        f"• Model: {model}\n"
-        f"• Role: Risk & Context Supervision{acc_text}\n"
-        f"{sep}\n"
+        f"{head}\n\n"
+        f"{format_kv_table(pairs, 'Property', 'Value')}\n\n"
         "Use /ai on or /ai off to toggle."
     )
     btn_text = "🔴 Turn AI OFF" if ai_on else "🟢 Turn AI ON"
@@ -639,22 +680,23 @@ def _cmd_ai(app, parts, redacted):
 
 
 def _format_config(app, redacted=False) -> str:
-    db = app.state.db
-    latest = app.state.latest_heartbeat
+    db = getattr(app.state, "db", None)
+    latest = getattr(app.state, "latest_heartbeat", None)
     hb = latest[1] if latest else None
     bal = REDACTED if redacted else (f"${hb.balance:.2f}" if hb else "?")
     eq = REDACTED if redacted else (f"${hb.equity:.2f}" if hb else "?")
-    sep = "----------------------------------------"
-    return (
-        "⚙️ Config\n"
-        f"{sep}\n"
-        f"• Mode: {db.exec_mode()} | entry mode: {db.entry_mode()}\n"
-        f"• Strategy: {hb.active_strategy if hb else '?'}\n"
-        f"• Balance: {bal} | Equity: {eq}\n"
-        f"• Window: {'OPEN' if hb and hb.window_open else 'CLOSED'} · Guard: {'TRIPPED' if hb and hb.kill_switch else 'OK'}\n"
-        f"{sep}\n"
-        f"• HTF: {db.htf_enforce()} | EMA200: {db.ema200_enforce()} | RSI: {db.rsi_enforce()} | S/R: {db.sr_enforce()} | Adds: {db.m15_adds()}"
-    )
+    head = "⚙️ System Configuration"
+    mode_str = f"{db.exec_mode()} | entry mode: {db.entry_mode()}" if db else "?"
+    pairs = [
+        ("Mode", mode_str),
+        ("Strategy", hb.active_strategy if hb else "?"),
+        ("Balance", bal),
+        ("Equity", eq),
+        ("Window", "OPEN" if hb and hb.window_open else "CLOSED"),
+        ("Guard", "TRIPPED" if hb and hb.kill_switch else "OK"),
+        ("Gates", f"HTF: {db.htf_enforce() if db else '?'} | EMA200: {db.ema200_enforce() if db else '?'} | RSI: {db.rsi_enforce() if db else '?'} | S/R: {db.sr_enforce() if db else '?'} | Adds: {db.m15_adds() if db else '?'}"),
+    ]
+    return f"{head}\n\n{format_kv_table(pairs, 'Setting', 'Value')}"
 
 
 def _format_channel(app, args: list) -> str:
@@ -662,11 +704,15 @@ def _format_channel(app, args: list) -> str:
         app.state.db.set_kv("channel_id", "")
         return "🔗 channel unlinked — mirroring off"
     cid = app.state.db.get_kv("channel_id")
+    head = "🔗 Broadcast Channel"
     if cid:
-        return f"🔗 linked to channel {cid} — /channel unlink to stop"
-    return ("no channel linked — add the bot as admin to your channel, "
-            "post any message there, then approve the prompt that "
-            "appears here")
+        pairs = [
+            ("Linked Channel", str(cid)),
+            ("Mirroring", "ACTIVE (/channel unlink to stop)"),
+        ]
+        return f"{head}\n\n{format_kv_table(pairs, 'Property', 'Status')}"
+    return (f"{head}\n\nno channel linked — add the bot as admin to your channel, "
+            "post any message there, then approve the prompt that appears here.")
 
 
 def _fmt_countdown(in_s: int) -> str:
@@ -674,8 +720,144 @@ def _fmt_countdown(in_s: int) -> str:
     return f"{h}h {m:02d}m" if h else f"{m}m"
 
 
+def _idle_asset_row(app, sym: str, hb_tuple: tuple | None, now: float) -> list[str]:
+    """Build a single [Asset, State, Price, Detail] row for the Trade Alert table."""
+    from app.config import is_weekend_market, is_gold_active_window
+    sym_u = sym.upper()
+    badge = "₿" if "BTC" in sym_u else "🥇"
+    label = f"{badge} {sym_u}"
+    db = getattr(app.state, "db", None)
+    is_paused = db.entries_paused(sym_u) if db and hasattr(db, "entries_paused") else False
+
+    if hb_tuple is None or (now - hb_tuple[0]) > _EA_CONNECTED_MAX_AGE_S:
+        return [label, "OFFLINE", "—", "EA disconnected"]
+
+    hb = hb_tuple[1]
+    raw_px = float(getattr(hb, "bar_c", 0.0) or 0.0)
+    if raw_px > 0:
+        price_str = f"${raw_px:,.1f}" if "BTC" in sym_u else f"${raw_px:.2f}"
+    else:
+        price_str = "—"
+
+    positions = getattr(hb, "positions", None) or []
+    if positions:
+        p = positions[0]
+        return [label, "ACTIVE", price_str, f"{p.direction} {p.lots:g} (#{p.ticket})"]
+
+    if is_paused:
+        return [label, "PAUSED", price_str, "Auto-entries paused"]
+    if getattr(hb, "algo_trading", True) is False:
+        return [label, "BLOCKED", price_str, "MT5 Algo Trading OFF"]
+    if getattr(hb, "kill_switch", False):
+        return [label, "HALTED", price_str, "Kill switch tripped"]
+    if "XAU" in sym_u and is_weekend_market():
+        return [label, "CLOSED", price_str, "Weekend market closed"]
+    if "XAU" in sym_u and not getattr(hb, "window_open", is_gold_active_window()):
+        return [label, "CLOSED", price_str, "Outside trading window"]
+    if float(getattr(hb, "daily_loss_pct", 0.0) or 0.0) >= 100.0:
+        return [label, "BRAKE", price_str, "Daily loss brake tripped"]
+
+    strat = getattr(hb, "active_strategy", "") or ("iziBit15" if "BTC" in sym_u else "iziGold15")
+    detail = f"Scanning ({strat})"
+    if db is not None and hasattr(db, "conn"):
+        try:
+            row = db.conn.execute(
+                "SELECT refusal_reason FROM signals WHERE strategy_id=? ORDER BY id DESC LIMIT 1",
+                (strat,),
+            ).fetchone()
+            if row and row[0]:
+                detail = str(row[0])
+        except Exception:
+            pass
+    return [label, "FLAT", price_str, detail]
+
+
+def format_idle_trade_alert(app, idle_seconds: float = 900.0, now: float | None = None) -> tuple[str, dict]:
+    """Format the 15-minute 'No Active Trade' alert with a headline, blank newline, and table."""
+    from app.tg.keyboards import TRADE_ALERT_INLINE_KB
+    now_ts = time.time() if now is None else float(now)
+    idle_min = max(15, int(round(max(0.0, idle_seconds) / 60.0)))
+    head = f"🔔 Trade Alert — No Active Trade ({idle_min}m idle)"
+
+    hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+    latest = getattr(app.state, "latest_heartbeat", None)
+    xau_hb = hbs.get("XAUUSD")
+    btc_hb = hbs.get("BTCUSD")
+    if xau_hb is None and latest is not None:
+        sym_l = (getattr(latest[1], "symbol", "") or "XAUUSD").upper()
+        if "BTC" in sym_l:
+            btc_hb = btc_hb or latest
+        else:
+            xau_hb = latest
+
+    rows = [_idle_asset_row(app, "XAUUSD", xau_hb, now_ts)]
+    db = getattr(app.state, "db", None)
+    btc_on = True
+    if db is not None and hasattr(db, "get_kv"):
+        btc_on = (db.get_kv("btc_enabled") or "true").lower() not in ("false", "0", "off")
+    if btc_hb is not None or btc_on:
+        rows.append(_idle_asset_row(app, "BTCUSD", btc_hb, now_ts))
+
+    table = format_grid_table(["Asset", "State", "Price", "Detail"], rows)
+    enabled = True
+    if db is not None and hasattr(db, "get_kv"):
+        enabled = (db.get_kv("trade_alert_enabled") or "on").lower() != "off"
+    return (f"{head}\n\n{table}", TRADE_ALERT_INLINE_KB(enabled=enabled))
+
+
+def _format_trade_alert(app, now: float | None = None) -> tuple[str, dict]:
+    """Format the /alert status screen showing listener state and current market table."""
+    from app.tg.keyboards import TRADE_ALERT_INLINE_KB
+    now_ts = time.time() if now is None else float(now)
+    db = getattr(app.state, "db", None)
+    enabled = True
+    if db is not None and hasattr(db, "get_kv"):
+        enabled = (db.get_kv("trade_alert_enabled") or "on").lower() != "off"
+
+    hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+    latest = getattr(app.state, "latest_heartbeat", None)
+    xau_hb = hbs.get("XAUUSD")
+    btc_hb = hbs.get("BTCUSD")
+    if xau_hb is None and latest is not None:
+        sym_l = (getattr(latest[1], "symbol", "") or "XAUUSD").upper()
+        if "BTC" in sym_l:
+            btc_hb = btc_hb or latest
+        else:
+            xau_hb = latest
+
+    open_count = 0
+    for tup in (xau_hb, btc_hb):
+        if tup is not None and (now_ts - tup[0]) <= _EA_CONNECTED_MAX_AGE_S:
+            open_count += len(getattr(tup[1], "positions", None) or [])
+
+    if open_count > 0:
+        timer_str = f"Paused ({open_count} active trade{'s' if open_count != 1 else ''})"
+    elif not enabled:
+        timer_str = "Muted by user"
+    else:
+        flat_since = getattr(app.state, "trade_alert_flat_since", None) or now_ts
+        last_sent = float(getattr(app.state, "trade_alert_last_sent", 0.0) or 0.0)
+        ref_ts = last_sent if last_sent > 0 else flat_since
+        rem_s = max(0, int(900 - (now_ts - ref_ts)))
+        timer_str = f"Next alert in {rem_s // 60}m {rem_s % 60:02d}s (15m cadence)"
+
+    head = "🔔 Trade Alert Listener"
+    kv_pairs = [
+        ("Listener", "🟢 ON (every 15m when flat)" if enabled else "🔴 OFF (muted)"),
+        ("Cadence", "Stops automatically when trade is active"),
+        ("Timer", timer_str),
+    ]
+    kv_block = format_kv_table(kv_pairs, "Setting", "Status")
+    asset_rows = [
+        _idle_asset_row(app, "XAUUSD", xau_hb, now_ts),
+        _idle_asset_row(app, "BTCUSD", btc_hb, now_ts),
+    ]
+    asset_block = format_grid_table(["Asset", "State", "Price", "Detail"], asset_rows)
+    return (f"{head}\n\n{kv_block}\n\n{asset_block}", TRADE_ALERT_INLINE_KB(enabled=enabled))
+
+
 # Bumped whenever format_pinned_help()'s text changes.
-PINNED_HELP_VERSION = "15"
+PINNED_HELP_VERSION = "17"
 
 
 def format_pinned_help() -> str:
@@ -685,12 +867,21 @@ def format_pinned_help() -> str:
     cmds = getattr(tg, "COMMANDS", COMMANDS) if tg else COMMANDS
     pinned_extra = getattr(tg, "_PINNED_EXTRA", _PINNED_EXTRA) if tg else _PINNED_EXTRA
 
-    lines = ["📌 Command reference"]
+    head = "📌 Command reference"
+    headers = ["Command", "Description"]
+    rows = []
     for cmd, spec in cmds.items():
-        lines.append(f"{cmd}{spec.arg_hint} — {spec.help}")
-        lines.extend(pinned_extra.get(cmd, []))
-    lines += [
-        "🟢 Take / 🔴 Skip on a proposal to act on it.",
-        "Valid while the strategy holds this stance.",
-    ]
-    return "\n".join(lines)
+        cmd_label = f"{cmd}{spec.arg_hint}".strip()
+        rows.append([cmd_label, spec.help])
+        for extra in pinned_extra.get(cmd, []):
+            if " — " in extra:
+                e_cmd, e_help = extra.split(" — ", 1)
+                rows.append([e_cmd.strip(), e_help.strip()])
+            else:
+                rows.append([extra.strip(), ""])
+    table = format_grid_table(headers, rows)
+    footer = (
+        "\n\n🟢 Take / 🔴 Skip on a proposal to act on it.\n"
+        "Valid while the strategy holds this stance."
+    )
+    return f"{head}\n\n{table}{footer}"

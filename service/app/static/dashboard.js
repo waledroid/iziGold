@@ -138,7 +138,9 @@ function switchDockTab(tabId){
     if(el) el.style.display = (id === tabId) ? 'block' : 'none';
   });
   $('dockSigControls').style.display = (tabId === 'signals') ? 'block' : 'none';
+  if($('dockTradeControls')) $('dockTradeControls').style.display = (tabId === 'trades') ? 'flex' : 'none';
   if(tabId === 'signals') signals();
+  if(tabId === 'trades') renderTradesTable(_trades);
 }
 
 async function state(){
@@ -170,12 +172,13 @@ async function state(){
       eaOk = s.age_s != null && s.age_s <= 30;
       eaText = eaOk ? `EA ${s.age_s.toFixed(0)}s` : 'EA OFF';
     }
-    $('ea-dot').className = 'status-dot ' + (eaOk ? 'green' : 'red');
-    $('ea-text').textContent = eaText;
+    if($('ea-dot')) $('ea-dot').className = 'status-dot ' + (eaOk ? 'green' : 'red');
+    if($('ea-dot')) $('ea-dot').title = eaText;
+    if($('ea-text')) $('ea-text').textContent = eaText;
 
     // Mode Buttons
-    $('mAuto').className = 'seg-btn ' + (s.mode==='auto' ? 'active' : '');
-    $('mManual').className = 'seg-btn ' + (s.mode==='manual' ? 'active' : '');
+    if($('mAuto')) $('mAuto').className = 'seg-btn ' + (s.mode==='auto' ? 'active' : '');
+    if($('mManual')) $('mManual').className = 'seg-btn ' + (s.mode==='manual' ? 'active' : '');
 
     _rules=s.rules||null;
     if(_rules){
@@ -184,52 +187,81 @@ async function state(){
       if($('rHybrid')) $('rHybrid').className = 'seg-btn ' + (_rules.entry_mode==='hybrid' ? 'active' : '');
       if($('adaptiveTierBadge') && s.adaptive_tier){
         const at = s.adaptive_tier;
-        $('adaptiveTierBadge').textContent = `⚡ Adaptive: ${at.tier.toUpperCase()} (${at.description})`;
+        if($('adaptiveTierBadge')) $('adaptiveTierBadge').textContent = `⚡ Adaptive: ${at.tier.toUpperCase()} (${at.description})`;
       }
-      if(document.activeElement!==$('rHtf')) $('rHtf').value=_rules.htf_enforce;
+      if($('rHtf') && document.activeElement!==$('rHtf')) $('rHtf').value=_rules.htf_enforce;
 
       const isE200 = _rules.ema200_enforce==='on';
-      $('rE200').className = 'filter-toggle ' + (isE200 ? 'active' : '');
-
-      const isDyn = _rules.dynamic_strategy==='auto';
-      if($('rDyn')){
-        $('rDyn').className = 'filter-toggle ' + (isDyn ? 'active' : '');
-        $('rDyn').textContent = isDyn ? 'DYN: AUTO' : 'DYN: OFF';
-      }
+      if($('rE200')) $('rE200').className = 'filter-toggle ' + (isE200 ? 'active' : '');
 
       _aiEnabled = _rules.ai_enabled === true || _rules.ai_enabled === 'true' || _rules.ai_enabled === 'on';
-      $('ai-dot').className = 'status-dot ' + (_aiEnabled ? 'green' : 'gray');
-      $('ai-text').textContent = _aiEnabled ? 'AI' : 'AI:off';
+      if($('ai-dot')) $('ai-dot').className = 'status-dot ' + (_aiEnabled ? 'green' : 'gray');
+      if($('ai-text')) $('ai-text').textContent = _aiEnabled ? 'AI' : 'AI:off';
+      if($('aiMenuBtn')){
+        $('aiMenuBtn').textContent = _aiEnabled ? 'On' : 'Off';
+        $('aiMenuBtn').className = 'filter-toggle ' + (_aiEnabled ? 'active' : '');
+      }
 
       let activeGates = 0;
       if(_rules.htf_enforce && _rules.htf_enforce !== 'off') activeGates++;
       if(isE200) activeGates++;
-      if(isDyn) activeGates++;
+      if(_rules.dynamic_strategy && _rules.dynamic_strategy !== 'off') activeGates++;
       if($('gatesCount')) $('gatesCount').textContent = `${activeGates} on`;
     }
 
     renderProposal(s.proposal);
+    const hGold = (hbs['XAUUSD'] && hbs['XAUUSD'].heartbeat) || (s.heartbeat && (!s.heartbeat.symbol || s.heartbeat.symbol.includes('XAU')) ? s.heartbeat : null);
+    const hBtc  = (hbs['BTCUSD'] && hbs['BTCUSD'].heartbeat) || (s.heartbeat && s.heartbeat.symbol && s.heartbeat.symbol.includes('BTC') ? s.heartbeat : null);
     const h = (hbs[_activeAsset] && hbs[_activeAsset].heartbeat) || s.heartbeat;
+
+    // Header Total Equity & Drawdown
+    if(h && h.equity != null){
+      if($('headerEquityVal')) $('headerEquityVal').textContent = `$${fmt(h.equity, 2)}`;
+      const eqDd = (h.hwm > 0 && h.equity) ? (100 * (h.equity / h.hwm - 1)).toFixed(1) : '0.0';
+      if($('headerPnlBadge')){
+        $('headerPnlBadge').textContent = `${Number(eqDd) < 0 ? '' : '+'}${eqDd}%`;
+        $('headerPnlBadge').className = 'eq-badge mono ' + (Number(eqDd) < 0 ? 'chip-neg' : 'chip-pos');
+      }
+    }
+
+    // Update live prices on large 50/50 hero tabs
+    if(hGold && hGold.bar_c && $('tabGoldPrice')){
+      $('tabGoldPrice').textContent = `$${fmt(hGold.bar_c, 2)}`;
+    }
+    if(hBtc && hBtc.bar_c && $('tabBtcPrice')){
+      $('tabBtcPrice').textContent = `$${fmt(hBtc.bar_c, 1)}`;
+    }
 
     if(h){
       const dec = _activeAsset.includes('BTC') ? 1 : 2;
-      if(h.bar_c) $('livePrice').textContent = fmt(h.bar_c, dec);
-      if(h.spread_points != null) $('spreadPill').textContent = `${fmt(h.spread_points, 0)}pt`;
       if($('orderModalPrice')) $('orderModalPrice').textContent = `$${fmt(h.bar_c, dec)}`;
       if($('orderModalLane')) $('orderModalLane').textContent = `${esc(h.active_strategy || _activeTab)}`;
       if($('orderModalMarket')) $('orderModalMarket').textContent = _activeAsset;
     }
 
-    // Open positions across ALL assets
+    // Open positions across ALL assets, plus desk-filtered positions
     const allPositions = (s.all_positions && s.all_positions.length > 0)
       ? s.all_positions
       : ((h && h.positions) ? h.positions : []);
 
+    const goldPositions = allPositions.filter(p => !p.symbol || !p.symbol.includes('BTC'));
+    const btcPositions  = allPositions.filter(p => p.symbol && p.symbol.includes('BTC'));
+
+    if($('tabGoldDeals')){
+      $('tabGoldDeals').style.display = goldPositions.length > 0 ? 'inline-flex' : 'none';
+      $('tabGoldDeals').textContent = goldPositions.length;
+    }
+    if($('tabBtcDeals')){
+      $('tabBtcDeals').style.display = btcPositions.length > 0 ? 'inline-flex' : 'none';
+      $('tabBtcDeals').textContent = btcPositions.length;
+    }
+
+    // Show all open trades across all assets together in the Open Deals dock, regardless of active tab
     const posCount = allPositions.length;
     $('dockDealCount').textContent = posCount;
     $('closeAll').disabled = posCount === 0;
 
-    // Build Live Deals Cards for Dock Pane
+    // Build Live Deals Cards for Dock Pane (all open positions across XAU and BTC together)
     if(posCount > 0){
       $('liveDealsList').innerHTML = allPositions.map(p => {
         const isBtc = (p.symbol && p.symbol.includes('BTC'));
@@ -255,57 +287,64 @@ async function state(){
         </div>
       `}).join('');
     } else {
-      $('liveDealsList').innerHTML = `<span class="chip chip-muted" style="padding:6px 12px;font-size:12px">Flat — No active positions</span>`;
+      $('liveDealsList').innerHTML = `<span class="chip chip-muted" style="padding:6px 12px;font-size:12px">Flat</span>`;
     }
 
     if(!h) return;
 
-    // Top Glanceable Telemetry HUD (3 Bento Cards)
-    const totalFloating = (allPositions && allPositions.length > 0)
-      ? allPositions.reduce((acc, p) => acc + (p.profit || 0), 0)
+    // Floating PnL across both assets together (regardless of selected tab)
+    const goldFloating = (goldPositions && goldPositions.length > 0)
+      ? goldPositions.reduce((acc, p) => acc + (p.profit || 0), 0)
       : 0.0;
-    const posChips = posCount > 0
-      ? allPositions.map(p => {
-          const isBtc = (p.symbol && p.symbol.includes('BTC'));
-          const symStr = isBtc ? 'BTC' : 'XAU';
-          const pnlStr = (p.profit != null) ? ` (${p.profit>=0?'+':''}$${fmt(p.profit,2)})` : '';
-          return `<span class="chip ${p.direction==='BUY'?'chip-pos':'chip-neg'}">${symStr} ${p.direction} ${fmt(p.lots,2)}${pnlStr}</span>`;
-        }).join(' ')
-      : `<span class="chip chip-muted">FLAT · 0 pos</span>`;
+    const btcFloating = (btcPositions && btcPositions.length > 0)
+      ? btcPositions.reduce((acc, p) => acc + (p.profit || 0), 0)
+      : 0.0;
+    const totalFloating = goldFloating + btcFloating;
 
     const ddPct = (h.hwm>0 && h.equity) ? (100*(h.equity/h.hwm-1)).toFixed(1) : '0.0';
+    const isBtcDesk = _activeAsset === 'BTCUSD';
+    const dec = isBtcDesk ? 1 : 2;
+    const deskColor = isBtcDesk ? 'var(--accent-cyan)' : 'var(--gold-primary)';
 
     $('strip').innerHTML = `
       <div class="hud-card">
-        <div class="hud-header"><span>Master Equity</span><span style="color:var(--gold-primary)">●</span></div>
-        <div class="hud-val-row"><span class="hud-hero-val mono" style="color:var(--gold-primary);">$${fmt(h.equity,2)}</span></div>
+        <div class="hud-header"><span>Price</span><span style="color:${deskColor}">●</span></div>
+        <div class="hud-val-row">
+          <span class="hud-hero-val mono" style="color:${deskColor};">$${h.bar_c ? fmt(h.bar_c, dec) : '—'}</span>
+          <span class="chip chip-muted mono">${h.spread_points != null ? fmt(h.spread_points, 0) + 'pt' : '—'}</span>
+        </div>
         <div class="hud-sub-row">
-          <span>BAL: $${fmt(h.balance,2)}</span>
+          <span class="chip ${isBtcDesk ? 'chip-pos' : (_isWeekend ? 'chip-neg' : (h.window_open?'chip-pos':'chip-muted'))}">${isBtcDesk ? 'Open' : (_isWeekend ? 'Closed' : (h.window_open?'Open':'Closed'))}</span>
           <span>·</span>
-          <span>HWM: $${fmt(h.hwm,2)}</span>
-          <span>·</span>
-          <span class="${Number(ddPct)<0?'neg':'pos'} mono">DD ${ddPct}%</span>
+          <span>${esc(h.active_strategy || _activeTab)}</span>
+        </div>
+      </div>
+
+      <div class="hud-card" style="min-width:0; justify-content:center; padding:10px 14px;">
+        <div style="display:grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items:center; text-align:center; width:100%;">
+          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Gold (XAUUSD) Floating PnL">
+            <span style="font-size:18px; line-height:1;">🥇</span>
+            <span class="hud-hero-val mono ${goldFloating>=0?'pos':'neg'}" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">${goldFloating>=0?'+':''}$${fmt(goldFloating,2)}</span>
+          </div>
+          <div style="width:1px; height:48px; background:var(--border-subtle);"></div>
+          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Bitcoin (BTCUSD) Floating PnL">
+            <span style="font-size:18px; line-height:1; color:#38bdf8; font-weight:700;">₿</span>
+            <span class="hud-hero-val mono ${btcFloating>=0?'pos':'neg'}" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">${btcFloating>=0?'+':''}$${fmt(btcFloating,2)}</span>
+          </div>
+          <div style="width:1px; height:48px; background:var(--border-subtle);"></div>
+          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Total Floating PnL">
+            <span style="font-size:18px; line-height:1;">💰</span>
+            <span class="hud-hero-val mono ${totalFloating>=0?'pos':'neg'}" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">${totalFloating>=0?'+':''}$${fmt(totalFloating,2)}</span>
+          </div>
         </div>
       </div>
 
       <div class="hud-card">
-        <div class="hud-header"><span>Account Floating PnL</span><span class="${totalFloating>=0?'pos':'neg'}">●</span></div>
-        <div class="hud-val-row"><span class="hud-hero-val mono ${totalFloating>=0?'pos':'neg'}">${totalFloating>=0?'+':''}$${fmt(totalFloating,2)}</span></div>
-        <div class="hud-sub-row">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${posChips}</div>
-        </div>
-      </div>
-
-      <div class="hud-card">
-        <div class="hud-header"><span>Active: ${_activeAsset}</span><span class="${h.window_open?'pos':'neg'}">●</span></div>
-        <div class="hud-val-row" style="font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;">
-          <span class="chip chip-gold">${esc(h.active_strategy || _activeTab)}</span>
-          <span class="chip ${_activeAsset.includes('BTC') ? 'chip-pos' : (_isWeekend ? 'chip-neg' : (h.window_open?'chip-pos':'chip-muted'))}">${_activeAsset.includes('BTC') ? '24/7 OPEN' : (_isWeekend ? 'WEEKEND CLOSED' : (h.window_open?'04-22h OPEN':'CLOSED'))}</span>
-        </div>
-        <div class="hud-sub-row">
-          <span>EXPO: ${(s.config && s.config.max_daily_exposure_min > 0) ? (h.exposure_min||0) + 'm/' + s.config.max_daily_exposure_min + 'm' : 'OFF'}</span>
-          <span>·</span>
-          <span>GUARD: ${h.kill_switch?'TRIPPED':'OK'}</span>
+        <div class="hud-header"><span>Actions</span><span style="color:${deskColor}">⚡</span></div>
+        <div class="hud-action-group">
+          <button type="button" id="tabBuyBtn" class="btn-quick-buy" onclick="quickOpenOrder('BUY')">Buy</button>
+          <button type="button" id="tabSellBtn" class="btn-quick-sell" onclick="quickOpenOrder('SELL')">Sell</button>
+          <button id="closeAll" class="btn-flat" onclick="closeAllPos()" title="Close Open Deals"${posCount === 0 ? ' disabled' : ''}>Flat</button>
         </div>
       </div>
     `;
@@ -334,15 +373,87 @@ window.addEventListener('pageshow', e=>{
 });
 
 let chart=null,candleSeries=null,S={};
-let _activeTab='iziGold15',_activeAsset='XAUUSD',_expanded=false,_pcData=null;
-let _isWeekend=false,_marketStatus=null;
-let _chartSpec=null,_srLines=[],_preview=null,_previewWanted=null,_previewLines=[];
+let _activeConcern='XAUUSD',_activeTab='iziGold15',_activeAsset='XAUUSD',_expanded=false,_pcData=null;
+let _isWeekend=false,_marketStatus=null,_lastStats=null;
+let _chartSpec=null,_srLines=[],_preview=null,_previewWanted=null,_previewLines=[],_equityLines=[];
 const PREVIEW_STORAGE_KEY='xau-dashboard-preview-enabled';
+
+let _eqChart=null, _eqSeries=null, _balSeries=null;
+function toggleEquityDrawer(){
+  const el = $('equityDrawer');
+  if(!el) return;
+  const isShown = el.style.display !== 'none';
+  el.style.display = isShown ? 'none' : 'block';
+  if(!isShown){
+    renderEquityDrawer();
+  }
+}
+
+async function renderEquityDrawer(){
+  try {
+    const eqRes = await j('/api/equity');
+    const rawSeries = Array.isArray(eqRes.series) ? eqRes.series : [];
+    if(!rawSeries.length) return;
+
+    if(!_eqChart && window.LightweightCharts){
+      const el = $('eqChartEl');
+      if(!el) return;
+      _eqChart = LightweightCharts.createChart(el, {
+        layout: {
+          background: { type: 'solid', color: 'rgba(0,0,0,0)' },
+          textColor: '#94a3b8',
+          fontFamily: '"JetBrains Mono", monospace'
+        },
+        grid: {
+          vertLines: { color: 'rgba(255,255,255,0.02)' },
+          horzLines: { color: 'rgba(255,255,255,0.02)' }
+        },
+        rightPriceScale: { borderColor: 'rgba(255,255,255,0.08)' },
+        timeScale: { borderColor: 'rgba(255,255,255,0.08)', timeVisible: true },
+        autoSize: true
+      });
+      _balSeries = _eqChart.addLineSeries({ color: '#38bdf8', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false });
+      _eqSeries = _eqChart.addLineSeries({ color: '#f5c542', lineWidth: 2, priceLineVisible: true });
+    }
+
+    const seenTs = new Set();
+    const sorted = rawSeries
+      .filter(pt => pt && Number.isFinite(pt.ts) && Number.isFinite(pt.equity))
+      .sort((a, b) => a.ts - b.ts)
+      .filter(pt => {
+        if(seenTs.has(pt.ts)) return false;
+        seenTs.add(pt.ts);
+        return true;
+      });
+
+    const eqPoints = sorted.map(pt => ({ time: pt.ts, value: Number(pt.equity) }));
+    const balPoints = sorted.map(pt => ({ time: pt.ts, value: Number(pt.balance != null ? pt.balance : pt.equity) }));
+
+    if(_eqSeries) _eqSeries.setData(eqPoints);
+    if(_balSeries) _balSeries.setData(balPoints);
+    if(_eqChart) _eqChart.timeScale().fitContent();
+
+    const last = sorted[sorted.length - 1];
+    if(last){
+      const hwm = Math.max(...sorted.map(s => s.equity));
+      const dd = hwm > 0 ? (100 * (last.equity / hwm - 1)).toFixed(1) : '0.0';
+      if($('eqBalPill')) $('eqBalPill').textContent = `Bal: $${fmt(last.balance, 2)}`;
+      if($('eqHwmPill')) $('eqHwmPill').textContent = `Peak: $${fmt(hwm, 2)}`;
+      if($('eqDdPill')) $('eqDdPill').textContent = `DD: ${dd}%`;
+    }
+  } catch(e){}
+}
+
+function quickOpenOrder(dir){
+  selectOrderDir(dir);
+  openOrderModal();
+}
 
 function resetChartForAssetSwitch(){
   clearChartPriceLines(_srLines);
   clearChartPriceLines(_previewLines);
   clearChartPriceLines(_basketLines);
+  clearEquityPriceLines();
   _lastBasketData = null;
   _lastVpData = null;
   _lastSrZones = null;
@@ -351,6 +462,7 @@ function resetChartForAssetSwitch(){
   _lastTradeId = null;
   _lastTradeCount = null;
   _lastPreviewKey = null;
+  _lastConcern = null;
 
   if(candleSeries){
     try { candleSeries.setMarkers([]); } catch(e){}
@@ -360,6 +472,11 @@ function resetChartForAssetSwitch(){
     try { if(s && s.setData) s.setData([]); } catch(e){}
   });
 
+  const srCanvas = $('srCanvas');
+  if(srCanvas){
+    const ctx = srCanvas.getContext('2d');
+    ctx.clearRect(0, 0, srCanvas.width, srCanvas.height);
+  }
   const vpCanvas = $('vpCanvas');
   if(vpCanvas){
     const ctx = vpCanvas.getContext('2d');
@@ -378,46 +495,67 @@ function resetChartForAssetSwitch(){
   }
 }
 
-function switchAsset(sym, userInitiated = false){
+function switchConcern(concern, userInitiated = false){
   if(userInitiated){
-    sessionStorage.setItem('user_selected_asset', sym);
+    sessionStorage.setItem('user_selected_asset', concern);
   }
-  if(_activeAsset === sym) return;
-  _activeAsset = sym;
-  if(sym === 'BTCUSD'){
+  if(_activeConcern === concern) return;
+  _activeConcern = concern;
+
+  if(concern === 'BTCUSD'){
+    _activeAsset = 'BTCUSD';
     if(!_activeTab.startsWith('iziBit')) _activeTab = 'iziBit15';
   } else {
+    _activeAsset = 'XAUUSD';
     if(_activeTab.startsWith('iziBit')) _activeTab = 'iziGold15';
   }
+
   updateAssetHeaderUI();
   updateMarketClosedBanner();
-  document.querySelectorAll('#stratTabs .tab-btn').forEach(b=>
-    b.classList.toggle('active', b.dataset.tab===_activeTab));
+  renderStratTabs();
   resetChartForAssetSwitch();
   refreshChartAndTrades();
   state();
+  stats();
+  signals();
+}
+
+function switchAsset(sym, userInitiated = false){
+  switchConcern(sym, userInitiated);
 }
 
 function updateMarketClosedBanner(){
   const banner = $('marketClosedBanner');
   if(!banner) return;
-  if(_activeAsset === 'XAUUSD' && _isWeekend){
+  if(_activeConcern === 'XAUUSD' && _isWeekend){
     banner.style.display = 'flex';
   } else {
     banner.style.display = 'none';
   }
 }
 
+function renderStratTabs(){
+  const el = $('stratTabs');
+  if(!el) return;
+  if(_activeConcern === 'BTCUSD'){
+    el.innerHTML = `
+      <button type="button" class="tab-btn${_activeTab==='iziBit15'?' active':''}" data-tab="iziBit15">M15</button>
+      <button type="button" class="tab-btn${_activeTab==='iziBit5'?' active':''}" data-tab="iziBit5">M5</button>
+    `;
+  } else {
+    el.innerHTML = `
+      <button type="button" class="tab-btn${_activeTab==='iziGold15'?' active':''}" data-tab="iziGold15">M15</button>
+      <button type="button" class="tab-btn${_activeTab==='iziGold5'?' active':''}" data-tab="iziGold5">M5</button>
+    `;
+  }
+}
+
 function updateAssetHeaderUI(){
+  if($('tabConcernGold')) $('tabConcernGold').classList.toggle('active', _activeConcern === 'XAUUSD');
+  if($('tabConcernBtc')) $('tabConcernBtc').classList.toggle('active', _activeConcern === 'BTCUSD');
+
   if($('btnAssetGold')) $('btnAssetGold').classList.toggle('active', _activeAsset === 'XAUUSD');
   if($('btnAssetBtc')) $('btnAssetBtc').classList.toggle('active', _activeAsset === 'BTCUSD');
-  if($('activeSymbolName')) $('activeSymbolName').textContent = _activeAsset;
-  if($('activeSymbolTag')){
-    $('activeSymbolTag').textContent = _activeAsset === 'BTCUSD' ? 'BITCOIN' : 'GOLD';
-    $('activeSymbolTag').style.color = _activeAsset === 'BTCUSD' ? '#38bdf8' : 'var(--gold-primary)';
-    $('activeSymbolTag').style.borderColor = _activeAsset === 'BTCUSD' ? 'rgba(56,189,248,0.3)' : 'rgba(245,197,66,0.3)';
-    $('activeSymbolTag').style.background = _activeAsset === 'BTCUSD' ? 'rgba(56,189,248,0.15)' : 'rgba(245,197,66,0.15)';
-  }
 }
 
 function lineStyleFor(style){
@@ -431,6 +569,13 @@ function clearChartPriceLines(lines){
     try{ candleSeries.removePriceLine(line); }catch(e){}
   });
   lines.length=0;
+}
+
+function clearEquityPriceLines(){
+  _equityLines.forEach(line=>{
+    try{ if(S.equity) S.equity.removePriceLine(line); }catch(e){}
+  });
+  _equityLines.length=0;
 }
 
 function applySeriesSpec(){
@@ -472,7 +617,7 @@ function updatePreviewButton(){
   const on=isPreviewEnabled();
   btn.classList.toggle('active',on);
   btn.setAttribute('aria-pressed',on?'true':'false');
-  btn.textContent='P: '+(on?'On':'Off');
+  btn.textContent='P';
 }
 
 function setPreviewEnabled(on){
@@ -516,7 +661,7 @@ function toggleRr(){
   const btn = $('rrBtn');
   if(btn){
     btn.classList.toggle('active', _rrWanted);
-    btn.textContent = 'RR: ' + (_rrWanted ? 'On' : 'Off');
+    btn.textContent = 'RR';
   }
   renderRiskRewardTool(_lastBasketData);
 }
@@ -630,26 +775,147 @@ function renderRiskRewardTool(basket){
 
   const boxW = xEnd - xStart;
   const rDist = Math.abs(entry - sl);
-  const targetDist = (tp > 0) ? Math.abs(tp - entry) : (1.5 * rDist);
-  const rrRatio = (rDist > 0) ? (targetDist / rDist).toFixed(2) : '1.50';
+  const bSymStr = (bSym || aSym || '').toUpperCase();
+  const isBtc = bSymStr.includes('BTC');
+  const slMult = isBtc ? 2.0 : 1.75;
+  const atrVal = (bk && bk.atr && Number(bk.atr) > 0) ? Number(bk.atr) : (rDist > 0 ? rDist / slMult : 0);
 
-  // 1. Target / Profit Box (TradingView Green shaded rectangle - NO OUTLINE)
-  if(yTp != null){
-    const topG = Math.min(yEntry, yTp);
-    const botG = Math.max(yEntry, yTp);
-    const hG = Math.max(2, botG - topG);
+  // Multiple TPs:
+  // TP1 = 0.50 ATR (dashed yellow harvest line)
+  // TP2 = 1.00 ATR (upper green target box boundary)
+  const calcTp1 = (bk && bk.tp1 && Number(bk.tp1) > 0) ? Number(bk.tp1)
+                : (atrVal > 0 ? (isBuy ? (entry + 0.5 * atrVal) : (entry - 0.5 * atrVal)) : (isBuy ? (entry + (0.5 / slMult) * rDist) : (entry - (0.5 / slMult) * rDist)));
+  const calcTp2 = (bk && bk.tp2 && Number(bk.tp2) > 0) ? Number(bk.tp2)
+                : (tp > 0 ? tp : (atrVal > 0 ? (isBuy ? (entry + 1.0 * atrVal) : (entry - 1.0 * atrVal)) : (isBuy ? (entry + (1.0 / slMult) * rDist) : (entry - (1.0 / slMult) * rDist))));
 
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-    ctx.fillRect(xStart, topG, boxW, hG);
+  const targetDist = Math.abs(calcTp2 - entry);
+  const rrRatio = (rDist > 0) ? (targetDist / rDist).toFixed(2) : (1.0 / slMult).toFixed(2);
+  const effectiveYTp2 = (yTp != null && (!bk || !bk.tp2)) ? yTp : candleSeries.priceToCoordinate(calcTp2);
+  const effectiveYTp1 = candleSeries.priceToCoordinate(calcTp1);
+
+  if(effectiveYTp2 == null) return;
+
+  // 1. Target / Profit Box (TradingView Green shaded rectangle with cap & side accents up to 1.0 ATR)
+  const topG = Math.min(yEntry, effectiveYTp2);
+  const botG = Math.max(yEntry, effectiveYTp2);
+  const hG = Math.max(1, botG - topG);
+
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.20)';
+  ctx.fillRect(xStart, topG, boxW, hG);
+
+  // Green outer border & accents (1.0 ATR TP)
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.90)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(xStart, effectiveYTp2);
+  ctx.lineTo(xEnd, effectiveYTp2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(xStart, topG); ctx.lineTo(xStart, botG);
+  ctx.moveTo(xEnd, topG); ctx.lineTo(xEnd, botG);
+  ctx.stroke();
+
+  // 2. Dashed Yellow Line denoting 0.5 ATR TP Harvest
+  if(effectiveYTp1 != null) {
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(xStart, effectiveYTp1);
+    ctx.lineTo(xEnd, effectiveYTp1);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
-  // 2. Risk / Stop Box (TradingView Red shaded rectangle - NO OUTLINE)
+  // 3. Risk / Stop Box (TradingView Red shaded rectangle with cap & side accents)
   const topR = Math.min(yEntry, ySl);
   const botR = Math.max(yEntry, ySl);
-  const hR = Math.max(2, botR - topR);
+  const hR = Math.max(1, botR - topR);
 
-  ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+  ctx.fillStyle = 'rgba(244, 63, 94, 0.20)';
   ctx.fillRect(xStart, topR, boxW, hR);
+
+  // Red outer border & accents
+  ctx.strokeStyle = 'rgba(244, 63, 94, 0.90)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(xStart, ySl);
+  ctx.lineTo(xEnd, ySl);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(xStart, topR); ctx.lineTo(xStart, botR);
+  ctx.moveTo(xEnd, topR); ctx.lineTo(xEnd, botR);
+  ctx.stroke();
+
+  // 4. Central Entry Dividing Line
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.85)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(xStart, yEntry);
+  ctx.lineTo(xEnd, yEntry);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 5. Center Pill Badge: Risk / Reward Ratio (TradingView style)
+  const badgeText = `R/R: ${rrRatio}`;
+  ctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
+  const textMetrics = ctx.measureText(badgeText);
+  const badgeW = textMetrics.width + 16;
+  const badgeH = 18;
+  let badgeX = xStart + (boxW - badgeW) / 2;
+  badgeX = Math.max(xStart + 2, Math.min(xEnd - badgeW - 2, badgeX));
+  const badgeY = yEntry - badgeH / 2;
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 4);
+  } else {
+    ctx.rect(badgeX, badgeY, badgeW, badgeH);
+  }
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + badgeH / 2);
+
+  // 6. Contextual Multiple TP & Stop Price Labels
+  if (boxW >= 60) {
+    ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
+    if (hG >= 13) {
+      // 1.0 ATR TP Label (Green)
+      ctx.fillStyle = '#10b981';
+      ctx.textAlign = 'left';
+      const tp2TextY = isBuy ? (effectiveYTp2 + 11) : (effectiveYTp2 - 4);
+      ctx.fillText('TP1', xStart + 6, tp2TextY);
+
+      // 0.5 ATR TP Label (Yellow)
+      if (effectiveYTp1 != null) {
+        ctx.fillStyle = '#facc15';
+        const tp1TextY = isBuy ? (effectiveYTp1 + 11) : (effectiveYTp1 - 4);
+        ctx.fillText('TP0', xStart + 6, tp1TextY);
+      }
+    }
+    if (hR >= 13) {
+      ctx.fillStyle = '#f43f5e';
+      ctx.textAlign = 'left';
+      const slTextY = isBuy ? (ySl - 4) : (ySl + 11);
+      ctx.fillText('SL', xStart + 6, slTextY);
+    }
+  }
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 }
 
 function renderBasketBand(basket){
@@ -694,34 +960,59 @@ function renderBasketBand(basket){
         lineWidth:1,
         lineStyle:LightweightCharts.LineStyle.Solid,
         axisLabelVisible:true,
-        title:'SL '+sl.toFixed(2)
+        title:'SL (1.0R) '+sl.toFixed(2)
       }));
     }catch(e){}
   }
   if(Number.isFinite(tp)&&tp>0){
     try{
+      const ratioLabel = (basket && basket.tp_ratio != null) ? `${basket.tp_ratio}R` : '0.5R';
       _basketLines.push(candleSeries.createPriceLine({
         price:tp,
         color:'#10b981',
         lineWidth:1,
         lineStyle:LightweightCharts.LineStyle.Dashed,
         axisLabelVisible:true,
-        title:'TP (1.5R) '+tp.toFixed(2)
+        title:`TP (${ratioLabel}) ${tp.toFixed(2)}`
       }));
     }catch(e){}
   }
   if(Number.isFinite(tp2)&&tp2>0){
     try{
+      const ratio2Label = (basket && basket.tp2_ratio != null) ? `${basket.tp2_ratio}R` : '1.0R';
       _basketLines.push(candleSeries.createPriceLine({
         price:tp2,
         color:'#059669',
         lineWidth:1,
         lineStyle:LightweightCharts.LineStyle.Dotted,
         axisLabelVisible:true,
-        title:'TP2 (2.0R) '+tp2.toFixed(2)
+        title:`TP2 (${ratio2Label}) `+tp2.toFixed(2)
       }));
     }catch(e){}
   }
+}
+
+const _emaK = { ema9: 2.0 / 10, ema21: 2.0 / 22, ema55: 2.0 / 56, ema200: 2.0 / 201 };
+
+function advanceLiveEmas(time, close) {
+  if (!_pcData || !_pcData.ov || !_pcData.candles || !_pcData.candles.length) return;
+  const n = _pcData.candles.length;
+  const closedIdx = n - 2;
+  if (closedIdx < 0) return;
+  const ov = _pcData.ov;
+  function updateEmaSeries(seriesRef, arr, k) {
+    if (!seriesRef || !arr || closedIdx >= arr.length) return;
+    const prev = arr[closedIdx];
+    if (typeof prev !== 'number' || !isFinite(prev)) return;
+    const nextVal = prev + k * (close - prev);
+    try {
+      seriesRef.update({ time: time, value: nextVal });
+    } catch(e) {}
+  }
+  updateEmaSeries(S.ema9, ov.ema9, _emaK.ema9);
+  updateEmaSeries(S.ema21, ov.ema21, _emaK.ema21);
+  updateEmaSeries(S.ema55, ov.ema55, _emaK.ema55);
+  updateEmaSeries(S.ema200, ov.ema200, _emaK.ema200);
 }
 
 function initRealtimeStream(){
@@ -763,6 +1054,10 @@ function initRealtimeStream(){
             low:c.l,
             close:c.c
           });
+          advanceLiveEmas(c.t, c.c);
+          requestAnimationFrame(()=>renderSrBoxes());
+        }else if(data.type==='pnl'){
+          state();
         }else if(data.type==='basket'&&data.basket){
           const bSym = (data.basket.symbol || data.symbol || '').toUpperCase();
           if(bSym && bSym !== aSym) return;
@@ -793,7 +1088,10 @@ function initChart(){
     timeScale:{
       borderColor:'rgba(255,255,255,0.08)',
       timeVisible:true,
-      secondsVisible:false
+      secondsVisible:false,
+      rightOffset: 6,
+      barSpacing: 10,
+      minBarSpacing: 3
     },
     crosshair:{
       mode:LightweightCharts.CrosshairMode.Normal,
@@ -813,6 +1111,8 @@ function initChart(){
   S.bb_upper=chart.addLineSeries(Object.assign({color:'rgba(127,140,154,0.6)',lineWidth:1},noLbl));
   S.bb_mid=chart.addLineSeries(Object.assign({color:'rgba(127,140,154,0.6)',lineWidth:1,lineStyle:LightweightCharts.LineStyle.Dashed},noLbl));
   S.bb_lower=chart.addLineSeries(Object.assign({color:'rgba(127,140,154,0.6)',lineWidth:1},noLbl));
+  S.balance=chart.addLineSeries({color:'#38bdf8',lineWidth:1,lineStyle:LightweightCharts.LineStyle.Dashed,priceLineVisible:false,lastValueVisible:true});
+  S.equity=chart.addLineSeries({color:'#f5c542',lineWidth:2,priceLineVisible:true,lastValueVisible:true});
 
   candleSeries=chart.addCandlestickSeries({
     upColor:'#10b981',
@@ -824,10 +1124,12 @@ function initChart(){
   });
 
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>{
+    requestAnimationFrame(()=>renderSrBoxes());
     if(_lastVpData) requestAnimationFrame(()=>renderVolumeProfile(_lastVpData));
     if(_lastBasketData) requestAnimationFrame(()=>renderRiskRewardTool(_lastBasketData));
   });
   window.addEventListener('resize', ()=>{
+    requestAnimationFrame(()=>renderSrBoxes());
     if(_lastVpData) requestAnimationFrame(()=>renderVolumeProfile(_lastVpData));
     if(_lastBasketData) requestAnimationFrame(()=>renderRiskRewardTool(_lastBasketData));
   });
@@ -840,65 +1142,212 @@ function setLine(s,arr){
   s.setData(_pcData.candles.map((c,i)=>arr[i]==null?null:{time:c.t,value:arr[i]}).filter(Boolean));
 }
 
-let _srWanted = true;
+let _srWanted = false;
 let _lastSrZones = null;
+let _activeBattlegroundZones = [];
 
 function toggleSr(){
   _srWanted = !_srWanted;
   const btn = $('srBtn');
   if(btn){
     btn.classList.toggle('active', _srWanted);
-    btn.textContent = 'SR: ' + (_srWanted ? 'On' : 'Off');
+    btn.textContent = 'SR';
   }
   setSrZones(_lastSrZones, _pcData ? _pcData.candles : [], _chartSpec);
 }
 
 function setSrZones(zones,candles,chartSpec){
-  _lastSrZones = zones || _lastSrZones;
+  if(Array.isArray(zones)) _lastSrZones = zones;
   clearChartPriceLines(_srLines);
-  if(!_srWanted || !candleSeries || !Array.isArray(candles) || !candles.length) return;
+  _activeBattlegroundZones = [];
+  if(!_srWanted || !candleSeries || !Array.isArray(candles) || !candles.length){
+    renderSrBoxes();
+    return;
+  }
 
   const currentPrice = candles[candles.length - 1] ? candles[candles.length - 1].c : null;
-  if(!Number.isFinite(currentPrice)) return;
+  if(!Number.isFinite(currentPrice) || currentPrice <= 0){
+    renderSrBoxes();
+    return;
+  }
 
-  // Filter to the most relevant battleground zones closest to price
-  const activeZones = Array.isArray(zones) ? zones.filter(z =>
+  // Filter to valid zones and only active (unbroken) levels, matching MT5:
+  // Resistance: price must be below or containing the zone (currentPrice <= z.hi)
+  // Support: price must be above or containing the zone (currentPrice >= z.lo)
+  const activeZones = (Array.isArray(_lastSrZones) ? _lastSrZones : []).filter(z =>
     z && (z.role === 'support' || z.role === 'resistance') &&
-    Number.isFinite(z.lo) && Number.isFinite(z.hi) && z.hi > z.lo
-  ) : [];
+    Number.isFinite(z.lo) && Number.isFinite(z.hi) && z.hi > z.lo &&
+    (z.role === 'resistance' ? currentPrice <= z.hi : currentPrice >= z.lo)
+  );
 
-  const resistances = activeZones
-    .filter(z => z.role === 'resistance' && z.lo >= currentPrice - 2.0)
-    .sort((a,b) => a.lo - b.lo)
-    .slice(0, 2); // Show top 2 nearest resistance walls
+  if(!activeZones.length){
+    renderSrBoxes();
+    return;
+  }
 
-  const supports = activeZones
-    .filter(z => z.role === 'support' && z.hi <= currentPrice + 2.0)
-    .sort((a,b) => b.hi - a.hi)
-    .slice(0, 2); // Show top 2 nearest support floors
+  // Proximity filter: prefer zones within 1.5% of price (~$60 on Gold, ~$1100 on BTC),
+  // matching MT5 chart view.
+  const maxProximity = currentPrice * 0.015;
 
-  const battleground = [...resistances, ...supports];
+  let candidateRes = [];
+  let candidateSup = [];
 
+  activeZones.forEach(z => {
+    const isRes = z.role === 'resistance';
+    const edgePrice = isRes ? z.lo : z.hi; // Barrier edge facing current price
+    const dist = isRes ? Math.max(0, edgePrice - currentPrice) : Math.max(0, currentPrice - edgePrice);
+    if(dist > maxProximity) return;
+
+    if(isRes){
+      candidateRes.push({ zone: z, edgePrice, dist, tier: z.tier });
+    } else {
+      candidateSup.push({ zone: z, edgePrice, dist, tier: z.tier });
+    }
+  });
+
+  // Fallback to nearest active zones if none within 1.5%
+  if(!candidateRes.length && activeZones.some(z => z.role === 'resistance')){
+    candidateRes = activeZones.filter(z => z.role === 'resistance')
+      .map(z => ({ zone: z, edgePrice: z.lo, dist: Math.max(0, z.lo - currentPrice), tier: z.tier }));
+  }
+  if(!candidateSup.length && activeZones.some(z => z.role === 'support')){
+    candidateSup = activeZones.filter(z => z.role === 'support')
+      .map(z => ({ zone: z, edgePrice: z.hi, dist: Math.max(0, currentPrice - z.hi), tier: z.tier }));
+  }
+
+  // Sort by distance to price (nearest first)
+  candidateRes.sort((a, b) => a.dist - b.dist);
+  candidateSup.sort((a, b) => a.dist - b.dist);
+
+  // Keep nearest active battleground levels (identical to MT5 SrBoxes.mqh SrNearestOnly):
+  // At most 2 levels per side, deduplicating overlapping lines within 0.25% of price.
+  const battleground = [];
+
+  function pickLevels(candidates, maxCount = 2){
+    const picked = [];
+    for(const item of candidates){
+      if(picked.length >= maxCount) break;
+      const isDuplicate = picked.some(p => Math.abs(p.edgePrice - item.edgePrice) < currentPrice * 0.0025);
+      if(!isDuplicate){
+        picked.push(item);
+      }
+    }
+    return picked;
+  }
+
+  const selectedRes = pickLevels(candidateRes, 2);
+  const selectedSup = pickLevels(candidateSup, 2);
+
+  selectedRes.forEach(r => battleground.push(r.zone));
+  selectedSup.forEach(s => battleground.push(s.zone));
+
+  _activeBattlegroundZones = battleground;
+
+  // 1. Native Lightweight Charts price line: crisp 3px solid horizontal ribbon across the chart
   battleground.forEach(z => {
     const isRes = z.role === 'resistance';
-    const edgePrice = isRes ? z.lo : z.hi; // Key barrier edge closest to price
-    const color = isRes ? 'rgba(253, 224, 71, 0.75)' : 'rgba(56, 189, 248, 0.75)';
-    const tag = (isRes ? 'RES ' : 'SUP ') + z.tier;
+    const edgePrice = isRes ? z.lo : z.hi;
+    const clr = isRes ? '#fff59d' : '#add8e6';
+    const touches = Number.isFinite(z.touches) ? z.touches : 1;
+    const tag = (isRes ? 'R ' : 'S ') + (z.tier || '') + ' x' + touches;
 
     try {
       _srLines.push(candleSeries.createPriceLine({
         price: edgePrice,
-        color: color,
-        lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed,
+        color: clr,
+        lineWidth: 3,
+        lineStyle: LightweightCharts.LineStyle.Solid,
         axisLabelVisible: true,
         title: tag
       }));
-    } catch(e){}
+    } catch(err){}
+  });
+
+  // 2. Also trigger canvas ribbon rendering with fallback animation frames
+  renderSrBoxes();
+  requestAnimationFrame(() => renderSrBoxes());
+  setTimeout(() => renderSrBoxes(), 150);
+}
+
+function renderSrBoxes(){
+  const canvas = $('srCanvas');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+
+  if(!_srWanted || !candleSeries || !chart || !_pcData || !Array.isArray(_pcData.candles) || !_pcData.candles.length || !_activeBattlegroundZones.length){
+    return;
+  }
+
+  const candles = _pcData.candles;
+  const lastC = candles[candles.length - 1];
+  const bSec = barSec();
+  const maxSpanBars = 160;
+  const spanLimit = lastC.t - maxSpanBars * bSec;
+
+  const w = rect.width;
+  const h = rect.height;
+
+  // Long length extending across the chart towards the price scale
+  let xRightEdge = w - 45;
+
+  _activeBattlegroundZones.forEach(z => {
+    try {
+      const isRes = z.role === 'resistance';
+      // Anchor at the active barrier edge facing price:
+      // Resistance floor (z.lo) or Support ceiling (z.hi)
+      const edgePx = isRes ? z.lo : z.hi;
+      const yEdge = candleSeries.priceToCoordinate(edgePx);
+      if(yEdge == null) return;
+
+      const startT = Math.max(Number.isFinite(z.born) && z.born > 0 ? z.born : 0, spanLimit);
+      const sBar = barTime(candles, startT);
+      let xLeftEdge = chart.timeScale().timeToCoordinate(sBar);
+      if(xLeftEdge == null){
+        xLeftEdge = (startT <= candles[0].t) ? 0 : Math.max(0, xRightEdge - 400);
+      }
+
+      if(xRightEdge <= xLeftEdge) return;
+
+      // Crisp 3px height rectangle
+      const topY = Math.round(yEdge - 1);
+      const boxH = 3;
+      const boxW = xRightEdge - xLeftEdge;
+
+      // Colors matching MT5 SrBoxes.mqh: Support = #add8e6 (light blue), Resistance = #fff59d (light yellow)
+      const clr = isRes ? '#fff59d' : '#add8e6';
+      const touches = Number.isFinite(z.touches) ? z.touches : 1;
+      const tag = (isRes ? 'R ' : 'S ') + (z.tier || '') + ' x' + touches;
+
+      ctx.save();
+      // Crisp 3px solid filled bar with 1px border
+      ctx.fillStyle = isRes ? 'rgba(255, 245, 157, 0.40)' : 'rgba(173, 216, 230, 0.40)';
+      ctx.strokeStyle = clr;
+      ctx.lineWidth = 1;
+      ctx.fillRect(xLeftEdge, topY, boxW, boxH);
+      ctx.strokeRect(xLeftEdge, topY, boxW, boxH);
+
+      // Label at right edge
+      ctx.font = '10px "JetBrains Mono", monospace';
+      ctx.fillStyle = clr;
+      const textW = ctx.measureText(tag).width;
+      let labelX = xRightEdge - textW - 8;
+      let labelY = isRes ? (topY - 4) : (topY + boxH + 11);
+      labelY = Math.max(12, Math.min(h - 5, labelY));
+
+      ctx.fillText(tag, labelX, labelY);
+      ctx.restore();
+    } catch(err){}
   });
 }
 
-let _vpWanted = true;
+let _vpWanted = false;
 let _lastVpData = null;
 
 function toggleVp(){
@@ -906,7 +1355,7 @@ function toggleVp(){
   const btn = $('vpBtn');
   if(btn){
     btn.classList.toggle('active', _vpWanted);
-    btn.textContent = 'VP: ' + (_vpWanted ? 'On' : 'Off');
+    btn.textContent = 'VP';
   }
   renderVolumeProfile(_lastVpData);
 }
@@ -924,10 +1373,11 @@ function renderVolumeProfile(vp){
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, rect.width, rect.height);
 
-  if(!_vpWanted || !vp || !Array.isArray(vp.bins) || !vp.bins.length || !candleSeries) return;
-
   const w = rect.width;
   const h = rect.height;
+
+  if(!_vpWanted || !vp || !Array.isArray(vp.bins) || !vp.bins.length || !candleSeries) return;
+
   const maxBarWidth = Math.min(130, w * 0.16); // Sleek, non-intrusive width
   const rightOffset = 55; // Sits neatly along right price axis
 
@@ -1076,7 +1526,7 @@ function buildMarkers(candles,tr){
   return m.sort((a,b)=>a.time-b.time);
 }
 
-let _lastCandleKey=null,_lastCandleCount=null,_lastTradeId=null,_lastTradeCount=null,_lastTab=null,_lastPreviewKey=null,_lastAsset=null;
+let _lastCandleKey=null,_lastCandleCount=null,_lastTradeId=null,_lastTradeCount=null,_lastTab=null,_lastPreviewKey=null,_lastAsset=null,_lastConcern=null;
 let _trades=[];
 
 async function refreshChartAndTrades(){
@@ -1085,7 +1535,78 @@ async function refreshChartAndTrades(){
     return;
   }
   if(!chart) initChart();
+  updateAssetHeaderUI();
+  renderStratTabs();
+
   try {
+    if(_activeConcern === 'EQUITY'){
+      const eqRes = await j('/api/equity');
+      svcOk();
+      let allTrades = _trades;
+      try { allTrades = (await j('/api/trades?limit=100')).trades || []; } catch(e){}
+      _trades = allTrades;
+
+      // Clear candle & overlay layers when viewing Equity & Performance chart
+      clearChartPriceLines(_srLines);
+      clearChartPriceLines(_previewLines);
+      clearChartPriceLines(_basketLines);
+      clearEquityPriceLines();
+      if(candleSeries){
+        try { candleSeries.setMarkers([]); } catch(e){}
+        try { candleSeries.setData([]); } catch(e){}
+      }
+      ['ema9','ema21','ema55','ema200','ht','bb_upper','bb_mid','bb_lower'].forEach(k => {
+        if(S[k]) try { S[k].setData([]); } catch(e){}
+      });
+      ['srCanvas','vpCanvas','rrCanvas'].forEach(cid => {
+        const cv = $(cid);
+        if(cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+      });
+
+      const rawSeries = Array.isArray(eqRes.series) ? eqRes.series : [];
+      const seenTs = new Set();
+      const sorted = rawSeries
+        .filter(pt => pt && Number.isFinite(pt.ts) && Number.isFinite(pt.equity))
+        .sort((a, b) => a.ts - b.ts)
+        .filter(pt => {
+          if(seenTs.has(pt.ts)) return false;
+          seenTs.add(pt.ts);
+          return true;
+        });
+
+      const eqPoints = sorted.map(pt => ({ time: pt.ts, value: Number(pt.equity) }));
+      const balPoints = sorted.map(pt => ({ time: pt.ts, value: Number(pt.balance != null ? pt.balance : pt.equity) }));
+
+      if(S.equity) S.equity.setData(eqPoints);
+      if(S.balance) S.balance.setData(balPoints);
+
+      if(eqPoints.length > 0 && S.equity){
+        const hwmVal = Math.max(...eqPoints.map(p => p.value));
+        try {
+          _equityLines.push(S.equity.createPriceLine({
+            price: hwmVal,
+            color: 'rgba(16, 185, 129, 0.75)',
+            lineWidth: 1,
+            lineStyle: LightweightCharts.LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: 'HWM $' + hwmVal.toFixed(2)
+          }));
+        } catch(e){}
+      }
+
+      if(_lastConcern !== 'EQUITY'){
+        try { chart.timeScale().fitContent(); } catch(e){}
+      }
+      _lastConcern = 'EQUITY';
+      renderTradesTable(allTrades);
+      return;
+    }
+
+    // Desk Candle & Strategy Overlay Chart (XAUUSD or BTCUSD)
+    if(S.equity) try { S.equity.setData([]); } catch(e){}
+    if(S.balance) try { S.balance.setData([]); } catch(e){}
+    clearEquityPriceLines();
+
     const tf = (['iziGold5', 'iziBit5', 'izi5'].includes(_activeTab)) ? 'M5' : 'M15';
     const cd = await j('/api/candles?symbol=' + encodeURIComponent(_activeAsset) + '&timeframe=' + encodeURIComponent(tf));
     svcOk();
@@ -1101,7 +1622,7 @@ async function refreshChartAndTrades(){
     const newestTradeId=trades.length?trades[0].id:null;
     const previewKey=ov.preview?JSON.stringify(ov.preview):'none';
 
-    const assetChanged = _activeAsset !== _lastAsset;
+    const assetChanged = _activeAsset !== _lastAsset || _activeConcern !== _lastConcern;
     const tabChanged = _activeTab !== _lastTab;
     const unchanged = !assetChanged && !tabChanged && candleKey===_lastCandleKey && candles.length===_lastCandleCount
       && newestTradeId===_lastTradeId && trades.length===_lastTradeCount
@@ -1126,32 +1647,35 @@ async function refreshChartAndTrades(){
       try{ const bk=await j('/api/basket?symbol='+encodeURIComponent(_activeAsset)); if(bk) renderBasketBand(bk); }catch(e){}
       requestAnimationFrame(()=>renderRiskRewardTool(_lastBasketData));
 
-      if(assetChanged || tabChanged){
-        try{ chart.timeScale().fitContent(); }catch(e){}
+      if(assetChanged || tabChanged || !_lastCandleCount){
+        zoomToRecentCandles(75, 6);
+        requestAnimationFrame(()=>{
+          setTimeout(()=>zoomToRecentCandles(75, 6), 60);
+        });
       }
 
       _lastCandleKey=candleKey; _lastCandleCount=candles.length;
       _lastTradeId=newestTradeId; _lastTradeCount=trades.length;
       _lastTab=_activeTab; _lastPreviewKey=previewKey;
-      _lastAsset=_activeAsset;
+      _lastAsset=_activeAsset; _lastConcern=_activeConcern;
     }
 
-    renderTradesTable(trades.slice(0,50));
+    renderTradesTable(trades);
   } catch(e) {
     svcFailed(e);
   }
 }
 
 function setTab(t){
-  if(_activeTab === t) return;
+  if(_activeTab === t && _activeConcern !== 'EQUITY') return;
   _activeTab=t;
   const newAsset = t.startsWith('iziBit') ? 'BTCUSD' : 'XAUUSD';
-  const assetChanged = newAsset !== _activeAsset;
+  const assetChanged = newAsset !== _activeAsset || _activeConcern === 'EQUITY';
   _activeAsset = newAsset;
+  _activeConcern = newAsset;
 
   updateAssetHeaderUI();
-  document.querySelectorAll('#stratTabs .tab-btn').forEach(b=>
-    b.classList.toggle('active', b.dataset.tab===t));
+  renderStratTabs();
 
   if(assetChanged){
     resetChartForAssetSwitch();
@@ -1159,9 +1683,37 @@ function setTab(t){
   refreshChartAndTrades();
 }
 
+function zoomToRecentCandles(numBars = 75, rightOffset = 6){
+  if(!chart || !_pcData || !_pcData.candles || !_pcData.candles.length) return;
+  const count = _pcData.candles.length;
+  try {
+    chart.timeScale().setVisibleLogicalRange({
+      from: Math.max(0, count - numBars),
+      to: count + rightOffset
+    });
+  } catch(e) {
+    try {
+      const bSec = barSec();
+      const lastT = _pcData.candles[count - 1].t;
+      chart.timeScale().setVisibleRange({
+        from: lastT - numBars * bSec,
+        to: lastT + rightOffset * bSec
+      });
+    } catch(err){}
+  }
+}
+
 function toggleExpand(){
   _expanded=!_expanded;
   $('pricePanel').classList.toggle('expanded', _expanded);
+  if($('expandBtn')) $('expandBtn').innerHTML = _expanded ? '⤢' : '⛶';
+  if($('expandBtn')) $('expandBtn').title = _expanded ? 'Restore Chart' : 'Expand Chart';
+  requestAnimationFrame(()=>{
+    if(chart) zoomToRecentCandles(75, 6);
+    renderSrBoxes();
+    if(_lastVpData) renderVolumeProfile(_lastVpData);
+    if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
+  });
 }
 
 function zoomToTrade(ts){
@@ -1175,24 +1727,21 @@ async function stats(){
   try {
     const s=await j('/api/stats');
     svcOk();
+    _lastStats = s;
     const ALLOWED=['iziGold5','iziGold15','iziBit5','iziBit15','izi5','izi15'];
-    const rows=Object.entries(s.by_strategy||{}).filter(([k])=>ALLOWED.includes(k.split(' @')[0]));
+    const allRows=Object.entries(s.by_strategy||{}).filter(([k])=>ALLOWED.includes(k.split(' @')[0]));
+    const rows = allRows.filter(([k]) => {
+      const sid = k.split(' @')[0];
+      return _activeConcern === 'BTCUSD' ? sid.startsWith('iziBit') : !sid.startsWith('iziBit');
+    });
     const ids=['iziGold5','iziGold15','iziBit5','iziBit15'];
     if(!ids.includes(_activeTab) && !['izi5','izi15'].includes(_activeTab)) _activeTab='iziGold15';
     if(_activeTab==='izi5') _activeTab='iziGold5';
     if(_activeTab==='izi15') _activeTab='iziGold15';
-    
-    $('stratTabs').innerHTML = `
-      <span style="font-size:11px;font-weight:800;color:var(--gold-primary);padding:0 4px;">🥇</span>
-      <button type="button" class="tab-btn${_activeTab==='iziGold5'?' active':''}" data-tab="iziGold5">M5</button>
-      <button type="button" class="tab-btn${_activeTab==='iziGold15'?' active':''}" data-tab="iziGold15">M15</button>
-      <span style="display:inline-block;width:1px;height:14px;background:var(--border-subtle);margin:0 6px;"></span>
-      <span style="font-size:11px;font-weight:800;color:#38bdf8;padding:0 4px;">₿</span>
-      <button type="button" class="tab-btn${_activeTab==='iziBit5'?' active':''}" data-tab="iziBit5">M5</button>
-      <button type="button" class="tab-btn${_activeTab==='iziBit15'?' active':''}" data-tab="iziBit15">M15</button>
-    `;
-      
-    $('cmp').innerHTML='<thead><tr><th>Strategy</th><th>TF</th><th>Signals</th><th>Hit%</th><th>Avg Move</th><th>Action</th></tr></thead><tbody>'+
+
+    renderStratTabs();
+
+    $('cmp').innerHTML='<thead><tr><th>Lane</th><th>TF</th><th>Signals</th><th>Win%</th><th>Move</th><th>Action</th></tr></thead><tbody>'+
       rows.map(([key,v])=>{
         const [sid, tf] = key.split(' @');
         const btn=key==='pre-framework'?''
@@ -1223,14 +1772,19 @@ async function signals(){
     const {signals}=await j('/api/signals');
     svcOk();
     const flt=$('sigFilter').value;
-    const list=signals.filter(s=>flt==='all'||(flt==='active'?s.is_active:!s.is_active));
-    $('sig').innerHTML='<thead><tr><th>Time</th><th>Strategy</th><th>Signal</th><th>AI Forecast</th><th>Verdict</th><th>Outcome</th></tr></thead><tbody>'+
+    const list=signals.filter(s=>{
+      const modeOk = flt==='all'||(flt==='active'?s.is_active:!s.is_active);
+      if(!modeOk) return false;
+      const sid = String(s.strategy_id || '');
+      return _activeConcern === 'BTCUSD' ? sid.startsWith('iziBit') : !sid.startsWith('iziBit');
+    });
+    $('sig').innerHTML='<thead><tr><th>Time</th><th>Lane</th><th>Signal</th><th>AI</th><th>Verdict</th><th>Move</th></tr></thead><tbody>'+
       list.map(s=>{
         const isRefused = !!s.refusal_reason || s.verdict === 'REFUSED';
         const vBadge = isRefused ? 'chip-neg' : (s.verdict === 'CONFIRMED' ? 'chip-pos' : (s.verdict === 'VETO' ? 'chip-neg' : 'chip-gold'));
         const sigBadge = s.signal === 'BUY' ? 'chip-pos' : (s.signal === 'SELL' ? 'chip-neg' : 'chip-muted');
         const verdictContent = isRefused
-          ? `<span class="chip chip-neg" style="font-weight:700;">⛔ REFUSED</span><div style="font-size:10px;color:var(--text-muted);margin-top:2px;max-width:240px;line-height:1.2;">${esc(s.refusal_reason || 'Gate blocked')}</div>`
+          ? `<span class="chip chip-neg" style="font-weight:700;">Blocked</span>`
           : `<span class="chip ${vBadge}">${esc(s.verdict)}</span>`;
         return `<tr><td class="mono" style="font-size:11px;color:var(--text-muted);">${new Date(s.created_ts*1000).toLocaleTimeString()}</td><td><b>${esc(s.strategy_id||'—')}</b>${s.timeframe?' <span class="chip chip-muted">'+esc(s.timeframe)+'</span>':''}</td>`+
         `<td><span class="chip ${sigBadge}">${s.signal}</span></td>`+
@@ -1246,9 +1800,400 @@ async function signals(){
 const agree=v=>v===1?'<span class="chip chip-pos">✓</span>'
   :(v===0?'<span class="chip chip-neg">✗</span>':'—');
 
+let _tradeViewMode = 'grouped';
+try {
+  const saved = localStorage.getItem('trade_view_mode');
+  if (saved === 'flat' || saved === 'grouped') _tradeViewMode = saved;
+} catch(e){}
+
+const _expandedTradeGroups = new Set();
+let _allTradeGroupsExpanded = false;
+
+function setTradeViewMode(mode){
+  _tradeViewMode = mode;
+  try { localStorage.setItem('trade_view_mode', mode); } catch(e){}
+  const btnGrouped = $('btnTradeViewGrouped');
+  const btnFlat = $('btnTradeViewFlat');
+  const btnToggleAll = $('btnTradesToggleAll');
+  if(btnGrouped) btnGrouped.classList.toggle('active', mode === 'grouped');
+  if(btnFlat) btnFlat.classList.toggle('active', mode === 'flat');
+  if(btnToggleAll) btnToggleAll.style.display = (mode === 'grouped') ? 'inline-block' : 'none';
+  renderTradesTable(_trades);
+}
+
+function toggleAllTradeGroups(){
+  _allTradeGroupsExpanded = !_allTradeGroupsExpanded;
+  const cards = document.querySelectorAll('.trade-group-card');
+  cards.forEach(card => {
+    card.classList.toggle('expanded', _allTradeGroupsExpanded);
+    const body = card.querySelector('.trade-group-body');
+    if(body) body.style.display = _allTradeGroupsExpanded ? 'block' : 'none';
+    const chev = card.querySelector('.trade-group-chevron');
+    if(chev) chev.textContent = _allTradeGroupsExpanded ? '▼' : '▶';
+  });
+  if (_allTradeGroupsExpanded) {
+    cards.forEach(card => {
+      const id = card.id.replace('trade_group_', '');
+      _expandedTradeGroups.add(id);
+    });
+  } else {
+    _expandedTradeGroups.clear();
+  }
+  const btn = $('btnTradesToggleAll');
+  if(btn) btn.textContent = _allTradeGroupsExpanded ? 'Collapse All' : 'Expand All';
+}
+
+function toggleTradeGroup(id){
+  const card = $('trade_group_' + id);
+  if(!card) return;
+  const isExp = card.classList.toggle('expanded');
+  const body = $('body_' + id);
+  if(body) body.style.display = isExp ? 'block' : 'none';
+  const chev = $('chev_' + id);
+  if(chev) chev.textContent = isExp ? '▼' : '▶';
+  if(isExp) _expandedTradeGroups.add(id);
+  else _expandedTradeGroups.delete(id);
+}
+
+function formatGroupTimeSpan(startTs, endTs, closed){
+  if(!startTs) return '—';
+  const dStart = new Date(startTs * 1000);
+  const startStr = dStart.toLocaleDateString(undefined, {month:'short', day:'numeric'}) + ' ' +
+                   dStart.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  if(!closed || !endTs) {
+    return `${startStr} → Active`;
+  }
+  const dEnd = new Date(endTs * 1000);
+  const endStr = dEnd.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  const durationSec = Math.max(0, endTs - startTs);
+  let durStr = '';
+  if (durationSec < 60) durStr = `${durationSec}s`;
+  else if (durationSec < 3600) durStr = `${Math.floor(durationSec/60)}m`;
+  else durStr = `${Math.floor(durationSec/3600)}h ${Math.floor((durationSec%3600)/60)}m`;
+  return `${startStr} → ${endStr} (${durStr})`;
+}
+
+function groupTrades(rawTrades){
+  if (!rawTrades || !rawTrades.length) return [];
+
+  // Sort ascending by ts / id to trace the complete HalfTrend lifecycle
+  const sorted = rawTrades.slice().sort((a, b) => {
+    const ta = a.ts || 0, tb = b.ts || 0;
+    if (ta !== tb) return ta - tb;
+    return (a.id || 0) - (b.id || 0);
+  });
+
+  // Client-side de-duplication: discard duplicate trade events within 3s
+  const deduped = [];
+  for (const t of sorted) {
+    if (deduped.length > 0) {
+      const prev = deduped[deduped.length - 1];
+      const sameEvent = (t.event || '').toLowerCase() === (prev.event || '').toLowerCase();
+      const sameSym = (t.symbol || 'XAUUSD').toUpperCase() === (prev.symbol || 'XAUUSD').toUpperCase();
+      const sameDir = (t.direction || '').toUpperCase() === (prev.direction || '').toUpperCase();
+      const samePx = Math.abs((Number(t.price) || 0) - (Number(prev.price) || 0)) < 0.001;
+      const sameLots = Math.abs((Number(t.lots) || 0) - (Number(prev.lots) || 0)) < 0.001;
+      const sameTs = Math.abs((t.ts || 0) - (prev.ts || 0)) <= 3;
+      if (sameEvent && sameSym && sameDir && samePx && sameLots && sameTs) {
+        continue;
+      }
+    }
+    deduped.push(t);
+  }
+
+  const campaigns = [];
+  const openCampaigns = [];
+
+  for (const t of deduped) {
+    const sym = (t.symbol || 'XAUUSD').toUpperCase();
+    const strat = t.strategy_id || 'izi5';
+    const ev = (t.event || '').toLowerCase();
+
+    if (ev === 'open') {
+      const camp = {
+        id: 'c_' + (t.id || Math.random().toString(36).slice(2)),
+        symbol: sym,
+        strategy_id: strat,
+        direction: (t.direction || 'BUY').toUpperCase(),
+        startTs: t.ts || 0,
+        endTs: t.ts || 0,
+        entry: t,
+        pyramids: [],
+        exits: [],
+        closed: false,
+        finalReason: '',
+        openLots: Number(t.lots) || 0
+      };
+      campaigns.push(camp);
+      openCampaigns.push(camp);
+    } else if (ev === 'add') {
+      let camp = openCampaigns.slice().reverse().find(c => c.symbol === sym && !c.closed);
+      if (!camp) {
+        camp = {
+          id: 'c_add_' + (t.id || Math.random().toString(36).slice(2)),
+          symbol: sym,
+          strategy_id: strat,
+          direction: (t.direction || 'BUY').toUpperCase(),
+          startTs: t.ts || 0,
+          endTs: t.ts || 0,
+          entry: null,
+          pyramids: [],
+          exits: [],
+          closed: false,
+          finalReason: '',
+          openLots: 0
+        };
+        campaigns.push(camp);
+        openCampaigns.push(camp);
+      }
+      camp.pyramids.push(t);
+      camp.openLots += (Number(t.lots) || 0);
+      if (t.ts && t.ts > camp.endTs) camp.endTs = t.ts;
+    } else if (ev === 'close') {
+      let camp = openCampaigns.find(c => c.symbol === sym && !c.closed && c.openLots > 0.001);
+      if (!camp) {
+        camp = openCampaigns.find(c => c.symbol === sym && !c.closed);
+      }
+      if (!camp) {
+        camp = {
+          id: 'c_close_' + (t.id || Math.random().toString(36).slice(2)),
+          symbol: sym,
+          strategy_id: strat,
+          direction: (t.direction || 'BUY').toUpperCase(),
+          startTs: t.ts || 0,
+          endTs: t.ts || 0,
+          entry: null,
+          pyramids: [],
+          exits: [],
+          closed: true,
+          finalReason: t.reason || 'Closed',
+          openLots: 0
+        };
+        campaigns.push(camp);
+      } else {
+        camp.exits.push(t);
+        const exLots = Number(t.lots) || 0;
+        camp.openLots = Math.max(0, camp.openLots - exLots);
+        if (t.ts && t.ts > camp.endTs) camp.endTs = t.ts;
+        if (t.reason) camp.finalReason = t.reason;
+        const isFinal = (t.final === 1 || t.final === true || String(t.final).toLowerCase() === 'true');
+        if (isFinal || camp.openLots <= 0.001) {
+          camp.closed = true;
+          const idx = openCampaigns.indexOf(camp);
+          if (idx !== -1) openCampaigns.splice(idx, 1);
+        }
+      }
+    }
+  }
+
+  for (const c of campaigns) {
+    let totLots = 0;
+    let sumCost = 0;
+    if (c.entry) {
+      const l = Number(c.entry.lots) || 0;
+      const p = Number(c.entry.price) || 0;
+      totLots += l;
+      sumCost += (l * p);
+    }
+    for (const pyr of c.pyramids) {
+      const l = Number(pyr.lots) || 0;
+      const p = Number(pyr.price) || 0;
+      totLots += l;
+      sumCost += (l * p);
+    }
+    c.totalLots = totLots;
+    c.avgEntryPrice = totLots > 0 ? (sumCost / totLots) : (c.entry ? Number(c.entry.price) : 0);
+
+    let totProfit = 0;
+    let totExitLots = 0;
+    let sumExitCost = 0;
+    for (const ex of c.exits) {
+      totProfit += (Number(ex.profit) || 0);
+      const l = Number(ex.lots) || 0;
+      const p = Number(ex.price) || 0;
+      totExitLots += l;
+      sumExitCost += (l * p);
+    }
+    c.totalProfit = totProfit;
+    c.avgExitPrice = totExitLots > 0 ? (sumExitCost / totExitLots) : (c.exits.length ? Number(c.exits[c.exits.length - 1].price) : null);
+    if (totLots > 0 && totExitLots >= (totLots - 0.001)) {
+      c.closed = true;
+    }
+
+    if (!c.direction) {
+      if (c.pyramids.length) c.direction = c.pyramids[0].direction;
+      else if (c.exits.length) c.direction = c.exits[0].direction;
+      else c.direction = 'BUY';
+    }
+  }
+
+  // Reverse chronological order (most recent campaigns first)
+  campaigns.sort((a, b) => {
+    const ta = a.endTs || a.startTs || 0;
+    const tb = b.endTs || b.startTs || 0;
+    return tb - ta;
+  });
+
+  return campaigns;
+}
+
 function renderTradesTable(trades){
-    $('tr').innerHTML='<thead><tr><th>📍</th><th>Date</th><th>Time</th><th>Event</th><th>Strategy</th><th>Side</th><th>Size @ Price</th><th>Realized P/L</th><th>Reason</th><th>MTF</th><th>E200</th><th>Screen</th></tr></thead><tbody>'+
-      trades.map(t=>{
+  const wrapGrouped = $('tradesGroupedContainer');
+  const tblFlat = $('tr');
+  const btnGrouped = $('btnTradeViewGrouped');
+  const btnFlat = $('btnTradeViewFlat');
+  const btnToggleAll = $('btnTradesToggleAll');
+
+  if(btnGrouped) btnGrouped.classList.toggle('active', _tradeViewMode === 'grouped');
+  if(btnFlat) btnFlat.classList.toggle('active', _tradeViewMode === 'flat');
+  if(btnToggleAll) btnToggleAll.style.display = (_tradeViewMode === 'grouped') ? 'inline-block' : 'none';
+
+  if (!trades || !trades.length) {
+    if (wrapGrouped) wrapGrouped.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;">No recorded trades yet.</div>';
+    if (tblFlat) tblFlat.innerHTML = '<tbody><tr><td colspan="12" style="text-align:center;color:var(--text-muted);padding:20px;">No recorded trades yet.</td></tr></tbody>';
+    return;
+  }
+
+  if (_tradeViewMode === 'grouped') {
+    if (tblFlat) tblFlat.style.display = 'none';
+    if (wrapGrouped) wrapGrouped.style.display = 'block';
+
+    const groups = groupTrades(trades);
+    if (!groups.length) {
+      if (wrapGrouped) wrapGrouped.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;">No recorded trade groups.</div>';
+      return;
+    }
+
+    const html = groups.map(c => {
+      const isExpanded = _expandedTradeGroups.has(c.id);
+      const isBuy = (c.direction || '').toUpperCase() === 'BUY';
+      const sideChip = isBuy
+        ? '<span class="chip chip-pos" style="font-weight:800;font-size:11px;letter-spacing:0.02em;">▲ BUY</span>'
+        : '<span class="chip chip-neg" style="font-weight:800;font-size:11px;letter-spacing:0.02em;">▼ SELL</span>';
+      
+      const timeSpanStr = formatGroupTimeSpan(c.startTs, c.endTs, c.closed);
+      const isHolding = !c.closed && c.exits.length === 0;
+      const pnlHtml = !isHolding
+        ? `<span class="${c.totalProfit >= 0 ? 'pos' : 'neg'} mono" style="font-size:13px;font-weight:800;">${c.totalProfit >= 0 ? '+' : ''}$${fmt(c.totalProfit, 2)}</span>`
+        : '<span class="chip chip-gold mono" style="font-weight:700;font-size:11px;">Holding</span>';
+
+      const legCountStr = c.pyramids.length > 0
+        ? `1 Entry + ${c.pyramids.length} ${c.pyramids.length === 1 ? 'Pyramid' : 'Pyramids'} (${1 + c.pyramids.length} legs)`
+        : 'Single Leg';
+
+      const statusBadge = !isHolding
+        ? `<span class="chip chip-muted" style="font-size:10.5px;">${esc(c.finalReason || 'Closed')}</span>`
+        : `<span class="chip chip-pos" style="font-size:10.5px;font-weight:700;">● Active</span>`;
+
+      // Build rows for each leg: Entry, Pyramids, Exits
+      const legRows = [];
+
+      // 1. Initial Entry Leg
+      if (c.entry) {
+        const e = c.entry;
+        const d = e.ts ? new Date(e.ts * 1000) : null;
+        const dtStr = d ? `${d.toLocaleDateString(undefined, {month:'short', day:'numeric'})} ${d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'})}` : '—';
+        legRows.push(`<tr>`+
+          `<td><button class="btn-sm" onclick="zoomToTrade(${Number(e.ts)})" title="Locate entry on chart">📍</button></td>`+
+          `<td><span class="chip chip-pos" style="font-size:10px;font-weight:700;">🎯 Entry</span></td>`+
+          `<td class="mono" style="font-size:11px;color:var(--text-muted);">${dtStr}</td>`+
+          `<td><span class="chip chip-pos">open</span></td>`+
+          `<td><span class="chip ${isBuy ? 'chip-pos' : 'chip-neg'}">${esc(e.direction || c.direction)}</span></td>`+
+          `<td class="mono" style="font-weight:600;">$${fmt(e.price, 2)}</td>`+
+          `<td class="mono">${fmt(e.lots, 2)}</td>`+
+          `<td class="mono" style="color:var(--text-dim);">—</td>`+
+          `<td><span style="font-size:11px;color:var(--text-muted);">${esc(e.reason || '—')}</span></td>`+
+          `<td>${agree(e.htf_agree)}</td>`+
+          `<td>${agree(e.ema200_agree)}</td>`+
+          `<td><img src="/api/screenshot/${e.id}" class="thumb-img" height="24" onerror="this.style.display='none'" onclick="openLightbox(this.src)"></td>`+
+          `</tr>`);
+      }
+
+      // 2. Pyramid Legs
+      c.pyramids.forEach((p, idx) => {
+        const d = p.ts ? new Date(p.ts * 1000) : null;
+        const dtStr = d ? `${d.toLocaleDateString(undefined, {month:'short', day:'numeric'})} ${d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'})}` : '—';
+        legRows.push(`<tr>`+
+          `<td><button class="btn-sm" onclick="zoomToTrade(${Number(p.ts)})" title="Locate pyramid on chart">📍</button></td>`+
+          `<td><span class="chip chip-gold" style="font-size:10px;font-weight:700;">▲ Pyramid #${idx + 1}</span></td>`+
+          `<td class="mono" style="font-size:11px;color:var(--text-muted);">${dtStr}</td>`+
+          `<td><span class="chip chip-gold">add</span></td>`+
+          `<td><span class="chip ${isBuy ? 'chip-pos' : 'chip-neg'}">${esc(p.direction || c.direction)}</span></td>`+
+          `<td class="mono" style="font-weight:600;">$${fmt(p.price, 2)}</td>`+
+          `<td class="mono">${fmt(p.lots, 2)}</td>`+
+          `<td class="mono" style="color:var(--text-dim);">—</td>`+
+          `<td><span style="font-size:11px;color:var(--text-muted);">${esc(p.reason || '—')}</span></td>`+
+          `<td>${agree(p.htf_agree)}</td>`+
+          `<td>${agree(p.ema200_agree)}</td>`+
+          `<td><img src="/api/screenshot/${p.id}" class="thumb-img" height="24" onerror="this.style.display='none'" onclick="openLightbox(this.src)"></td>`+
+          `</tr>`);
+      });
+
+      // 3. Exit Legs
+      c.exits.forEach((ex, idx) => {
+        const d = ex.ts ? new Date(ex.ts * 1000) : null;
+        const dtStr = d ? `${d.toLocaleDateString(undefined, {month:'short', day:'numeric'})} ${d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'})}` : '—';
+        const isFinal = (ex.final === 1 || ex.final === true || String(ex.final).toLowerCase() === 'true');
+        const roleLabel = isFinal ? '🏁 Final Close' : `⚡ Partial Close #${idx + 1}`;
+        const pl = `<span class="${ex.profit >= 0 ? 'pos' : 'neg'} mono" style="font-weight:700;">${ex.profit >= 0 ? '+' : ''}$${fmt(ex.profit, 2)}</span>`;
+        legRows.push(`<tr>`+
+          `<td><button class="btn-sm" onclick="zoomToTrade(${Number(ex.ts)})" title="Locate exit on chart">📍</button></td>`+
+          `<td><span class="chip ${isFinal ? 'chip-muted' : 'chip-gold'}" style="font-size:10px;font-weight:700;">${roleLabel}</span></td>`+
+          `<td class="mono" style="font-size:11px;color:var(--text-muted);">${dtStr}</td>`+
+          `<td><span class="chip chip-muted">close</span></td>`+
+          `<td><span class="chip ${isBuy ? 'chip-pos' : 'chip-neg'}">${esc(ex.direction || c.direction)}</span></td>`+
+          `<td class="mono" style="font-weight:600;">$${fmt(ex.price, 2)}</td>`+
+          `<td class="mono">${fmt(ex.lots, 2)}</td>`+
+          `<td>${pl}</td>`+
+          `<td><span style="font-size:11px;color:var(--text-muted);">${esc(ex.reason || '—')}</span></td>`+
+          `<td><span class="mono" style="color:var(--text-dim);">—</span></td>`+
+          `<td><span class="mono" style="color:var(--text-dim);">—</span></td>`+
+          `<td><img src="/api/screenshot/${ex.id}" class="thumb-img" height="24" onerror="this.style.display='none'" onclick="openLightbox(this.src)"></td>`+
+          `</tr>`);
+      });
+
+      const activeNotice = (!c.closed && !c.exits.length)
+        ? `<div style="padding:6px 12px;font-size:11px;color:var(--gold-primary);background:rgba(245,158,11,0.06);border-top:1px solid rgba(245,158,11,0.12);display:flex;align-items:center;gap:6px;"><span>⏳</span><span>Position active — riding HalfTrend wave</span></div>`
+        : '';
+
+      return `<div class="trade-group-card ${isBuy ? 'is-buy' : 'is-sell'} ${isExpanded ? 'expanded' : ''}" id="trade_group_${c.id}">`+
+        `<div class="trade-group-header" onclick="toggleTradeGroup('${c.id}')">`+
+          `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">`+
+            `<span class="trade-group-chevron" id="chev_${c.id}">${isExpanded ? '▼' : '▶'}</span>`+
+            `${sideChip}`+
+            `<b style="color:var(--text-main);font-size:12px;">${esc(c.symbol)}</b>`+
+            `<span style="font-size:11px;color:var(--text-dim);background:rgba(255,255,255,0.06);padding:1px 6px;border-radius:4px;">${esc(c.strategy_id)}</span>`+
+            `<span class="mono" style="font-size:11px;color:var(--text-muted);">${timeSpanStr}</span>`+
+          `</div>`+
+          `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">`+
+            `<span class="chip chip-muted" style="font-size:10.5px;">${legCountStr}</span>`+
+            `<span class="mono" style="font-size:11px;color:var(--text-main);font-weight:700;">${fmt(c.totalLots, 2)} lots</span>`+
+            `${statusBadge}`+
+            `${pnlHtml}`+
+            `<button class="btn-sm" onclick="event.stopPropagation();zoomToTrade(${Number(c.startTs)})" title="Locate trade start on chart">📍</button>`+
+          `</div>`+
+        `</div>`+
+        `<div class="trade-group-body" id="body_${c.id}" style="display:${isExpanded ? 'block' : 'none'};">`+
+          `<table class="nested-trade-table">`+
+            `<thead><tr>`+
+              `<th>📍</th><th>Leg</th><th>Date & Time</th><th>Event</th><th>Side</th><th>Price</th><th>Lots</th><th>PnL</th><th>Reason</th><th>MTF</th><th>E200</th><th>Screen</th>`+
+            `</tr></thead>`+
+            `<tbody>${legRows.join('')}</tbody>`+
+          `</table>`+
+          `${activeNotice}`+
+        `</div>`+
+      `</div>`;
+    }).join('');
+
+    wrapGrouped.innerHTML = html;
+  } else {
+    // Flat Mode
+    if (wrapGrouped) wrapGrouped.style.display = 'none';
+    if (tblFlat) tblFlat.style.display = 'table';
+
+    const flatTrades = trades.slice(0, 50);
+    tblFlat.innerHTML = '<thead><tr><th>📍</th><th>Date</th><th>Time</th><th>Event</th><th>Lane</th><th>Side</th><th>Fill</th><th>PnL</th><th>Reason</th><th>MTF</th><th>E200</th><th>Screen</th></tr></thead><tbody>'+
+      flatTrades.map(t=>{
         const d = t.ts ? new Date(t.ts * 1000) : null;
         const dateStr = d ? d.toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}) : '—';
         const timeStr = d ? d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}) : '—';
@@ -1264,6 +2209,7 @@ function renderTradesTable(trades){
           `<td>${agree(t.htf_agree)}</td><td>${agree(t.ema200_agree)}</td>`+
           `<td><img src="/api/screenshot/${t.id}" class="thumb-img" height="28" onerror="this.style.display='none'" onclick="openLightbox(this.src)"></td></tr>`;
       }).join('')+'</tbody>';
+  }
 }
 
 function renderProposal(p){

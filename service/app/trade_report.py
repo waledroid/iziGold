@@ -100,6 +100,35 @@ def _basket_legs(db: SignalDb, trade_id: int) -> list:
             for r in rows]
 
 
+def _banked_nonfinal_profit(db: SignalDb, trade_id: int, symbol: str | None = None) -> float:
+    """Sum realized profit from any earlier non-final closes (e.g. 0.50 ATR
+    pyramid TP harvests or internal SL closes) in the same basket."""
+    try:
+        sym = symbol
+        if not sym:
+            cur = db.conn.execute("SELECT symbol FROM trades WHERE id = ?", (trade_id,)).fetchone()
+            sym = cur[0] if cur and cur[0] else None
+        if sym:
+            last_close = db.conn.execute(
+                "SELECT MAX(id) FROM trades WHERE event='close' AND final=1 AND symbol = ? AND id < ?",
+                (sym, trade_id)).fetchone()[0] or 0
+            row = db.conn.execute(
+                "SELECT COALESCE(SUM(profit), 0.0) FROM trades WHERE symbol = ? AND id > ? AND id < ? "
+                "AND event='close' AND COALESCE(final, 1) = 0",
+                (sym, last_close, trade_id)).fetchone()
+        else:
+            last_close = db.conn.execute(
+                "SELECT MAX(id) FROM trades WHERE event='close' AND final=1 AND id < ?",
+                (trade_id,)).fetchone()[0] or 0
+            row = db.conn.execute(
+                "SELECT COALESCE(SUM(profit), 0.0) FROM trades WHERE id > ? AND id < ? "
+                "AND event='close' AND COALESCE(final, 1) = 0",
+                (last_close, trade_id)).fetchone()
+        return float(row[0] or 0.0) if row else 0.0
+    except Exception:
+        return 0.0
+
+
 async def _report_trade_event(ev, trade_id: int, legs: list, *,
                                last_candles, screenshot_dir: Path,
                                db: SignalDb, telegram: TelegramClient | None,
@@ -140,7 +169,11 @@ async def _report_trade_event(ev, trade_id: int, legs: list, *,
             zones = []
             if sr_cache is not None:
                 try:
-                    zones = await asyncio.to_thread(sr_zones_from_db, db, sr_cache)
+                    zones = await asyncio.to_thread(
+                        sr_zones_from_db, db, sr_cache,
+                        getattr(ev, "symbol", "XAUUSD") or "XAUUSD",
+                        render_candles,
+                    )
                 except Exception:
                     zones = []
             ok = await asyncio.to_thread(
@@ -162,7 +195,8 @@ async def _report_trade_event(ev, trade_id: int, legs: list, *,
     # duplicate.
     if ev.event == "close" and ev.final and telegram is not None:
         sym = getattr(ev, "symbol", "XAUUSD")
-        text = _pl_message(ev.profit, ev.direction, legs, ev.price, sym, getattr(ev, "reason", ""))
+        total_profit = float(getattr(ev, "profit", 0.0) or 0.0) + _banked_nonfinal_profit(db, trade_id, sym)
+        text = _pl_message(total_profit, ev.direction, legs, ev.price, sym, getattr(ev, "reason", ""))
         try:
             await asyncio.to_thread(telegram.send_message, text)
         except Exception:
@@ -192,6 +226,7 @@ def _format_exit_reason(reason: str) -> str:
 def _pl_message(profit: float, direction: str = "", legs: list | None = None,
                 exit_price: float = 0.0, symbol: str = "XAUUSD",
                 reason: str = "") -> str:
+    from app.tg.formatters import format_kv_table
     badge = format_asset_badge(symbol)
     if profit > 0:
         head = f"💰 {badge} Trade closed: +${profit:.2f} profit"
@@ -200,22 +235,22 @@ def _pl_message(profit: float, direction: str = "", legs: list | None = None,
     else:
         head = f"⚖️ {badge} Trade closed: breakeven"
 
-    lines = [head]
+    exec_str = "—"
     if legs and exit_price:
         tot = sum(l.get("lots", 0) for l in legs)
         if tot > 0:
             avg = sum(l["price"] * l.get("lots", 0) for l in legs) / tot
-            lines.append(f"{direction} {avg:.2f} → {exit_price:.2f}")
+            exec_str = f"{direction} {avg:.2f} → {exit_price:.2f}"
     elif direction and exit_price:
-        lines.append(f"{direction} {exit_price:.2f}")
-
-    if reason:
-        lines.append(f"Reason: {_format_exit_reason(reason)}")
+        exec_str = f"{direction} {exit_price:.2f}"
 
     import datetime
-    lines.append(f"📅 {datetime.datetime.now().strftime('%b %d, %Y %I:%M:%S %p')}")
-
-    return "\n".join(lines)
+    pairs = [
+        ("Execution", exec_str),
+        ("Exit Reason", _format_exit_reason(reason)),
+        ("Timestamp", datetime.datetime.now().strftime("%b %d, %Y %I:%M:%S %p")),
+    ]
+    return f"{head}\n\n{format_kv_table(pairs, 'Detail', 'Value')}"
 
 
 def _trade_caption(event, direction, lots, price, reason, profit,
@@ -224,53 +259,74 @@ def _trade_caption(event, direction, lots, price, reason, profit,
                    sr_agree: int = -1, sr_tier: str = "",
                    symbol: str = "XAUUSD", strategy_id: str = "",
                    sl: float = 0.0, tp: float = 0.0) -> str:
+    from app.tg.formatters import format_kv_table
     badge = format_asset_badge(symbol)
     import datetime
     now_str = datetime.datetime.now().strftime("%b %d, %Y %I:%M:%S %p")
+    clean_reason = _format_exit_reason(reason)
+
     if event == "close":
-        clean_reason = _format_exit_reason(reason)
         if profit > 0:
             head = f"💰 {badge} Closed: +${profit:.2f} profit"
         elif profit < 0:
             head = f"🔻 {badge} Closed: -${abs(profit):.2f} loss"
         else:
             head = f"⚖️ {badge} Closed: breakeven"
-        return f"{head}\n{direction} {lots} @ {price:.2f}\nReason: {clean_reason}\n📅 {now_str}"
+        pairs = [
+            ("Execution", f"{direction} {lots} @ {price:.2f}"),
+            ("Exit Reason", clean_reason),
+            ("Timestamp", now_str),
+        ]
+        return f"{head}\n\n{format_kv_table(pairs, 'Detail', 'Value')}"
 
     # For open / add:
+    logo = "₿" if "BTC" in (symbol or "").upper() else "🥇"
     dir_icon = "🟢" if (direction or "").upper() == "BUY" else "🔴"
-    head = f"{dir_icon} {(direction or '').upper()} {lots} {badge} @ {price:.2f}"
-    lines = [head]
+    r_raw = (reason or "").strip().lstrip("?").strip()
+    r_low = r_raw.lower()
+    if "same" in r_low and "wave" in r_low:
+        wave_label = r_raw[0].upper() + r_raw[1:] if r_raw else f"Same {(direction or '').upper()} wave re-entry"
+        head = f"{logo} {dir_icon} {wave_label} — {(direction or '').upper()} {lots:g} @ {price:.2f}"
+    elif "re-entry" in r_low or "reentry" in r_low:
+        t_hm = datetime.datetime.now().strftime("%H:%M")
+        wave_label = f"Same {(direction or '').upper()} wave of {t_hm} re-entry"
+        head = f"{logo} {dir_icon} {wave_label} — {(direction or '').upper()} {lots:g} @ {price:.2f}"
+    else:
+        head = f"{logo} {dir_icon} {(direction or '').upper()} {lots:g} @ {price:.2f}"
 
+    rr_str = ""
     if sl > 0 and tp > 0:
         risk = abs(price - sl)
         reward = abs(tp - price)
         rr_str = f" (1:{reward / risk:.2f} RR)" if risk > 0 else ""
-        lines.append(f"🛑 SL: {sl:.2f} | 🎯 TP: {tp:.2f}{rr_str}")
-    elif sl > 0:
-        lines.append(f"🛑 SL: {sl:.2f}")
-    elif tp > 0:
-        lines.append(f"🎯 TP: {tp:.2f}")
 
-    lines.append(f"📅 {now_str}")
+    tf = "M15" if "15" in strategy_id else ("M5" if "5" in strategy_id else "")
+    strat_label = f"{tf} ({strategy_id})" if tf else (strategy_id or "—")
 
-    if strategy_id:
-        tf = "M15" if "15" in strategy_id else ("M5" if "5" in strategy_id else "")
-        lines.append(f"⚡ Lane: {tf} ({strategy_id})" if tf else f"⚡ Strategy: {strategy_id}")
+    pairs = [
+        ("Stop Loss", f"{sl:.2f}" if sl > 0 else "—"),
+        ("Take Profit", f"{tp:.2f}{rr_str}" if tp > 0 else "—"),
+        ("Strategy", strat_label),
+        ("Timestamp", now_str),
+    ]
 
-    # Key warnings only — no repetitive 'agrees' checklist
+    warnings = []
     if news_blackout == 1:
-        lines.append("⚠️ News Blackout at entry")
+        warnings.append("⚠️ News Blackout at entry")
     if sr_agree == 0:
-        lines.append(f"⚠️ Opposing S/R Wall ({sr_tier or '?'})")
+        warnings.append(f"⚠️ Opposing S/R Wall ({sr_tier or '?'})")
     if htf_agree == 0:
-        lines.append("⚠️ M15 Disagrees")
+        warnings.append("⚠️ M15 Disagrees")
     if ema200_agree == 0:
-        lines.append("⚠️ E200 Disagrees")
+        warnings.append("⚠️ E200 Disagrees")
     if rsi_agree == 0:
-        lines.append("⚠️ RSI Disagrees")
+        warnings.append("⚠️ RSI Disagrees")
 
-    return "\n".join(lines)
+    table = format_kv_table(pairs, "Parameter", "Value")
+    if warnings:
+        warn_block = "\n".join(warnings)
+        return f"{head}\n\n{table}\n\n{warn_block}"
+    return f"{head}\n\n{table}"
 
 
 def _prune_screenshots(dir_path: Path, keep: int = _SCREENSHOT_RETENTION) -> None:

@@ -24,7 +24,7 @@ def kb(rows: list[list[tuple[str, str]]]) -> dict:
     }
 
 
-def MAIN_MENU_REPLY_KB(xau_paused: bool = False, btc_paused: bool = False) -> dict:
+def MAIN_MENU_REPLY_KB(xau_paused: bool = False, btc_paused: bool = False, webapp_url: str | None = None) -> dict:
     """Persistent ultra-clean reply keyboard docking at the bottom of the user's screen.
     Includes the two primary security toggle buttons for XAU and BTC."""
     gold_btn = "🥇 Gold: ▶️ PLAY" if xau_paused else "🥇 Gold: ⏹️ STOP"
@@ -33,11 +33,46 @@ def MAIN_MENU_REPLY_KB(xau_paused: bool = False, btc_paused: bool = False) -> di
         "keyboard": [
             [{"text": gold_btn}, {"text": btc_btn}],
             [{"text": "📊 Status"}, {"text": "⚡ Trade"}, {"text": "📈 Report"}],
-            [{"text": "⚙️ Settings"}, {"text": "🤖 AI"}, {"text": "🌐 Web Chart"}]
+            [{"text": "⚙️ Settings"}, {"text": "🤖 AI"}, {"text": "📈 Chart"}]
         ],
         "resize_keyboard": True,
         "is_persistent": True
     }
+
+
+def CHART_INLINE_KB(symbol: str = "XAUUSD", timeframe: str = "M15", public_url: str | None = None) -> dict:
+    """Interactive toggle keyboard attached to Telegram chart snapshots."""
+    sym = (symbol or "XAUUSD").strip().upper()
+    tf = (timeframe or "M15").strip().upper()
+    is_gold = "BTC" not in sym
+    is_m5 = tf == "M5"
+
+    gold_label = "🥇 Gold ◉" if is_gold else "🥇 Gold"
+    btc_label = "₿ Bitcoin ◉" if not is_gold else "₿ Bitcoin"
+
+    m5_label = "M5 ◉" if is_m5 else "M5"
+    m15_label = "M15 ◉" if not is_m5 else "M15"
+
+    cur_sym = "XAUUSD" if is_gold else "BTCUSD"
+
+    rows = [
+        [
+            (gold_label, f"chart:sym:XAUUSD:{tf}"),
+            (btc_label, f"chart:sym:BTCUSD:{tf}"),
+        ],
+        [
+            (m5_label, f"chart:tf:{cur_sym}:M5"),
+            (m15_label, f"chart:tf:{cur_sym}:M15"),
+            ("🔄 Refresh", f"chart:ref:{cur_sym}:{tf}"),
+        ]
+    ]
+
+    kb_dict = kb(rows)
+    if public_url:
+        kb_dict["inline_keyboard"].append([
+            {"text": "📈 Open Live Chart", "web_app": {"url": public_url}}
+        ])
+    return kb_dict
 
 
 def STATUS_INLINE_KB() -> dict:
@@ -135,3 +170,13 @@ def TRADE_KB(multi_asset: bool = True):
             [("📊 Cockpit Status", "nav:status")]
         ])
     return kb([[("🔵 BUY", "mtrade:BUY")], [("🔴 SELL", "mtrade:SELL")]])
+
+
+def TRADE_ALERT_INLINE_KB(enabled: bool = True) -> dict:
+    """Action deck attached to the 15-minute idle Trade Alert and /alert status."""
+    toggle_btn = ("🔕 Mute 15m Alert", "alert:off") if enabled else ("🔔 Enable 15m Alert", "alert:on")
+    return kb([
+        [("⚡ Quick Trade", "nav:trade"), ("📊 Live Status", "nav:status")],
+        [("📈 Live Chart", "chart:ref:XAUUSD:M15"), toggle_btn],
+    ])
+

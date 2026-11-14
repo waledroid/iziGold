@@ -41,50 +41,57 @@ private:
      {
       string name = Name(tier, z.role, z.born);
       datetime startT = z.born;
+      int barSecs = PeriodSeconds(_Period);
       if(m_maxSpanBars > 0)
         {
-         int barSecs = PeriodSeconds(_Period);
          datetime spanLimit = now - m_maxSpanBars * barSecs;
          if(startT < spanLimit) startT = spanLimit;
         }
 
-      // Precise box height for top-down institutional analysis:
-      // Resistance ceiling is anchored to the exact swing high (z.hi).
-      // Support floor is anchored to the exact swing low (z.lo).
-      // Clamped to a tight ribbon height so higher-TF boxes don't swallow the chart.
-      double boxHi = z.hi;
-      double boxLo = z.lo;
-      if(m_maxVisualHeightPts > 0)
+      // Barrier edge facing current price (Resistance floor = z.lo, Support ceiling = z.hi)
+      double edge = (z.role == SR_ROLE_RES) ? z.lo : z.hi;
+      datetime rightT = now + 24 * barSecs; // extends past forming bar into right margin
+
+      color clr = Outline(z.role);
+
+      // 1. Crisp 3px height solid rectangle ribbon (OBJ_TREND with width=3)
+      string lineName = name + "_ribbon";
+      ObjectDelete(0, lineName);
+      if(ObjectCreate(0, lineName, OBJ_TREND, 0, startT, edge, rightT, edge))
         {
-         double maxH = m_maxVisualHeightPts * _Point;
-         if(boxHi - boxLo > maxH)
-           {
-            if(z.role == SR_ROLE_RES) boxLo = boxHi - maxH;
-            else                      boxHi = boxLo + maxH;
-           }
+         ObjectSetInteger(0, lineName, OBJPROP_COLOR, clr);
+         ObjectSetInteger(0, lineName, OBJPROP_WIDTH, 3);          // EXACT 3 PIXELS THICK
+         ObjectSetInteger(0, lineName, OBJPROP_STYLE, STYLE_SOLID);
+         ObjectSetInteger(0, lineName, OBJPROP_RAY_RIGHT, false);
+         ObjectSetInteger(0, lineName, OBJPROP_BACK, false);        // Cleanly in front
+         ObjectSetInteger(0, lineName, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, lineName, OBJPROP_HIDDEN, true);
         }
 
-      if(!ObjectCreate(0, name, OBJ_RECTANGLE, 0, startT, boxHi, now, boxLo)) return;
-      color clr = Outline(z.role);
-      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-      ObjectSetInteger(0, name, OBJPROP_FILL, false);
-      ObjectSetInteger(0, name, OBJPROP_STYLE, STYLE_DASH);
-      ObjectSetInteger(0, name, OBJPROP_BACK, true);
-      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-      ObjectSetInteger(0, name, OBJPROP_WIDTH, 1);
+      // 2. Zone body box showing the institutional zone depth
+      string boxName = name + "_box";
+      ObjectDelete(0, boxName);
+      if(z.hi > z.lo && ObjectCreate(0, boxName, OBJ_RECTANGLE, 0, startT, z.hi, rightT, z.lo))
+        {
+         ObjectSetInteger(0, boxName, OBJPROP_COLOR, clr);
+         ObjectSetInteger(0, boxName, OBJPROP_FILL, false);
+         ObjectSetInteger(0, boxName, OBJPROP_STYLE, STYLE_DASH);
+         ObjectSetInteger(0, boxName, OBJPROP_BACK, true);
+         ObjectSetInteger(0, boxName, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, boxName, OBJPROP_HIDDEN, true);
+         ObjectSetInteger(0, boxName, OBJPROP_WIDTH, 1);
+        }
 
+      // 3. Crisp text label pinned right at the live candle so it's always in view
       string lbl = name + "_lbl";
-      double y = (z.role == SR_ROLE_RES) ? boxHi : boxLo;
-      int barSecs = PeriodSeconds(_Period);
-      datetime lblTime = now + 3 * barSecs;
-      if(ObjectCreate(0, lbl, OBJ_TEXT, 0, lblTime, y))
+      ObjectDelete(0, lbl);
+      if(ObjectCreate(0, lbl, OBJ_TEXT, 0, now, edge))
         {
          ObjectSetString(0, lbl, OBJPROP_TEXT,
-                         (z.role == SR_ROLE_RES ? "R " : "S ") + tier + " x" + (string)z.touches);
+                         (z.role == SR_ROLE_RES ? "  R " : "  S ") + tier + " x" + (string)z.touches);
          ObjectSetInteger(0, lbl, OBJPROP_COLOR, clr);
-         ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, 7);
-         ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, z.role == SR_ROLE_RES ? ANCHOR_LEFT_LOWER : ANCHOR_LEFT_UPPER);
+         ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, 8);
+         ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, (z.role == SR_ROLE_RES ? ANCHOR_LEFT_LOWER : ANCHOR_LEFT_UPPER));
          ObjectSetInteger(0, lbl, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, lbl, OBJPROP_HIDDEN, true);
          ObjectSetInteger(0, lbl, OBJPROP_BACK, false);
@@ -96,13 +103,13 @@ public:
      : m_zones(NULL),
        m_show(false),
        m_nearestOnly(true),
-       m_maxSpanBars(40),
-       m_maxVisualHeightPts(250.0),
+       m_maxSpanBars(160),
+       m_maxVisualHeightPts(3.0),
        m_drawnVersion(-1),
        m_rightEdge(0)
      {}
 
-   void Init(CSrZoneSet *zones, bool show, bool nearestOnly = true, int maxSpanBars = 40, double maxVisualHeightPts = 250.0)
+   void Init(CSrZoneSet *zones, bool show, bool nearestOnly = true, int maxSpanBars = 160, double maxVisualHeightPts = 3.0)
      {
       m_zones              = zones;
       m_show               = show;

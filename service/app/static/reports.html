@@ -1,0 +1,2520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>iziGold — Cockpit Mini-App</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+<style>
+:root {
+  --bg: #07090e;
+  --bg-panel: rgba(13, 17, 26, 0.90);
+  --bg-card: rgba(16, 22, 34, 0.75);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-gold: rgba(245, 197, 66, 0.35);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+  --up: #10b981;
+  --down: #f43f5e;
+  --accent: #f5c542;
+  --blue: #38bdf8;
+  --purple: #a855f7;
+  --neutral-line: #9aa5b8;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  background-image: radial-gradient(circle at 10% 0%, rgba(245, 197, 66, 0.04) 0%, transparent 40%),
+                    radial-gradient(circle at 90% 100%, rgba(56, 189, 248, 0.04) 0%, transparent 40%);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 1. Header with Asset Switcher & Live Prices */
+#header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  flex: 0 0 auto;
+}
+.asset-pills {
+  display: flex;
+  gap: 4px;
+  background: rgba(0,0,0,0.3);
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.asset-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.asset-btn.active {
+  background: rgba(245, 197, 66, 0.12);
+  color: var(--accent);
+  border-color: var(--border-gold);
+}
+#priceRow {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 11px;
+  align-items: center;
+}
+.price-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.price-col .lbl { font-size: 9px; color: var(--text-muted); font-weight: 700; letter-spacing: 0.04em; }
+.price-col .val { color: var(--text-main); font-weight: 700; font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+#dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--down);
+  flex: 0 0 auto;
+  box-shadow: 0 0 6px 0 currentColor;
+}
+#dot.online { background: var(--up); }
+
+/* 2. Account HUD Strip */
+#accountStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: rgba(16, 22, 34, 0.65);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+.acc-metric {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.acc-lbl { color: var(--text-muted); font-size: 9px; font-weight: 700; }
+.acc-val { font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--text-main); }
+.acc-val.pos { color: var(--up); }
+.acc-val.neg { color: var(--down); }
+.acc-pill {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--up);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  letter-spacing: 0.05em;
+}
+
+/* Tab bar (Chart | Trades) */
+#tabBar {
+  display: flex;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+.tab-btn {
+  flex: 1 1 0;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  padding: 7px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.tab-btn.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: rgba(245, 197, 66, 0.04);
+}
+.panel {
+  display: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+.panel.active { display: flex; }
+
+/* 3. Chart Controls Toolbar */
+#chartToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+  gap: 6px;
+}
+#tfRow {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  align-items: center;
+}
+.tf-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: all 0.12s ease;
+}
+.tf-btn.active {
+  color: #07090e;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.overlay-tools {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.tool-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.tool-btn.active {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+/* Chart Canvas Area */
+#chartWrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+#chart {
+  position: absolute;
+  inset: 0;
+}
+#legend {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 3;
+  background: rgba(13, 17, 26, 0.80);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--text-main);
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+#legend .legend-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+#legend .legend-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+#legend .legend-ht {
+  background: linear-gradient(90deg, #10b981 50%, #f43f5e 50%);
+}
+
+/* 4. Active Positions Section */
+#posSection {
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  padding: 6px 10px;
+  flex: 0 0 auto;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.section-title {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+}
+.close-all-btn {
+  background: rgba(244, 63, 94, 0.18);
+  border: 1px solid var(--down);
+  color: var(--down);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#posList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pos-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+.pos-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pos-badge {
+  font-weight: 800;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.pos-badge.buy { background: rgba(16, 185, 129, 0.2); color: var(--up); }
+.pos-badge.sell { background: rgba(244, 63, 94, 0.2); color: var(--down); }
+.pos-price { font-family: 'JetBrains Mono', monospace; font-weight: 600; }
+.pos-sl { font-size: 10px; color: var(--text-muted); }
+.pos-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pos-profit { font-family: 'JetBrains Mono', monospace; font-weight: 700; }
+.pos-close-btn {
+  background: rgba(244, 63, 94, 0.2);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  color: var(--down);
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+}
+.flat-state {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 4px 0;
+  text-align: center;
+}
+
+/* 5. Docked Direct Trading Dock */
+#tradeDock {
+  background: rgba(11, 16, 26, 0.95);
+  border-top: 1px solid var(--border);
+  padding: 6px 10px 10px;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lot-selector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.lot-lbl { font-size: 10px; font-weight: 800; color: var(--text-muted); }
+.lot-pills { display: flex; gap: 4px; }
+.lot-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.lot-btn.active {
+  background: rgba(245, 197, 66, 0.2);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.trade-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.trade-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  border-radius: 8px;
+  border: none;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+.trade-action-btn:active { transform: scale(0.98); }
+.btn-buy {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
+}
+.btn-sell {
+  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(244, 63, 94, 0.35);
+}
+
+/* Offline banner */
+#offlineBanner {
+  display: none;
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  background: var(--down);
+  color: #fff;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  z-index: 10;
+}
+#offlineBanner.visible { display: block; }
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 80px;
+  transform: translateX(-50%);
+  background: rgba(13, 17, 26, 0.95);
+  border: 1px solid var(--border-gold);
+  color: var(--accent);
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  display: none;
+  z-index: 50;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+}
+#toast.visible { display: block; }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div class="asset-pills">
+    <button type="button" class="asset-btn active" id="btnGold" onclick="switchAsset('XAUUSD')">🥇 XAUUSD</button>
+    <button type="button" class="asset-btn" id="btnBtc" onclick="switchAsset('BTCUSD')">₿ BTCUSD</button>
+  </div>
+  <div id="priceRow">
+    <div class="price-col"><span class="lbl">BID</span><span class="val" id="bidVal">—</span></div>
+    <div class="price-col"><span class="lbl">ASK</span><span class="val" id="askVal">—</span></div>
+    <div class="price-col"><span class="lbl">SPREAD</span><span class="val" id="spreadVal">—</span></div>
+  </div>
+  <span id="dot" class="online" title="Connection status"></span>
+</div>
+
+<div id="accountStrip">
+  <div class="acc-metric"><span class="acc-lbl">EQUITY</span><span class="acc-val" id="accEquity">—</span></div>
+  <div class="acc-metric"><span class="acc-lbl">BALANCE</span><span class="acc-val" id="accBalance">—</span></div>
+  <div class="acc-metric"><span class="acc-lbl">FLOAT P/L</span><span class="acc-val" id="accFloating">—</span></div>
+  <div class="acc-pill" id="modePill">AUTO</div>
+</div>
+
+<div id="tabBar">
+  <button class="tab-btn active" data-tab="chart" id="tabChart">📈 Cockpit Chart</button>
+  <button class="tab-btn" data-tab="trades" id="tabTrades">📋 Deals & History</button>
+</div>
+
+<div id="chartPanel" class="panel active">
+  <div id="chartToolbar">
+    <div id="tfRow"></div>
+    <div class="overlay-tools">
+      <button type="button" id="btnSr" class="tool-btn active" onclick="toggleSr()" title="Support & Resistance">SR</button>
+      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Risk / Reward Box">RR</button>
+      <button type="button" id="btnPreview" class="tool-btn" onclick="togglePreview()" title="Target Preview">P</button>
+      <button type="button" id="btnExpand" class="tool-btn" onclick="toggleFullscreen()" title="Fullscreen">⛶</button>
+    </div>
+  </div>
+
+  <div id="chartWrap">
+    <div id="offlineBanner">Connection lost — reconnecting…</div>
+    <div id="chart"></div>
+    <canvas id="rrCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:3;"></canvas>
+    <div id="legend">
+      <div class="legend-row"><span class="legend-swatch legend-ht"></span>HalfTrend</div>
+      <div class="legend-row"><span class="legend-swatch" style="background:#888888"></span>EMA 9/21</div>
+      <div class="legend-row"><span class="legend-swatch" style="background:#f5c542"></span><span id="legend-trade-ema">EMA 55</span></div>
+      <div class="legend-row"><span class="legend-swatch" style="background:#a78bfa"></span>EMA 200</div>
+    </div>
+  </div>
+
+  <div id="posSection">
+    <div class="section-head">
+      <span class="section-title">ACTIVE POSITIONS</span>
+      <button type="button" id="closeAllBtn" class="close-all-btn" onclick="closeAllPositions()" style="display:none;">🛑 Close All</button>
+    </div>
+    <div id="posList">
+      <div class="flat-state">FLAT · Wave active (No open trades)</div>
+    </div>
+  </div>
+</div>
+
+<div id="tradesPanel" class="panel">
+  <div id="repPeriods"></div>
+  <div id="repHead">
+    <button class="rep-btn" id="repBack" style="display:none">← Back</button>
+    <button class="rep-btn" id="repPrev">‹</button>
+    <span class="rep-title" id="repTitle">—</span>
+    <button class="rep-btn" id="repNext">›</button>
+  </div>
+  <div id="repActions">
+    <button class="rep-btn" id="repCsv">⬇ CSV</button>
+    <button class="rep-btn" id="repCopy">Copy CSV</button>
+    <span class="spacer"></span>
+    <svg id="repSpark" viewBox="0 0 120 34" preserveAspectRatio="none" aria-hidden="true"></svg>
+  </div>
+  <div id="repBody">
+    <div id="repStatus">Loading…</div>
+    <table class="rep" id="repTable" style="display:none"><thead></thead><tbody></tbody></table>
+    <div id="repFoot" style="display:none"></div>
+  </div>
+</div>
+
+<!-- Floating Direct Trade Execution Dock -->
+<div id="tradeDock">
+  <div class="lot-selector">
+    <span class="lot-lbl">EXECUTION SIZING</span>
+    <div class="lot-pills">
+      <button type="button" class="lot-btn" onclick="selectLot(0.01)">0.01</button>
+      <button type="button" class="lot-btn" onclick="selectLot(0.02)">0.02</button>
+      <button type="button" class="lot-btn active" onclick="selectLot(0.03)">0.03</button>
+      <button type="button" class="lot-btn" onclick="selectLot(0.05)">0.05</button>
+      <button type="button" class="lot-btn" onclick="selectLot(0.10)">0.10</button>
+    </div>
+  </div>
+  <div class="trade-btns">
+    <button type="button" class="trade-action-btn btn-buy" onclick="executeTrade('BUY')">
+      ▲ BUY <span class="action-lot">0.03</span>
+    </button>
+    <button type="button" class="trade-action-btn btn-sell" onclick="executeTrade('SELL')">
+      ▼ SELL <span class="action-lot">0.03</span>
+    </button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var DEFAULT_TFS = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"];
+  var OFFLINE_TIMEOUT_MS = 10000;
+  var RECONNECT_STEPS_MS = [1000, 2000, 5000];
+
+  // ---- Telegram WebApp bridge (optional, feature-detected) ----------
+  // telegram-web-app.js is loaded with `defer`, so it has NOT necessarily
+  // run yet at the point this script's top-level code executes (this
+  // inline script is itself not deferred, so the parser reaches it
+  // mid-document). Every use site reads window.Telegram lazily through
+  // tg() instead of capturing it once into a variable; anything that
+  // actually needs the object populated (ready/expand, initial theme
+  // colors, initData) runs from boot(), which only fires once the whole
+  // document — including deferred scripts, per spec — has parsed.
+  function tg() {
+    return (window.Telegram && window.Telegram.WebApp) || null;
+  }
+
+  function withInitData(url) {
+    var t = tg();
+    var initData = t ? (t.initData || "") : "";
+    if (!initData) return url;
+    var sep = url.indexOf("?") === -1 ? "?" : "&";
+    return url + sep + "initData=" + encodeURIComponent(initData);
+  }
+
+  // ---- Theme (Telegram themeParams when available) -------------------
+  function themeColors() {
+    var t = tg();
+    var tp = (t && t.themeParams) ? t.themeParams : {};
+    return {
+      bg: tp.bg_color || "#0a0e14",
+      text: tp.text_color || "#e7ecf3",
+      grid: "rgba(255,255,255,0.06)",
+      border: tp.hint_color || "rgba(255,255,255,0.15)"
+    };
+  }
+
+  // ---- Chart setup (created in boot(), once the DOM + deferred scripts
+  // have loaded) ------------------------------------------------------------
+  var chartWrap, chartEl, chart, series;
+  var tfRow, bidEl, askEl, spreadEl, posCard, dot, offlineBanner;
+  var currentAsset = "XAUUSD";
+  var currentLots = 0.03;
+  var _srWanted = true;
+  var _rrWanted = true;
+  var _lastBasketData = null;
+  var _lastCandles = [];
+  var _lastSrZones = null;
+
+  // ---- Indicator overlays (EMA 9/21/55/200 + HalfTrend) ------------------
+  // Server-computed (app/indicators.py, the exact EA-math port) on every
+  // /api/history response; advanced client-side between server refreshes
+  // for the live EMA lines. Added to the chart BEFORE the candlestick
+  // series (in boot()) so candles paint on top, matching render.py's PNG
+  // zorder (overlays under the OHLC bars).
+  var ema9Series, ema21Series, ema55Series, ema200Series;
+  var htSeries;
+  // HalfTrend renders as ONE continuous line with per-point color (Lightweight
+  // Charts v4 LineData supports a `color` field per point) so it flips blue
+  // <-> red at trend changes exactly like the MT5 indicator, instead of two
+  // series with whitespace gaps at every flip.
+  var HT_UP_COLOR = "#1e90ff";   // dodgerblue -- trend 0
+  var HT_DOWN_COLOR = "#ff4500"; // orangered  -- trend 1
+  // The boot-time values above intentionally match config/chart_spec.json.
+  // applyChartSeries() replaces them from /api/history's chart object on
+  // every refresh, so a palette change never requires editing this page.
+  function chartSeriesSpec(chartSpec, name) {
+    if (!chartSpec || !chartSpec.series || !chartSpec.series[name]) return null;
+    return chartSpec.series[name];
+  }
+
+  function applyChartSeries(chartSpec) {
+    if (!chartSpec) return;
+    var ema9 = chartSeriesSpec(chartSpec, "ema9");
+    var ema21 = chartSeriesSpec(chartSpec, "ema21");
+    var trade = chartSeriesSpec(chartSpec, "ema_trade");
+    var ema200 = chartSeriesSpec(chartSpec, "ema200");
+    var ht = chartSpec.series ? chartSpec.series.halftrend : null;
+    try {
+      if (ema9Series && ema9 && ema9.color) {
+        ema9Series.applyOptions({ color: ema9.color, lineWidth: ema9.width || 1 });
+      }
+      if (ema21Series && ema21 && ema21.color) {
+        ema21Series.applyOptions({ color: ema21.color, lineWidth: ema21.width || 1 });
+      }
+      if (ema55Series && trade && trade.color) {
+        ema55Series.applyOptions({ color: trade.color, lineWidth: trade.width || 2 });
+      }
+      if (ema200Series && ema200 && ema200.color) {
+        ema200Series.applyOptions({ color: ema200.color, lineWidth: ema200.width || 2 });
+      }
+      if (htSeries && ht && ht.up && ht.down) {
+        HT_UP_COLOR = ht.up;
+        HT_DOWN_COLOR = ht.down;
+        htSeries.applyOptions({ color: ht.up, lineWidth: ht.width || 2 });
+      }
+    } catch (e) {}
+  }
+  // Baseline for the live EMA recurrence: the EMA value AT the last
+  // CLOSED bar (server truth), i.e. index length-2 of the just-fetched
+  // history (index length-1 is the still-forming bar). Reset on every
+  // successful loadHistory(); consumed by advanceEma() as ticks arrive
+  // for the still-forming bar between refreshes.
+  var emaPrev = { e9: null, e21: null, e55: null, e200: null };
+  var emaK = { e9: 2 / 10, e21: 2 / 22, e55: 2 / 56, e200: 2 / 201 };
+  var lastBarT = null;
+  var lastFormingCandle = null;
+
+  // S/R zone outlines (owner 2026-09-05; outline-only since 2026-10-01):
+  // Lightweight Charts v4 has no rectangle primitive. Each zone is drawn
+  // as two horizontal price lines, one at hi and one at lo, using the
+  // unblended role color from /api/history's chart spec. There is no fill.
+  // Zones outside the loaded candles' price range are omitted, so their
+  // axis labels cannot clutter the scale; price lines themselves never
+  // affect autoscaling. Weaker tiers are drawn first so H4 labels win.
+  var SR_TIERS = ["M15", "H1", "H4"];
+  var srLines = [];
+  var FALLBACK_SR_COLORS = { support: "#add8e6", resistance: "#fff59d" };
+
+  function srOutlineColor(role, chartSpec) {
+    var zones = chartSpec && chartSpec.sr_zones;
+    if (zones && zones[role] && typeof zones[role].color === "string") {
+      return zones[role].color;
+    }
+    return FALLBACK_SR_COLORS[role] || "#9aa5b8";
+  }
+
+  function srOutlineStyle(chartSpec) {
+    var fallback = { width: 1, style: "dashed" };
+    var zones = chartSpec && chartSpec.sr_zones;
+    if (!zones || !zones.outline) return fallback;
+    return {
+      width: isNumeric(zones.outline.width) ? zones.outline.width : 1,
+      style: zones.outline.style || "dashed"
+    };
+  }
+
+  function srLineStyle(style) {
+    return style === "dotted" ? LightweightCharts.LineStyle.Dotted :
+      style === "solid" ? LightweightCharts.LineStyle.Solid :
+      LightweightCharts.LineStyle.Dashed;
+  }
+
+  function clearSrOutlines() {
+    srLines.forEach(function (line) {
+      try { series.removePriceLine(line); } catch (e) {}
+    });
+    srLines = [];
+  }
+
+  function zoneTag(zone, edge) {
+    var touches = isNumeric(zone.touches) ? zone.touches : 1;
+    return (edge === "hi" ? "R " : "S ") + zone.tier + " x" + touches;
+  }
+
+  // zones: the /api/history sr_zones list; rows: the loaded Lightweight
+  // candle objects (used only for the visible price range); chartSpec: the
+  // /api/history chart object from config/chart_spec.json.
+  function setSrZones(zones, rows, chartSpec) {
+    _lastSrZones = zones;
+    clearSrOutlines();
+    if (!_srWanted) return;
+    if (!series || !Array.isArray(rows) || !rows.length) return;
+    var lo = Infinity, hi = -Infinity;
+    for (var i = 0; i < rows.length; i++) {
+      if (!isValidCandle(rows[i])) continue;
+      if (rows[i].low < lo) lo = rows[i].low;
+      if (rows[i].high > hi) hi = rows[i].high;
+    }
+    if (!isFinite(lo) || !isFinite(hi) || hi <= lo) return;
+    var pad = (hi - lo) * 0.05;
+    var style = srOutlineStyle(chartSpec);
+    SR_TIERS.forEach(function (tier) {
+      (Array.isArray(zones) ? zones : []).forEach(function (z) {
+        if (!z || z.tier !== tier || (z.role !== "support" && z.role !== "resistance")) return;
+        if (!isNumeric(z.lo) || !isNumeric(z.hi) || !(z.hi > z.lo)) return;
+        if (z.hi < lo - pad || z.lo > hi + pad) return;
+        var color = srOutlineColor(z.role, chartSpec);
+        [["hi", z.hi], ["lo", z.lo]].forEach(function (edge) {
+          try {
+            srLines.push(series.createPriceLine({
+              price: edge[1],
+              color: color,
+              lineWidth: style.width,
+              lineStyle: srLineStyle(style.style),
+              axisLabelVisible: true,
+              title: zoneTag(z, edge[0])
+            }));
+          } catch (e) {}
+        });
+      });
+    });
+  }
+
+  function arrAt(arr, i) {
+    return (Array.isArray(arr) && i >= 0 && i < arr.length) ? arr[i] : null;
+  }
+
+  // Builds per-series point arrays aligned to `times` (the SAME time
+  // values used for the candlestick series) via idxMap[i] -> the row's
+  // original index in body.candles, so a client-side isValidCandle()
+  // filter can never desync overlays from the candle series. Missing/short
+  // indicator arrays (old server) degrade to "no points for that series"
+  // -- overlays just don't draw, the candle chart still works.
+  // ---- Indicator sub-panel PLUGINS (owner 2026-09-02) --------------------
+  // Each pane below the main chart is a self-contained plugin. The enabled
+  // set comes from /api/history's chart spec (`panels`), so only
+  // config/chart_spec.json decides which panes may be built.
+  // Panels are read-only slaves of the main chart's time scale and refresh
+  // on every history load (boot, TF switch, bar rollover) — no per-tick
+  // updates, matching how the server computes the series on closed data.
+  var ENABLED_PANELS = [];
+  var PANEL_PLUGINS = {
+    rsi: {
+      height: 92,
+      build: function (pchart, colors) {
+        var s = pchart.addLineSeries({ color: "#f5c542", lineWidth: 1.5,
+                                       priceLineVisible: false, lastValueVisible: false });
+        [70, 30].forEach(function (lvl) {
+          s.createPriceLine({ price: lvl, color: colors.grid, lineWidth: 1,
+                              lineStyle: LightweightCharts.LineStyle.Dashed,
+                              axisLabelVisible: true, title: "" });
+        });
+        return { line: s };
+      },
+      update: function (st, body, idxMap, times) {
+        var pts = [];
+        for (var i = 0; i < idxMap.length; i++) {
+          var v = arrAt(body.rsi, idxMap[i]);
+          pts.push(isNumeric(v) ? { time: times[i], value: v } : { time: times[i] });
+        }
+        try { st.line.setData(pts); } catch (e) {}
+      }
+    }
+  };
+  var panelStates = {};   // id -> {chart, series-state}
+  var panelsRangeSynced = false;
+
+  function initPanels() {
+    var colors = themeColors();
+    ENABLED_PANELS.forEach(function (id) {
+      var plug = PANEL_PLUGINS[id];
+      if (!plug || panelStates[id]) return;
+      var el = document.createElement("div");
+      el.id = "panel-" + id;
+      el.style.height = plug.height + "px";
+      chartEl.parentNode.insertBefore(el, chartEl.nextSibling);
+      var pchart = LightweightCharts.createChart(el, {
+        layout: { background: { type: "solid", color: colors.bg }, textColor: colors.text },
+        grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
+        rightPriceScale: { borderColor: colors.border },
+        timeScale: { borderColor: colors.border, visible: false },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        handleScroll: false, handleScale: false,   // slaves of the main chart
+        autoSize: true
+      });
+      panelStates[id] = { chart: pchart, state: plug.build(pchart, colors) };
+    });
+    // one-way sync: the main chart drives every panel's visible range.
+    // Subscribed only once; later history refreshes must not stack handlers.
+    if (!panelsRangeSynced && chart && chart.timeScale) {
+      chart.timeScale().subscribeVisibleLogicalRangeChange(function (range) {
+        if (!range) return;
+        ENABLED_PANELS.forEach(function (id) {
+          var ps = panelStates[id];
+          if (ps) { try { ps.chart.timeScale().setVisibleLogicalRange(range); } catch (e) {} }
+        });
+      });
+      panelsRangeSynced = true;
+    }
+  }
+
+  function removePanel(id) {
+    var stale = panelStates[id];
+    if (!stale) return;
+    try { stale.chart.remove(); } catch (e) {}
+    var el = document.getElementById("panel-" + id);
+    if (el && el.parentNode) {
+      try { el.parentNode.removeChild(el); } catch (removeError) {}
+    }
+    delete panelStates[id];
+  }
+
+  function configurePanels(chartSpec) {
+    var wanted = [];
+    if (chartSpec && chartSpec.panels && typeof chartSpec.panels === "object") {
+      wanted = Object.keys(chartSpec.panels).filter(function (id) {
+        return chartSpec.panels[id] && PANEL_PLUGINS[id];
+      });
+    }
+    Object.keys(panelStates).forEach(function (id) {
+      if (wanted.indexOf(id) === -1) removePanel(id);
+    });
+    ENABLED_PANELS = wanted;
+    initPanels();
+  }
+
+  function setPanelData(body, idxMap, times) {
+    ENABLED_PANELS.forEach(function (id) {
+      var ps = panelStates[id], plug = PANEL_PLUGINS[id];
+      if (ps && plug) plug.update(ps.state, body, idxMap, times);
+    });
+  }
+
+  function setIndicatorSeriesData(body, idxMap, times) {
+    var e9 = [], e21 = [], e55 = [], e200 = [], ht = [];
+    for (var i = 0; i < idxMap.length; i++) {
+      var orig = idxMap[i], t = times[i];
+      var v9 = arrAt(body.ema9, orig);
+      if (isNumeric(v9)) e9.push({ time: t, value: v9 });
+      var v21 = arrAt(body.ema21, orig);
+      if (isNumeric(v21)) e21.push({ time: t, value: v21 });
+      var v55 = arrAt(body.ema55, orig);
+      if (isNumeric(v55)) e55.push({ time: t, value: v55 });
+      var v200 = arrAt(body.ema200, orig);
+      if (isNumeric(v200)) e200.push({ time: t, value: v200 });
+      var htPt = arrAt(body.halftrend, orig);
+      if (htPt && isNumeric(htPt.v) && (htPt.trend === 0 || htPt.trend === 1)) {
+        ht.push({ time: t, value: htPt.v, color: htPt.trend === 0 ? HT_UP_COLOR : HT_DOWN_COLOR });
+      } else {
+        // Whitespace point: keeps the time axis dense so the line resumes
+        // cleanly instead of interpolating across a gap in the data.
+        ht.push({ time: t });
+      }
+    }
+    try { ema9Series.setData(e9); } catch (e) {}
+    try { ema21Series.setData(e21); } catch (e) {}
+    try { ema55Series.setData(e55); } catch (e) {}
+    try { ema200Series.setData(e200); } catch (e) {}
+    try { htSeries.setData(ht); } catch (e) {}
+  }
+
+  // Records the EMA baseline (last CLOSED bar) and the forming-bar time,
+  // both consumed by the live "candle" WS handler between history
+  // refreshes. Safe to call with a body that has no/short indicator
+  // arrays -- baseline just stays null and advanceEma() no-ops.
+  function setEmaBaseline(body) {
+    var rows = Array.isArray(body.candles) ? body.candles : [];
+    var n = rows.length;
+    lastBarT = n ? rows[n - 1].t : null;
+    var closedIdx = n - 2; // n-1 is the still-forming bar
+    function baseline(arr) {
+      var v = arrAt(arr, closedIdx);
+      return isNumeric(v) ? v : null;
+    }
+    emaPrev.e9 = baseline(body.ema9);
+    emaPrev.e21 = baseline(body.ema21);
+    emaPrev.e55 = baseline(body.ema55);
+    emaPrev.e200 = baseline(body.ema200);
+  }
+
+  function advanceEma(seriesRef, key, time, close) {
+    var prev = emaPrev[key];
+    if (!isNumeric(prev) || !isNumeric(close) || !isNumeric(time)) return;
+    var next = prev + emaK[key] * (close - prev);
+    try { seriesRef.update({ time: time, value: next }); } catch (e) {}
+  }
+
+  function resizeChart() {
+    if (!chart || !chartWrap) return;
+    chart.resize(chartWrap.clientWidth, chartWrap.clientHeight);
+  }
+
+  // ---- Candle mapping ----------------------------------------------------
+  function toLwCandle(c) {
+    return { time: c.t, open: c.o, high: c.h, low: c.l, close: c.c };
+  }
+
+  function isNumeric(x) {
+    return typeof x === "number" && isFinite(x);
+  }
+
+  function isValidCandle(c) {
+    return c && isNumeric(c.t) && isNumeric(c.o) && isNumeric(c.h)
+      && isNumeric(c.l) && isNumeric(c.c);
+  }
+
+  // ---- Past-trade markers (entries/exits + entry->exit dotted lines) -----
+  // TF name -> seconds, used to snap a trade's raw `ts` to the containing
+  // bar of whatever TF is currently loaded.
+  var TF_SECONDS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+  var BASKETS_LINE_MAX = 30;
+  var basketLineSeries = [];   // dotted entry->exit LineSeries, cleared+rebuilt every refresh
+
+  // Snap `ts` to the containing bar time for the current TF, but only
+  // return a time that is actually a loaded candle -- markers/lines must
+  // reference real candle times or Lightweight Charts misbehaves. Falls
+  // back to the nearest loaded candle time <= ts; returns null if none.
+  function snapToLoadedBar(ts, tfSeconds, sortedCandleTimes) {
+    if (!isNumeric(ts) || !isNumeric(tfSeconds) || tfSeconds <= 0) return null;
+    if (!Array.isArray(sortedCandleTimes) || !sortedCandleTimes.length) return null;
+    var floored = Math.floor(ts / tfSeconds) * tfSeconds;
+    // Binary search for floored in sortedCandleTimes; if present, use it.
+    var lo = 0, hi = sortedCandleTimes.length - 1, exact = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (sortedCandleTimes[mid] === floored) { exact = mid; break; }
+      if (sortedCandleTimes[mid] < floored) lo = mid + 1; else hi = mid - 1;
+    }
+    if (exact !== -1) return sortedCandleTimes[exact];
+    // Nearest loaded candle time <= ts (not <= floored -- ts itself is the
+    // real anchor; floored may sit before the first loaded candle).
+    lo = 0; hi = sortedCandleTimes.length - 1;
+    var best = -1;
+    while (lo <= hi) {
+      var m = (lo + hi) >> 1;
+      if (sortedCandleTimes[m] <= ts) { best = m; lo = m + 1; } else hi = m - 1;
+    }
+    return best === -1 ? null : sortedCandleTimes[best];
+  }
+
+  function clearBasketLines() {
+    basketLineSeries.forEach(function (s) {
+      try { chart.removeSeries(s); } catch (e) {}
+    });
+    basketLineSeries = [];
+  }
+
+  function lotWeightedAvg(entries) {
+    var totLots = 0, totVal = 0;
+    entries.forEach(function (e) {
+      var lots = isNumeric(e.lots) ? e.lots : 0;
+      var price = isNumeric(e.price) ? e.price : null;
+      if (price === null) return;
+      totLots += lots;
+      totVal += lots * price;
+    });
+    if (totLots > 0) return totVal / totLots;
+    // No usable lots -- fall back to a plain average of valid prices.
+    var prices = entries.map(function (e) { return e.price; }).filter(isNumeric);
+    if (!prices.length) return null;
+    return prices.reduce(function (a, b) { return a + b; }, 0) / prices.length;
+  }
+
+  function renderTradeMarkers(body, tf, sortedCandleTimes) {
+    clearBasketLines();
+    if (!series) return;
+    var tfSeconds = TF_SECONDS[tf];
+    var baskets = (body && Array.isArray(body.baskets)) ? body.baskets : [];
+    var markers = [];
+    var lineCount = 0;
+    baskets.forEach(function (basket) {
+      if (!basket || !Array.isArray(basket.entries)) return;
+      var direction = basket.direction;
+      var isBuy = direction === "BUY" || direction === "buy";
+      var isSell = direction === "SELL" || direction === "sell";
+      if (!isBuy && !isSell) return;
+      var validEntries = [];
+      basket.entries.forEach(function (e) {
+        if (!e || !isNumeric(e.ts) || !isNumeric(e.price)) return;
+        var t = snapToLoadedBar(e.ts, tfSeconds, sortedCandleTimes);
+        if (t === null) return;
+        var lots = isNumeric(e.lots) ? e.lots : 0;
+        markers.push({
+          time: t,
+          position: isBuy ? "belowBar" : "aboveBar",
+          color: isBuy ? "#ffd700" : "#ff1493",
+          shape: isBuy ? "arrowUp" : "arrowDown",
+          text: (isBuy ? "B " : "S ") + lots.toFixed(2)
+        });
+        validEntries.push({ t: t, ts: e.ts, price: e.price, lots: lots });
+      });
+      var exit = basket.exit;
+      var exitT = null;
+      if (exit && isNumeric(exit.ts) && isNumeric(exit.price)) {
+        exitT = snapToLoadedBar(exit.ts, tfSeconds, sortedCandleTimes);
+        if (exitT !== null) {
+          markers.push({
+            time: exitT,
+            position: isBuy ? "aboveBar" : "belowBar",
+            color: "#9aa5b8",
+            shape: "circle",
+            text: "X"
+          });
+        }
+      }
+      // Dotted entry->exit line for a CLOSED basket only, capped at 30.
+      if (exitT !== null && validEntries.length && lineCount < BASKETS_LINE_MAX) {
+        var entryPrice = lotWeightedAvg(validEntries);
+        var entryTimes = validEntries.map(function (e) { return e.t; });
+        var entryTime = Math.min.apply(null, entryTimes);
+        if (entryPrice !== null && entryTime !== exitT) {
+          var profit = isNumeric(exit.profit) ? exit.profit : 0;
+          try {
+            var lineSeries = chart.addLineSeries({
+              lineStyle: LightweightCharts.LineStyle.Dotted,
+              lineWidth: 1,
+              color: profit >= 0 ? "#26a69a" : "#ef5350",
+              priceLineVisible: false,
+              lastValueVisible: false
+            });
+            lineSeries.setData([
+              { time: entryTime, value: entryPrice },
+              { time: exitT, value: exit.price }
+            ]);
+            basketLineSeries.push(lineSeries);
+            lineCount++;
+          } catch (e) {}
+        }
+      }
+    });
+    markers.sort(function (a, b) { return a.time - b.time; });
+    try { series.setMarkers(markers); } catch (e) {}
+  }
+
+  function fetchAndDrawTrades(tf, sortedCandleTimes) {
+    var t = tg();
+    fetch("/api/trades?limit=50", {
+        headers: { "X-Telegram-Init-Data": t ? (t.initData || "") : "" }
+      })
+      .then(function (r) {
+        if (!r.ok) throw new Error("trades http " + r.status);
+        return r.json();
+      })
+      .then(function (body) {
+        if (tf !== currentTf) return;   // stale response, TF moved on
+        renderTradeMarkers(body, tf, sortedCandleTimes);
+      })
+      .catch(function () {
+        // Fail open: no markers this refresh, chart itself is unaffected.
+      });
+  }
+
+  // ---- TF state + buttons -------------------------------------------------
+  var currentTf = "M5";
+
+  function renderTfButtons(tfs) {
+    tfRow.innerHTML = "";
+    tfs.forEach(function (tf) {
+      var btn = document.createElement("button");
+      btn.className = "tf-btn" + (tf === currentTf ? " active" : "");
+      btn.textContent = tf;
+      btn.dataset.tf = tf;
+      btn.addEventListener("click", function () { selectTf(tf); });
+      tfRow.appendChild(btn);
+    });
+    initPreviewToggle();
+  }
+
+  function highlightActiveTf() {
+    var btns = tfRow.querySelectorAll(".tf-btn");
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle("active", btns[i].dataset.tf === currentTf);
+    }
+  }
+
+  function loadHistory(tf) {
+    // REST reads initData from a header, not the URL, so it never lands in
+    // a reverse proxy's/tunnel's access log (WS has no such choice — see
+    // wsUrl() below, browsers can't set custom headers on a WS handshake).
+    var t = tg();
+    return fetch("/api/history?tf=" + encodeURIComponent(tf) + "&symbol=" + encodeURIComponent(currentAsset), {
+        headers: { "X-Telegram-Init-Data": t ? (t.initData || "") : "" }
+      })
+      .then(function (r) {
+        if (!r.ok) throw new Error("history http " + r.status);
+        return r.json();
+      })
+      .then(function (body) {
+        // A TF switch (or a WS snapshot that changed TF) may have moved
+        // currentTf on while this request was in flight — a stale
+        // response must not clobber the newer selection.
+        if (tf !== currentTf) return;
+        if (!body || !Array.isArray(body.candles)) return;
+        var rows = [], times = [], idxMap = [];
+        for (var i = 0; i < body.candles.length; i++) {
+          if (!isValidCandle(body.candles[i])) continue;
+          var lw = toLwCandle(body.candles[i]);
+          rows.push(lw);
+          times.push(lw.time);
+          idxMap.push(i);
+        }
+        _lastCandles = rows;
+        currentChart = body.chart || currentChart;
+        latestPreview = body.preview || null;
+        configurePanels(currentChart);
+        applyChartSeries(currentChart);
+        series.setData(rows);
+        if (rows.length > 0) {
+          lastFormingCandle = Object.assign({}, rows[rows.length - 1]);
+        }
+        setIndicatorSeriesData(body, idxMap, times);
+        setSrZones(body.sr_zones, rows, currentChart);
+        setPanelData(body, idxMap, times);
+        setEmaBaseline(body);
+        renderPreview();
+        updatePreviewButton();
+        updateTradeEmaLegend();
+        if (body.account) applyAccount(body.account);
+        if (body.positions) renderPositions(body.positions);
+        renderRiskRewardTool();
+        // Past-trade markers: refetched after every successful history
+        // load (initial boot, TF switch, and the bar-rollover refetch in
+        // handleMessage's "candle" branch all funnel through here), using
+        // this response's own candle times to snap trade timestamps onto
+        // loaded bars for whichever TF is now on screen.
+        fetchAndDrawTrades(tf, times);
+      })
+      .catch(function () {
+        // Fail open: keep whatever is currently on the chart, the WS
+        // stream (or the next TF click / reconnect) will catch it up.
+      });
+  }
+
+  // Trading-EMA length per timeframe comes from the chart spec; the M15
+  // lane trades EMA 50 and everything else uses the default length.
+  function updateTradeEmaLegend() {
+    var el = document.getElementById("legend-trade-ema");
+    var lens = currentChart && currentChart.trade_ema_len;
+    var n = lens ? (currentTf === "M15" ? lens.M15 : lens.default) : null;
+    if (!isNumeric(n)) n = currentTf === "M15" ? 50 : 55;
+    if (el) el.textContent = "EMA " + n;
+  }
+
+  function selectTf(tf) {
+    if (tf === currentTf) return;
+    currentTf = tf;
+    highlightActiveTf();
+    updateTradeEmaLegend();
+    latestPreview = null;
+    renderPreview();
+    loadHistory(tf);
+  }
+
+  // ---- Header (tick) --------------------------------------------------------
+  function applyTick(tick) {
+    if (!tick || !isNumeric(tick.bid) || !isNumeric(tick.ask)) return;
+    bidEl.textContent = tick.bid.toFixed(2);
+    askEl.textContent = tick.ask.toFixed(2);
+    // Spread in points: XAUUSD quotes 2 decimals -> 1 point = 0.01.
+    var spreadPoints = (tick.ask - tick.bid) * 100;
+    spreadEl.textContent = spreadPoints.toFixed(1);
+  }
+
+  // ---- Positions: price lines + card --------------------------------------
+  var activeLines = [];
+
+  function clearLines() {
+    activeLines.forEach(function (line) {
+      try { series.removePriceLine(line); } catch (e) {}
+    });
+    activeLines = [];
+  }
+
+  function isValidPosition(p) {
+    return p && isNumeric(p.entry) && isNumeric(p.lots);
+  }
+
+  function addLine(price, opts) {
+    activeLines.push(series.createPriceLine(Object.assign({ price: price }, opts)));
+  }
+
+  function applyAccount(acc) {
+    if (!acc || typeof acc !== "object") return;
+    var eqEl = document.getElementById("accEquity");
+    var balEl = document.getElementById("accBalance");
+    var flEl = document.getElementById("accFloating");
+    if (eqEl && isNumeric(acc.equity)) {
+      eqEl.textContent = "$" + acc.equity.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    if (balEl && isNumeric(acc.balance)) {
+      balEl.textContent = "$" + acc.balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    if (flEl && isNumeric(acc.profit)) {
+      flEl.textContent = (acc.profit >= 0 ? "+$" : "-$") + Math.abs(acc.profit).toFixed(2);
+      flEl.className = "acc-val " + (acc.profit >= 0 ? "profit-pos" : "profit-neg");
+    }
+  }
+
+  function renderPositions(positions) {
+    clearLines();
+    var valid = Array.isArray(positions) ? positions.filter(isValidPosition) : [];
+    var posListEl = document.getElementById("posList");
+    var closeAllBtn = document.getElementById("closeAllBtn");
+
+    valid.forEach(function (p) {
+      addLine(p.entry, {
+        color: "#9aa5b8",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "E " + p.lots.toFixed(2)
+      });
+      if (isNumeric(p.sl) && p.sl > 0) {
+        addLine(p.sl, {
+          color: "#ef5350",
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Solid,
+          axisLabelVisible: true,
+          title: "SL"
+        });
+      }
+      if (isNumeric(p.tp) && p.tp > 0) {
+        addLine(p.tp, {
+          color: "#26a69a",
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Solid,
+          axisLabelVisible: true,
+          title: "TP"
+        });
+      }
+    });
+
+    if (valid.length === 0) {
+      if (posCard) {
+        posCard.classList.remove("visible");
+        posCard.innerHTML = "";
+      }
+      if (closeAllBtn) closeAllBtn.style.display = "none";
+      if (posListEl) {
+        posListEl.innerHTML = '<div class="flat-state">FLAT · Wave active (No open trades)</div>';
+      }
+      _lastBasketData = null;
+      renderRiskRewardTool();
+      return;
+    }
+
+    var totalLots = 0;
+    var weightedEntry = 0;
+    var totalProfit = 0;
+    var firstPos = valid[0];
+
+    valid.forEach(function (p) {
+      totalLots += p.lots;
+      weightedEntry += p.entry * p.lots;
+      totalProfit += isNumeric(p.profit) ? p.profit : 0;
+    });
+    var avgEntry = totalLots > 0 ? weightedEntry / totalLots : firstPos.entry;
+
+    // Whitelist the direction text before it ever reaches innerHTML — a
+    // raw feed string must never land in the DOM as markup, however
+    // implausible an attacker-controlled feed value is in practice.
+    var rawDir = (firstPos.direction || "").toString().toUpperCase();
+    var dir = rawDir === "SELL" ? "SELL" : rawDir === "BUY" ? "BUY" : "—";
+    var dirClass = rawDir === "SELL" ? "dir-sell" : "dir-buy";
+    var profitClass = totalProfit >= 0 ? "profit-pos" : "profit-neg";
+
+    if (posCard) {
+      posCard.innerHTML =
+        '<div class="row"><span class="' + dirClass + '">' + dir + '</span>' +
+        '<span>' + totalLots.toFixed(2) + ' lots</span></div>' +
+        '<div class="row"><span>Entry</span><span>' + avgEntry.toFixed(2) + '</span></div>' +
+        '<div class="row"><span>P/L</span><span class="' + profitClass + '">' +
+        (totalProfit >= 0 ? "+" : "") + totalProfit.toFixed(2) + '</span></div>';
+      posCard.classList.add("visible");
+    }
+
+    if (closeAllBtn) closeAllBtn.style.display = "block";
+
+    if (posListEl) {
+      posListEl.innerHTML = "";
+      valid.forEach(function (p) {
+        var card = document.createElement("div");
+        card.className = "pos-card";
+        var pDir = (p.direction || "").toString().toUpperCase();
+        var pDirCls = pDir === "BUY" ? "buy" : "sell";
+        var pl = isNumeric(p.profit) ? p.profit : 0;
+        var pPlCls = pl >= 0 ? "pos" : "neg";
+        var tkt = p.ticket || 0;
+
+        card.innerHTML =
+          '<div class="pos-top">' +
+            '<div class="pos-dir-pill ' + pDirCls + '">' + (pDir === "BUY" ? "▲ BUY" : "▼ SELL") + ' ' + (isNumeric(p.lots) ? p.lots.toFixed(2) : "0.00") + '</div>' +
+            '<div class="pos-pl ' + pPlCls + '">' + (pl >= 0 ? "+$" : "-$") + Math.abs(pl).toFixed(2) + '</div>' +
+          '</div>' +
+          '<div class="pos-details">' +
+            '<span>Entry: ' + (isNumeric(p.entry) ? p.entry.toFixed(2) : "—") + '</span>' +
+            '<span>SL: ' + (isNumeric(p.sl) && p.sl > 0 ? p.sl.toFixed(2) : "None") + '</span>' +
+            '<span>TP: ' + (isNumeric(p.tp) && p.tp > 0 ? p.tp.toFixed(2) : "None") + '</span>' +
+            (tkt ? '<button type="button" class="close-leg-btn" onclick="closeSinglePosition(' + tkt + ')">✕ Close</button>' : '') +
+          '</div>';
+        posListEl.appendChild(card);
+      });
+    }
+
+    var flEl = document.getElementById("accFloating");
+    if (flEl && (!flEl.textContent || flEl.textContent === "—")) {
+      flEl.textContent = (totalProfit >= 0 ? "+$" : "-$") + Math.abs(totalProfit).toFixed(2);
+      flEl.className = "acc-val " + (totalProfit >= 0 ? "profit-pos" : "profit-neg");
+    }
+
+    _lastBasketData = {
+      state: "open",
+      direction: dir,
+      entry: avgEntry,
+      sl: firstPos.sl,
+      tp: firstPos.tp,
+      tp_ratio: 0.5
+    };
+    renderRiskRewardTool();
+  }
+
+  function renderRiskRewardTool(basket) {
+    if (basket !== undefined) _lastBasketData = basket;
+    var canvas = document.getElementById("rrCanvas");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    var dpr = window.devicePixelRatio || 1;
+    var rect = canvas.getBoundingClientRect();
+
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    if (!_rrWanted || !series || !chart) return;
+
+    var bk = _lastBasketData;
+    if (!bk && latestPreview && latestPreview.active) {
+      bk = {
+        state: "open",
+        direction: latestPreview.direction,
+        entry: latestPreview.entry,
+        sl: latestPreview.sl,
+        tp: latestPreview.tp,
+        tp_ratio: 0.5
+      };
+    }
+    if (!bk) return;
+
+    var entry = Number(bk.entry);
+    var sl = Number(bk.sl);
+    var tp = Number(bk.tp);
+    var isBuy = (bk.direction || "BUY").toUpperCase() === "BUY";
+
+    if (!isNumeric(entry) || entry <= 0 || !isNumeric(sl) || sl <= 0) return;
+
+    var yEntry = series.priceToCoordinate(entry);
+    var ySl = series.priceToCoordinate(sl);
+    var yTp = (isNumeric(tp) && tp > 0) ? series.priceToCoordinate(tp) : null;
+
+    if (yEntry == null || ySl == null) return;
+
+    var w = rect.width;
+    var h = rect.height;
+
+    if (!_lastCandles || !_lastCandles.length) return;
+    var candles = _lastCandles;
+    var lastCandle = candles[candles.length - 1];
+
+    var defaultX = chart.timeScale().timeToCoordinate(lastCandle.time);
+    var xStart = (defaultX != null) ? Math.max(0, defaultX - 110) : w * 0.65;
+    var xEnd = (defaultX != null) ? defaultX : w - 20;
+
+    if (xEnd <= xStart + 10) {
+      xEnd = xStart + 30;
+    }
+
+    var boxW = xEnd - xStart;
+    var rDist = Math.abs(entry - sl);
+    var defaultRatio = (bk.tp_ratio != null) ? Number(bk.tp_ratio) : 0.5;
+    var calcTp = (tp > 0) ? tp : (isBuy ? (entry + defaultRatio * rDist) : (entry - defaultRatio * rDist));
+    var targetDist = Math.abs(calcTp - entry);
+    var rrRatio = (rDist > 0) ? (targetDist / rDist).toFixed(2) : defaultRatio.toFixed(2);
+    var effectiveYTp = yTp != null ? yTp : series.priceToCoordinate(calcTp);
+
+    if (effectiveYTp == null) return;
+
+    // 1. Target / Profit Box (TradingView Green shaded rectangle)
+    var topG = Math.min(yEntry, effectiveYTp);
+    var botG = Math.max(yEntry, effectiveYTp);
+    var hG = Math.max(1, botG - topG);
+
+    ctx.fillStyle = "rgba(16, 185, 129, 0.20)";
+    ctx.fillRect(xStart, topG, boxW, hG);
+
+    ctx.strokeStyle = "rgba(16, 185, 129, 0.90)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(xStart, effectiveYTp);
+    ctx.lineTo(xEnd, effectiveYTp);
+    ctx.stroke();
+
+    // 2. Risk / Stop Box (TradingView Red shaded rectangle)
+    var topR = Math.min(yEntry, ySl);
+    var botR = Math.max(yEntry, ySl);
+    var hR = Math.max(1, botR - topR);
+
+    ctx.fillStyle = "rgba(244, 63, 94, 0.20)";
+    ctx.fillRect(xStart, topR, boxW, hR);
+
+    ctx.strokeStyle = "rgba(244, 63, 94, 0.90)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(xStart, ySl);
+    ctx.lineTo(xEnd, ySl);
+    ctx.stroke();
+
+    // 3. Central Entry Line
+    ctx.strokeStyle = "rgba(241, 245, 249, 0.85)";
+    ctx.lineWidth = 1.5;
+    if (ctx.setLineDash) ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(xStart, yEntry);
+    ctx.lineTo(xEnd, yEntry);
+    ctx.stroke();
+    if (ctx.setLineDash) ctx.setLineDash([]);
+
+    // 4. Center Pill Badge
+    var badgeText = "R/R: " + rrRatio;
+    ctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
+    var textMetrics = ctx.measureText(badgeText);
+    var badgeW = textMetrics.width + 16;
+    var badgeH = 18;
+    var badgeX = xStart + (boxW - badgeW) / 2;
+    badgeX = Math.max(xStart + 2, Math.min(xEnd - badgeW - 2, badgeX));
+    var badgeY = yEntry - badgeH / 2;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.20)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 4);
+    } else {
+      ctx.rect(badgeX, badgeY, badgeW, badgeH);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + badgeH / 2);
+
+    // 5. Contextual labels
+    if (boxW >= 55) {
+      ctx.font = '500 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
+      if (hG >= 12) {
+        ctx.fillStyle = "#10b981";
+        ctx.textAlign = "left";
+        var tpTextY = isBuy ? (effectiveYTp + 11) : (effectiveYTp - 4);
+        ctx.fillText("TP: " + calcTp.toFixed(2), xStart + 6, tpTextY);
+      }
+      if (hR >= 12) {
+        ctx.fillStyle = "#f43f5e";
+        ctx.textAlign = "left";
+        var slTextY = isBuy ? (ySl - 4) : (ySl + 11);
+        ctx.fillText("SL: " + sl.toFixed(2), xStart + 6, slTextY);
+      }
+    }
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+  }
+
+  // ---- Asset, Lot & Trade Execution Controls ----
+  function switchAsset(sym) {
+    if (sym === currentAsset) return;
+    currentAsset = sym;
+    var btnGold = document.getElementById("btnGold");
+    var btnBtc = document.getElementById("btnBtc");
+    if (btnGold) btnGold.classList.toggle("active", sym === "XAUUSD");
+    if (btnBtc) btnBtc.classList.toggle("active", sym === "BTCUSD");
+
+    showToast("Switched to " + (sym === "BTCUSD" ? "₿ BTCUSD" : "🥇 XAUUSD"));
+    loadHistory(currentTf);
+  }
+
+  function selectLot(lots) {
+    currentLots = lots;
+    var pills = document.querySelectorAll(".lot-btn");
+    pills.forEach(function (btn) {
+      var val = parseFloat(btn.textContent);
+      btn.classList.toggle("active", Math.abs(val - lots) < 0.001);
+    });
+    var actionLotEls = document.querySelectorAll(".action-lot");
+    actionLotEls.forEach(function (el) {
+      el.textContent = lots.toFixed(2);
+    });
+  }
+
+  function executeTrade(dir) {
+    var t = tg();
+    var payload = {
+      action: "quick_trade",
+      symbol: currentAsset,
+      direction: dir,
+      lots: currentLots
+    };
+
+    if (t && t.HapticFeedback) {
+      try { t.HapticFeedback.impactOccurred("medium"); } catch (e) {}
+    }
+
+    if (t && typeof t.sendData === "function") {
+      try {
+        t.sendData(JSON.stringify(payload));
+      } catch (e) {}
+    }
+
+    showToast((dir === "BUY" ? "▲ BUY " : "▼ SELL ") + currentLots.toFixed(2) + " " + currentAsset + " dispatched");
+  }
+
+  function closeSinglePosition(ticket) {
+    var t = tg();
+    var payload = {
+      action: "close_position",
+      symbol: currentAsset,
+      ticket: ticket
+    };
+
+    if (t && t.HapticFeedback) {
+      try { t.HapticFeedback.notificationOccurred("warning"); } catch (e) {}
+    }
+
+    if (t && typeof t.sendData === "function") {
+      try {
+        t.sendData(JSON.stringify(payload));
+      } catch (e) {}
+    }
+
+    showToast("Close request dispatched for #" + ticket);
+  }
+
+  function closeAllPositions() {
+    var t = tg();
+    var payload = {
+      action: "close_all",
+      symbol: currentAsset
+    };
+
+    if (t && t.HapticFeedback) {
+      try { t.HapticFeedback.notificationOccurred("error"); } catch (e) {}
+    }
+
+    if (t && typeof t.sendData === "function") {
+      try {
+        t.sendData(JSON.stringify(payload));
+      } catch (e) {}
+    }
+
+    showToast("🛑 Emergency Close All dispatched");
+  }
+
+  function toggleSr() {
+    _srWanted = !_srWanted;
+    var btn = document.getElementById("btnSr");
+    if (btn) btn.classList.toggle("active", _srWanted);
+    if (!_srWanted) {
+      clearSrOutlines();
+    } else {
+      if (_lastSrZones && _lastCandles) {
+        setSrZones(_lastSrZones, _lastCandles, currentChart);
+      }
+    }
+  }
+
+  function toggleRr() {
+    _rrWanted = !_rrWanted;
+    var btn = document.getElementById("btnRr");
+    if (btn) btn.classList.toggle("active", _rrWanted);
+    renderRiskRewardTool();
+  }
+
+  function togglePreview() {
+    setPreviewEnabled(!isPreviewEnabled());
+    var btn = document.getElementById("btnPreview");
+    if (btn) btn.classList.toggle("active", isPreviewEnabled());
+    renderRiskRewardTool();
+  }
+
+  function toggleFullscreen() {
+    var t = tg();
+    if (t && typeof t.expand === "function") {
+      try { t.expand(); } catch (e) {}
+    }
+    if (!document.fullscreenElement) {
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(function () {});
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(function () {});
+      }
+    }
+  }
+
+  // ---- Optional pre-entry preview -------------------------------------------
+  // The service supplies one approximate band per history response. It is
+  // drawn only when explicitly enabled; the spec default is off and a
+  // browser choice persists across reloads. Preview lines are tracked
+  // separately from live-position lines so position updates cannot erase
+  // them (and vice versa).
+  var PREVIEW_STORAGE_KEY = "xau-miniapp-preview-enabled";
+  var currentChart = null;
+  var latestPreview = null;
+  var previewWanted = null;
+  var previewButton = null;
+  var previewLines = [];
+
+  function storedPreviewWanted() {
+    try {
+      var stored = window.localStorage.getItem(PREVIEW_STORAGE_KEY);
+      if (stored === "1") return true;
+      if (stored === "0") return false;
+    } catch (e) {}
+    return null;
+  }
+
+  function previewLineStyle(style) {
+    return style === "solid" ? LightweightCharts.LineStyle.Solid :
+      style === "dotted" ? LightweightCharts.LineStyle.Dotted :
+      LightweightCharts.LineStyle.Dashed;
+  }
+
+  function previewSpec() {
+    if (currentChart && currentChart.preview &&
+        typeof currentChart.preview === "object") {
+      return currentChart.preview;
+    }
+    return null;
+  }
+
+  function isPreviewEnabled() {
+    if (previewWanted !== null) return previewWanted;
+    var spec = previewSpec();
+    return !!(spec && spec.enabled_default);
+  }
+
+  function updatePreviewButton() {
+    if (!previewButton) return;
+    var on = isPreviewEnabled();
+    previewButton.classList.toggle("active", on);
+    previewButton.setAttribute("aria-pressed", on ? "true" : "false");
+    previewButton.textContent = "Preview " + (on ? "On" : "Off");
+    previewButton.title = "Optional pre-entry preview: the service's approximate entry/SL/TP band";
+  }
+
+  function clearPreviewLines() {
+    previewLines.forEach(function (line) {
+      try { series.removePriceLine(line); } catch (e) {}
+    });
+    previewLines = [];
+  }
+
+  function renderPreview() {
+    clearPreviewLines();
+    if (!series || !isPreviewEnabled()) return;
+    var pv = latestPreview;
+    var spec = previewSpec();
+    if (!pv || !pv.active || !spec) return;
+    var levels = [
+      ["entry", pv.entry, "P " + pv.direction + " " + pv.entry],
+      ["sl", pv.sl, "P SL " + pv.sl],
+      ["tp", pv.tp, "P TP " + pv.tp]
+    ];
+    levels.forEach(function (level) {
+      var style = spec[level[0]] || {};
+      if (!isNumeric(level[1]) || typeof style.color !== "string") return;
+      try {
+        previewLines.push(series.createPriceLine({
+          price: level[1],
+          color: style.color,
+          lineWidth: isNumeric(style.width) ? style.width : 1,
+          lineStyle: previewLineStyle(style.style),
+          axisLabelVisible: true,
+          title: level[2]
+        }));
+      } catch (e) {}
+    });
+  }
+
+  function setPreviewEnabled(on) {
+    previewWanted = !!on;
+    try {
+      window.localStorage.setItem(PREVIEW_STORAGE_KEY, previewWanted ? "1" : "0");
+    } catch (e) {}
+    updatePreviewButton();
+    renderPreview();
+  }
+
+  function initPreviewToggle() {
+    if (!tfRow) return;
+    if (previewWanted === null) previewWanted = storedPreviewWanted();
+    if (!previewButton || !document.body.contains(previewButton)) {
+      previewButton = document.createElement("button");
+      previewButton.type = "button";
+      previewButton.id = "previewBtn";
+      previewButton.className = "tf-btn preview-toggle";
+      tfRow.appendChild(previewButton);
+      previewButton.addEventListener("click", function () {
+        setPreviewEnabled(!isPreviewEnabled());
+      });
+    }
+    updatePreviewButton();
+  }
+
+  // ---- Connection state: dot + offline banner ------------------------------
+  var lastMsgAt = Date.now();
+  var offline = true;
+
+  function setOnline(isOnline) {
+    offline = !isOnline;
+    dot.classList.toggle("online", isOnline);
+    offlineBanner.classList.toggle("visible", !isOnline);
+  }
+  // Deliberately no setOnline(false) call at top level: the banner/dot
+  // markup already default to the offline look (see CSS), and at t=0
+  // neither trigger condition (no message for 10s / socket closed) is
+  // true yet. This avoids a flash of "Connection lost" on every fresh
+  // page load while the first WS handshake is still in flight.
+
+  // ---- WebSocket with reset-on-snapshot + reconnect backoff -----------------
+  var ws = null;
+  var reconnectAttempt = 0;
+  var reconnectTimer = null;
+
+  function wsUrl() {
+    var proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return withInitData(proto + "//" + window.location.host + "/ws");
+  }
+
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    var delay = RECONNECT_STEPS_MS[Math.min(reconnectAttempt, RECONNECT_STEPS_MS.length - 1)];
+    reconnectAttempt++;
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  }
+
+  function handleMessage(msg) {
+    if (!msg || typeof msg !== "object") return;
+
+    switch (msg.type) {
+      case "snapshot":
+        // BINDING: a snapshot is a full RESET — deltas can arrive before
+        // it (racing an in-flight reconnect), so it must clobber state
+        // rather than merge with whatever came before. It is NOT a
+        // feed-liveness signal, though: the server sends a snapshot on
+        // every WS connect regardless of whether the bridge is still
+        // pushing, purely reflecting whatever is left in FeedState. If
+        // a snapshot bumped lastMsgAt/setOnline(true), a dead bridge
+        // with the service still up would show ~10s of green-dot STALE
+        // prices per 1s of banner on every reconnect cycle — so it
+        // applies its data (chart/positions) without touching liveness
+        // state at all.
+        var tfs = Array.isArray(msg.tfs) && msg.tfs.length ? msg.tfs : DEFAULT_TFS;
+        if (tfs.indexOf(currentTf) === -1) currentTf = tfs[0];
+        renderTfButtons(tfs);
+        loadHistory(currentTf);
+        applyTick(msg.tick);
+        if (msg.account) applyAccount(msg.account);
+        renderPositions(msg.positions);
+        break;
+
+      case "account":
+        if (msg.account) applyAccount(msg.account);
+        break;
+
+      case "tick":
+        // Feed-liveness signal: the bridge pushes ticks ~every 0.3s, so
+        // seeing one means real upstream data is flowing right now.
+        lastMsgAt = Date.now();
+        setOnline(true);
+        applyTick(msg.tick);
+        if (msg.tick && isNumeric(msg.tick.bid) && lastFormingCandle && lastBarT) {
+          var px = msg.tick.bid;
+          lastFormingCandle.close = px;
+          if (px > lastFormingCandle.high) lastFormingCandle.high = px;
+          if (px < lastFormingCandle.low) lastFormingCandle.low = px;
+          try {
+            series.update(lastFormingCandle);
+            advanceEma(ema9Series, "e9", lastBarT, px);
+            advanceEma(ema21Series, "e21", lastBarT, px);
+            advanceEma(ema55Series, "e55", lastBarT, px);
+            advanceEma(ema200Series, "e200", lastBarT, px);
+          } catch (e) {}
+        }
+        break;
+
+      case "candle":
+        // Feed-liveness signal too (bridge pushes bars ~every 1s),
+        // regardless of which TF the candle is for — bump it before the
+        // TF-match gate below so an off-screen TF's candle still counts.
+        lastMsgAt = Date.now();
+        setOnline(true);
+        // Only apply candle updates for the TF currently on screen.
+        if (msg.tf !== currentTf) break;
+        if (isValidCandle(msg.candle)) {
+          lastFormingCandle = toLwCandle(msg.candle);
+          try {
+            series.update(lastFormingCandle);
+          } catch (e) {
+            // Lightweight Charts throws if the update's time is older
+            // than the series' current tail (e.g. a stale delta landing
+            // just after a fresh setData from a TF switch/snapshot) —
+            // drop it; the next in-order update supersedes it anyway.
+            // handleMessage runs outside ws.onmessage's JSON.parse
+            // try/catch, so an uncaught throw here would otherwise kill
+            // this message dispatch (and, depending on the browser,
+            // possibly the socket's event handling).
+          }
+          // Indicator live update. HalfTrend only recomputes correctly
+          // from the full closed-bar history (its state machine walks
+          // bar-by-bar), so it is NOT advanced client-side: a bar
+          // ROLLOVER (a genuinely new t, not just the forming bar being
+          // re-pushed) instead triggers a full /api/history refetch,
+          // which redraws every overlay -- including HalfTrend -- from
+          // server truth. Same-bar updates (t === lastBarT) advance only
+          // the EMA lines with the exact recurrence, using the baseline
+          // captured from the last server-provided closed bar.
+          if (lastBarT === null || msg.candle.t > lastBarT) {
+            loadHistory(currentTf);
+          } else if (msg.candle.t === lastBarT) {
+            advanceEma(ema9Series, "e9", msg.candle.t, msg.candle.c);
+            advanceEma(ema21Series, "e21", msg.candle.t, msg.candle.c);
+            advanceEma(ema55Series, "e55", msg.candle.t, msg.candle.c);
+            advanceEma(ema200Series, "e200", msg.candle.t, msg.candle.c);
+          }
+          // msg.candle.t < lastBarT: stale/out-of-order delta -- ignored
+          // for indicator purposes too (the candle series update above
+          // already dropped it via its own catch).
+        }
+        break;
+
+      case "positions":
+        renderPositions(msg.positions);
+        break;
+
+      default:
+        break; // unknown message type: ignore, don't throw
+    }
+  }
+
+  function connect() {
+    try {
+      ws = new WebSocket(wsUrl());
+    } catch (e) {
+      scheduleReconnect();
+      return;
+    }
+
+    ws.onopen = function () {
+      reconnectAttempt = 0;
+      lastMsgAt = Date.now();
+    };
+
+    ws.onmessage = function (evt) {
+      var msg;
+      try {
+        msg = JSON.parse(evt.data);
+      } catch (e) {
+        return; // malformed frame: ignore, don't crash the socket handler
+      }
+      handleMessage(msg);
+    };
+
+    ws.onclose = function () {
+      setOnline(false);
+      scheduleReconnect();
+    };
+
+    ws.onerror = function () {
+      try { ws.close(); } catch (e) {}
+    };
+  }
+
+  // ---- Tabs + Trades report ------------------------------------------------
+  // Chart | Trades. The Trades tab is a read-only report over the trades
+  // log (GET /api/report, viewer-auth'd exactly like /api/history via the
+  // X-Telegram-Init-Data header). Flow: Month (default, current broker
+  // month) -> tap a day -> Day view -> "Back". CSV export is client-side
+  // from the loaded rows (Blob download + a clipboard "Copy CSV" fallback,
+  // because Telegram's webview may swallow <a download>). No trading
+  // controls exist here by construction.
+  var repState = { view: "month", month: null, date: null, data: null, loading: false };
+  var repEls = {};
+
+  function initHeaders() {
+    var t = tg();
+    return { "X-Telegram-Init-Data": t ? (t.initData || "") : "" };
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+  function currentMonthKey() {
+    // Client clock is a fine default; the server clamps to broker days
+    // and ‹ › moves from whatever it returns.
+    var d = new Date();
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1);
+  }
+
+  function shiftMonth(key, delta) {
+    var parts = (key || currentMonthKey()).split("-");
+    var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
+    if (!isFinite(y) || !isFinite(m)) return currentMonthKey();
+    m += delta;
+    while (m < 1) { m += 12; y -= 1; }
+    while (m > 12) { m -= 12; y += 1; }
+    return y + "-" + pad2(m);
+  }
+
+  function monthTitle(key) {
+    var names = ["January", "February", "March", "April", "May", "June", "July",
+                 "August", "September", "October", "November", "December"];
+    var parts = (key || "").split("-");
+    var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
+    if (!isFinite(y) || !isFinite(m) || m < 1 || m > 12) return key || "—";
+    return names[m - 1] + " " + y;
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  }
+
+  function fmtMoney(v) {
+    if (!isNumeric(v)) return "–";
+    return (v > 0 ? "+" : "") + v.toFixed(2);
+  }
+  function fmtBal(v) { return isNumeric(v) ? v.toFixed(2) : "–"; }
+  function fmtPx(v) { return isNumeric(v) ? v.toFixed(2) : "–"; }
+  function plClass(v) { return !isNumeric(v) || v === 0 ? "" : (v > 0 ? "pos" : "neg"); }
+
+  function regimeMix(regimes) {
+    if (!regimes || typeof regimes !== "object") return "–";
+    var order = ["trend", "range", "high_volatility", "unknown"];
+    var short = { trend: "trend", range: "range", high_volatility: "highvol", unknown: "?" };
+    var out = [];
+    order.forEach(function (k) {
+      if (isNumeric(regimes[k]) && regimes[k] > 0) out.push(short[k] + " " + regimes[k]);
+    });
+    Object.keys(regimes).forEach(function (k) {
+      if (order.indexOf(k) === -1 && isNumeric(regimes[k]) && regimes[k] > 0) out.push(k + " " + regimes[k]);
+    });
+    return out.length ? out.join(" · ") : "–";
+  }
+
+  function aiMark(ai) {
+    if (ai === "agree") return "✅";
+    if (ai === "disagree") return "⚠️";
+    return "–";
+  }
+
+  function setRepStatus(text) {
+    repEls.status.textContent = text;
+    repEls.status.style.display = text ? "block" : "none";
+  }
+
+  function showToast(text) {
+    repEls.toast.textContent = text;
+    repEls.toast.classList.add("visible");
+    clearTimeout(repEls.toastTimer);
+    repEls.toastTimer = setTimeout(function () { repEls.toast.classList.remove("visible"); }, 1800);
+  }
+
+  function renderSpark(values) {
+    var svg = repEls.spark;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var vals = (Array.isArray(values) ? values : []).filter(isNumeric);
+    if (vals.length < 2) return;
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    var span = (max - min) || 1;
+    var W = 120, H = 34, pad = 2;
+    var pts = vals.map(function (v, i) {
+      var x = pad + (W - 2 * pad) * i / (vals.length - 1);
+      var y = H - pad - (H - 2 * pad) * (v - min) / span;
+      return x.toFixed(1) + "," + y.toFixed(1);
+    });
+    var pl = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    pl.setAttribute("points", pts.join(" "));
+    svg.appendChild(pl);
+  }
+
+  function renderMonth(data) {
+    var thead = repEls.table.tHead, tbody = repEls.table.tBodies[0];
+    thead.innerHTML = ""; tbody.innerHTML = "";
+    var hr = el("tr");
+    ["Day", "Trades", "W/L", "P/L $", "Balance", "Regime mix"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    thead.appendChild(hr);
+    var days = Array.isArray(data.days) ? data.days : [];
+    days.forEach(function (d) {
+      if (!d || typeof d !== "object") return;
+      var tr = el("tr", "day-row");
+      tr.appendChild(el("td", null, d.label || d.date || "–"));
+      tr.appendChild(el("td", null, isNumeric(d.trades) ? d.trades : "–"));
+      tr.appendChild(el("td", null, (isNumeric(d.wins) ? d.wins : 0) + "/" + (isNumeric(d.losses) ? d.losses : 0)));
+      tr.appendChild(el("td", plClass(d.pl), fmtMoney(d.pl)));
+      tr.appendChild(el("td", null, fmtBal(d.balance_end)));
+      tr.appendChild(el("td", "muted", regimeMix(d.regimes)));
+      if (d.date) tr.addEventListener("click", function () { openDay(d.date); });
+      tbody.appendChild(tr);
+    });
+    var f = data.footer || {};
+    var foot = repEls.foot;
+    foot.innerHTML = "";
+    function line(k, v, cls) {
+      var row = el("div");
+      row.appendChild(el("span", "k", k));
+      row.appendChild(el("span", cls || null, v));
+      foot.appendChild(row);
+    }
+    line("Month net", fmtMoney(f.pl), plClass(f.pl));
+    line("Trades", (isNumeric(f.trades) ? f.trades : 0) + "  ·  win " + (isNumeric(f.win_pct) ? f.win_pct.toFixed(1) + "%" : "–"));
+    line("Best day", f.best_day ? (f.best_day.label + " " + fmtMoney(f.best_day.pl)) : "–", f.best_day ? plClass(f.best_day.pl) : "");
+    line("Worst day", f.worst_day ? (f.worst_day.label + " " + fmtMoney(f.worst_day.pl)) : "–", f.worst_day ? plClass(f.worst_day.pl) : "");
+    var rw = data.regime_winrates || {};
+    var parts = [];
+    ["trend", "range", "high_volatility"].forEach(function (k) {
+      var r = rw[k];
+      if (r && isNumeric(r.trades) && r.trades > 0) {
+        parts.push(k.replace("high_volatility", "highvol") + " " + (isNumeric(r.win_pct) ? r.win_pct.toFixed(0) : "–") + "% (" + r.wins + "/" + r.trades + ")");
+      }
+    });
+    line("Regime win-rate", parts.length ? parts.join("  ·  ") : "–");
+    renderSpark(data.equity);
+    setRepStatus(days.length ? "" : "No closed trades this month.");
+    repEls.table.style.display = days.length ? "table" : "none";
+    repEls.foot.style.display = "block";
+  }
+
+  function renderDay(data) {
+    var thead = repEls.table.tHead, tbody = repEls.table.tBodies[0];
+    thead.innerHTML = ""; tbody.innerHTML = "";
+    var hr = el("tr");
+    ["Time", "Session", "Dir", "M15", "E200", "RSI", "S/R", "News", "Mode", "Entry → Exit", "Reason", "P/L $", "Balance", "AI"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+    thead.appendChild(hr);
+    var rows = Array.isArray(data.rows) ? data.rows : [];
+    rows.forEach(function (r) {
+      if (!r || typeof r !== "object") return;
+      var tr = el("tr");
+      tr.appendChild(el("td", null, r.time || "–"));
+      tr.appendChild(el("td", "muted", r.session || "–"));
+      var dir = (r.direction || "").toString().toUpperCase();
+      var symBadge = (r.symbol && String(r.symbol).toUpperCase().indexOf("BTC") !== -1) ? "₿ " : "🥇 ";
+      tr.appendChild(el("td", dir === "BUY" ? "dir-buy" : (dir === "SELL" ? "dir-sell" : ""), dir === "BUY" || dir === "SELL" ? (symBadge + dir) : "–"));
+      // M15 agreement at entry: Yes / No / – when the row predates the field.
+      var m15cell = el("td", r.m15 === true ? "dir-buy" : (r.m15 === false ? "dir-sell" : "muted"),
+                       r.m15 === true ? "Yes" : (r.m15 === false ? "No" : "–"));
+      m15cell.title = r.m15 === true ? "M15 agreed with this entry"
+                    : (r.m15 === false ? "M15 disagreed — this trade would be refused today"
+                                       : "not recorded for this trade");
+      tr.appendChild(m15cell);
+      // EMA-200 (own-timeframe) agreement at entry: Yes / No / – when the
+      // row predates the field. Same rendering as the M15 cell above.
+      var e200cell = el("td", r.e200 === true ? "dir-buy" : (r.e200 === false ? "dir-sell" : "muted"),
+                        r.e200 === true ? "Yes" : (r.e200 === false ? "No" : "–"));
+      e200cell.title = r.e200 === true ? "EMA-200 agreed with this entry"
+                    : (r.e200 === false ? "EMA-200 disagreed — this trade would be refused if enforcing"
+                                       : "not recorded for this trade");
+      tr.appendChild(e200cell);
+      // RSI(14, lane TF) verdict at entry (report-only, 2026-09-02): Yes =
+      // agreed (BUY with RSI<70 / SELL with RSI>30), No = entered against
+      // it, – = not recorded (older rows).
+      var rsiCell = el("td", r.rsi === true ? "dir-buy" : (r.rsi === false ? "dir-sell" : "muted"),
+                       r.rsi === true ? "Yes" : (r.rsi === false ? "No" : "–"));
+      rsiCell.title = r.rsi === true ? "RSI agreed with this entry"
+                    : (r.rsi === false ? "RSI disagreed (overbought BUY / oversold SELL) — this entry would be refused by the RSI-70 filter"
+                                       : "not recorded for this trade");
+      tr.appendChild(rsiCell);
+      // S/R zone verdict at entry (report-only, 2026-09-05): Yes = clear
+      // room ahead; "No H4" = the entry sat inside / within one ATR of an
+      // opposing H4 box; – = not recorded.
+      var srCell = el("td", r.sr === true ? "dir-buy" : (r.sr === false ? "dir-sell" : "muted"),
+                      r.sr === true ? "Yes" : (r.sr === false ? ("No " + (r.sr_tier || "")).trim() : "–"));
+      srCell.title = r.sr === true ? "no support/resistance wall within reach of this entry"
+                   : (r.sr === false ? "entered into a " + (r.sr_tier || "") + " support/resistance zone (report only — nothing blocked)"
+                                     : "not recorded for this trade");
+      tr.appendChild(srCell);
+      // News blackout at entry: ⚠️ = entered inside a high-impact blackout
+      // window (owner-approved or pre-change auto), blank = clear, – = not
+      // recorded (rows before 2026-09-01).
+      var newsCell = el("td", r.news === true ? "dir-sell" : "muted",
+                        r.news === true ? "⚠️" : (r.news === false ? "" : "–"));
+      newsCell.title = r.news === true ? "entered inside a news blackout window"
+                     : (r.news === false ? "no blackout at entry" : "not recorded for this trade");
+      tr.appendChild(newsCell);
+      tr.appendChild(el("td", "muted", (r.mode || "adr").toString().toUpperCase()));
+      var ent = fmtPx(r.entry) + (isNumeric(r.entries) && r.entries > 1 ? " (" + r.entries + ")" : "");
+      tr.appendChild(el("td", null, ent + " → " + fmtPx(r.exit)));
+      tr.appendChild(el("td", "l muted", r.reason || "–"));
+      tr.appendChild(el("td", plClass(r.pl), fmtMoney(r.pl)));
+      tr.appendChild(el("td", null, fmtBal(r.balance_after)));
+      var aiCell = el("td", null, aiMark(r.ai));
+      if (r.ai_direction) aiCell.title = "AI " + r.ai_direction + (isNumeric(r.ai_confidence) ? " " + (r.ai_confidence * 100).toFixed(0) + "%" : "");
+      tr.appendChild(aiCell);
+      tbody.appendChild(tr);
+    });
+    var f = data.footer || {};
+    var foot = repEls.foot;
+    foot.innerHTML = "";
+    var l1 = el("div"); l1.appendChild(el("span", "k", "Day net")); l1.appendChild(el("span", plClass(f.pl), fmtMoney(f.pl))); foot.appendChild(l1);
+    var l2 = el("div"); l2.appendChild(el("span", "k", "Trades")); l2.appendChild(el("span", null, (isNumeric(f.trades) ? f.trades : 0) + "  ·  wins " + (isNumeric(f.wins) ? f.wins : 0))); foot.appendChild(l2);
+    renderSpark([]);
+    setRepStatus(rows.length ? "" : "No closed trades this day.");
+    repEls.table.style.display = rows.length ? "table" : "none";
+    repEls.foot.style.display = "block";
+  }
+
+  function renderPeriods(periods) {
+    var box = document.getElementById("repPeriods");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!periods || typeof periods !== "object") return;
+    [
+      { key: "today", label: "📅 Today" },
+      { key: "week", label: "🗓 This Week" },
+      { key: "month", label: "📆 This Month" }
+    ].forEach(function (spec) {
+      var p = periods[spec.key] || {};
+      var card = el("div", "period-card");
+      var trades = isNumeric(p.trades) ? p.trades : 0;
+      var winPct = (trades > 0 && isNumeric(p.win_pct)) ? (" · " + p.win_pct.toFixed(0) + "% W") : "";
+      card.appendChild(el("div", "p-lbl", spec.label + " (" + trades + winPct + ")"));
+      card.appendChild(el("div", "p-val " + plClass(p.pl || 0), fmtMoney(p.pl || 0)));
+      var gPl = p.gold && isNumeric(p.gold.pl) ? fmtMoney(p.gold.pl) : "$0.00";
+      var bPl = p.btc && isNumeric(p.btc.pl) ? fmtMoney(p.btc.pl) : "$0.00";
+      card.appendChild(el("div", "p-sub", "🥇 " + gPl + "  ·  ₿ " + bPl));
+      box.appendChild(card);
+    });
+  }
+
+  function renderReport() {
+    var d = repState.data;
+    repEls.back.style.display = repState.view === "day" ? "" : "none";
+    repEls.prev.style.display = repState.view === "month" ? "" : "none";
+    repEls.next.style.display = repState.view === "month" ? "" : "none";
+    if (repState.view === "month") {
+      repEls.title.textContent = monthTitle(repState.month);
+    } else {
+      repEls.title.textContent = (d && d.label) ? d.label : (repState.date || "—");
+    }
+    if (!d) { repEls.table.style.display = "none"; repEls.foot.style.display = "none"; return; }
+    renderPeriods(d.periods);
+    if (repState.view === "month") renderMonth(d); else renderDay(d);
+  }
+
+  function loadReport() {
+    var url = repState.view === "month"
+      ? "/api/report?view=month&month=" + encodeURIComponent(repState.month)
+      : "/api/report?view=day&date=" + encodeURIComponent(repState.date);
+    var token = {};
+    repState.token = token;
+    repState.data = null;
+    setRepStatus("Loading…");
+    repEls.table.style.display = "none";
+    repEls.foot.style.display = "none";
+    renderReport();
+    fetch(url, { headers: initHeaders() })
+      .then(function (r) {
+        if (!r.ok) throw new Error("report http " + r.status);
+        return r.json();
+      })
+      .then(function (body) {
+        if (repState.token !== token) return;   // stale: view moved on
+        repState.data = (body && typeof body === "object") ? body : {};
+        renderReport();
+      })
+      .catch(function () {
+        if (repState.token !== token) return;
+        setRepStatus("Report unavailable — try again.");
+      });
+  }
+
+  function openMonth(key) {
+    repState.view = "month";
+    repState.month = key || repState.month || currentMonthKey();
+    loadReport();
+  }
+
+  function openDay(date) {
+    repState.view = "day";
+    repState.date = date;
+    loadReport();
+  }
+
+  // ---- CSV (client-side, from the loaded rows) ----
+  function csvCell(v) {
+    if (v === null || v === undefined) return "";
+    var s = String(v);
+    // Formula-injection guard for STRING cells only (a leading = + - @ tab
+    // or CR would be executed by spreadsheets): prefix a single quote so
+    // it stays text. Numbers (e.g. -27.40) are passed through untouched.
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function buildCsv() {
+    var d = repState.data;
+    if (!d) return "";
+    var lines = [];
+    if (repState.view === "month") {
+      lines.push(["date", "trades", "wins", "losses", "pl", "balance_end", "regimes"].join(","));
+      (Array.isArray(d.days) ? d.days : []).forEach(function (r) {
+        if (!r) return;
+        lines.push([r.date, r.trades, r.wins, r.losses, r.pl, r.balance_end, regimeMix(r.regimes)].map(csvCell).join(","));
+      });
+    } else {
+      lines.push(["date", "time", "direction", "mode", "entries", "lots", "entry", "exit", "reason", "pl", "balance_after", "regime", "ai", "ai_direction", "ai_confidence"].join(","));
+      (Array.isArray(d.rows) ? d.rows : []).forEach(function (r) {
+        if (!r) return;
+        lines.push([r.day || d.date, r.time, r.direction, r.mode, r.entries, r.lots, r.entry, r.exit, r.reason, r.pl, r.balance_after, r.regime, r.ai, r.ai_direction, r.ai_confidence].map(csvCell).join(","));
+      });
+    }
+    return lines.join("\r\n") + "\r\n";
+  }
+
+  function csvName() {
+    return "xau-trades-" + (repState.view === "month" ? repState.month : repState.date) + ".csv";
+  }
+
+  function downloadCsv() {
+    var csv = buildCsv();
+    if (!csv) { showToast("Nothing to export"); return; }
+    try {
+      var blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = csvName();
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 1000);
+      showToast("CSV download started (use Copy CSV if nothing appears)");
+    } catch (e) {
+      copyCsv();
+    }
+  }
+
+  function copyCsv() {
+    var csv = buildCsv();
+    if (!csv) { showToast("Nothing to copy"); return; }
+    function legacy() {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = csv;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast(ok ? "CSV copied" : "Copy failed");
+      } catch (e) {
+        showToast("Copy failed");
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(csv).then(function () { showToast("CSV copied"); }, legacy);
+    } else {
+      legacy();
+    }
+  }
+
+  // ---- Tab switching ----
+  var currentTab = "chart";
+  function selectTab(tab) {
+    if (tab !== "chart" && tab !== "trades") return;
+    currentTab = tab;
+    document.getElementById("chartPanel").classList.toggle("active", tab === "chart");
+    document.getElementById("tradesPanel").classList.toggle("active", tab === "trades");
+    document.getElementById("tabChart").classList.toggle("active", tab === "chart");
+    document.getElementById("tabTrades").classList.toggle("active", tab === "trades");
+    if (tab === "chart") {
+      // the chart was display:none while hidden -- force a re-measure
+      setTimeout(resizeChart, 0);
+    } else {
+      // (re)load on every open so the report reflects the latest closes
+      if (repState.view === "day" && repState.date) openDay(repState.date);
+      else openMonth(repState.month || currentMonthKey());
+    }
+  }
+
+  function bootTrades() {
+    repEls.back = document.getElementById("repBack");
+    repEls.prev = document.getElementById("repPrev");
+    repEls.next = document.getElementById("repNext");
+    repEls.title = document.getElementById("repTitle");
+    repEls.csv = document.getElementById("repCsv");
+    repEls.copy = document.getElementById("repCopy");
+    repEls.spark = document.getElementById("repSpark");
+    repEls.status = document.getElementById("repStatus");
+    repEls.table = document.getElementById("repTable");
+    repEls.foot = document.getElementById("repFoot");
+    repEls.toast = document.getElementById("toast");
+    repState.month = currentMonthKey();
+
+    var isStandaloneReport = window.location && window.location.pathname === "/reports";
+    var tabChartBtn = document.getElementById("tabChart");
+    if (isStandaloneReport && tabChartBtn) {
+      tabChartBtn.textContent = "← Cockpit";
+    }
+    tabChartBtn.addEventListener("click", function () {
+      if (isStandaloneReport) { window.location.href = "/"; return; }
+      selectTab("chart");
+    });
+    document.getElementById("tabTrades").addEventListener("click", function () { selectTab("trades"); });
+    repEls.back.addEventListener("click", function () { openMonth(repState.month); });
+    repEls.prev.addEventListener("click", function () { openMonth(shiftMonth(repState.month, -1)); });
+    repEls.next.addEventListener("click", function () { openMonth(shiftMonth(repState.month, +1)); });
+    repEls.csv.addEventListener("click", downloadCsv);
+    repEls.copy.addEventListener("click", copyCsv);
+    if (isStandaloneReport || (window.location && window.location.search.indexOf("tab=trades") !== -1)) {
+      selectTab("trades");
+    } else {
+      renderReport();
+    }
+  }
+
+  // ---- Boot -----------------------------------------------------------------
+  // Runs once the document (including deferred scripts, guaranteed by
+  // spec to run before DOMContentLoaded) has parsed, so tg() reliably
+  // reflects a real Telegram WebView here — this is where ready()/
+  // expand() and the Telegram-themed chart colors actually take effect.
+  function boot() {
+    chartWrap = document.getElementById("chartWrap");
+    chartEl = document.getElementById("chart");
+    tfRow = document.getElementById("tfRow");
+    bidEl = document.getElementById("bidVal");
+    askEl = document.getElementById("askVal");
+    spreadEl = document.getElementById("spreadVal");
+    posCard = document.getElementById("posCard");
+    dot = document.getElementById("dot");
+    offlineBanner = document.getElementById("offlineBanner");
+
+    var t = tg();
+    if (t) {
+      try { t.ready(); } catch (e) {}
+      try { t.expand(); } catch (e) {}
+    }
+
+    var colors = themeColors();
+    chart = LightweightCharts.createChart(chartEl, {
+      layout: {
+        background: { type: "solid", color: colors.bg },
+        textColor: colors.text
+      },
+      grid: {
+        vertLines: { color: colors.grid },
+        horzLines: { color: colors.grid }
+      },
+      rightPriceScale: {
+        borderColor: colors.border
+      },
+      timeScale: {
+        borderColor: colors.border,
+        timeVisible: true,
+        secondsVisible: true
+      },
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal
+      },
+      autoSize: true
+    });
+
+    // S/R outlines and the pre-entry preview use candle-series price lines,
+    // so there is no pooled fill-series state to initialize here.
+
+    // Overlays are added BEFORE the candlestick series so candles paint on
+    // top of them (Lightweight Charts draws later-added series on top),
+    // matching render.py's PNG zorder (indicators under the OHLC bars).
+    var noLabel = { priceLineVisible: false, lastValueVisible: false };
+    ema9Series = chart.addLineSeries(Object.assign(
+      { color: "#888888", lineWidth: 1 }, noLabel));
+    ema21Series = chart.addLineSeries(Object.assign(
+      { color: "#888888", lineWidth: 1 }, noLabel));
+    ema55Series = chart.addLineSeries(Object.assign(
+      { color: "#f5c542", lineWidth: 2 }, noLabel));       // gold
+    ema200Series = chart.addLineSeries(Object.assign(
+      { color: "#a78bfa", lineWidth: 2 }, noLabel));
+    // Base `color` is just the series-level fallback (e.g. for an empty
+    // series) -- actual rendering uses the per-point `color` set on each
+    // data item in setIndicatorSeriesData(), so the line itself flips
+    // blue/red at trend changes.
+    htSeries = chart.addLineSeries(Object.assign(
+      { color: HT_UP_COLOR, lineWidth: 2 }, noLabel));
+
+    series = chart.addCandlestickSeries({
+      upColor: "#26a69a",
+      downColor: "#ef5350",
+      borderUpColor: "#26a69a",
+      borderDownColor: "#ef5350",
+      wickUpColor: "#26a69a",
+      wickDownColor: "#ef5350"
+    });
+
+    initPanels();
+
+    if (chart && chart.timeScale) {
+      chart.timeScale().subscribeVisibleLogicalRangeChange(function () {
+        requestAnimationFrame(function () {
+          renderRiskRewardTool();
+        });
+      });
+    }
+
+    // Belt-and-suspenders resize: autoSize handles most cases, but
+    // Telegram WebApp viewport changes (keyboard, safe-area) don't
+    // always fire a window resize event.
+    window.addEventListener("resize", function () {
+      resizeChart();
+      requestAnimationFrame(function () {
+        renderRiskRewardTool();
+      });
+    });
+    if (t && t.onEvent) {
+      try {
+        t.onEvent("viewportChanged", function () {
+          resizeChart();
+          requestAnimationFrame(function () {
+            renderRiskRewardTool();
+          });
+        });
+      } catch (e) {}
+    }
+
+    setInterval(function () {
+      if (Date.now() - lastMsgAt > OFFLINE_TIMEOUT_MS) {
+        setOnline(false);
+        // A half-open socket (network dropped without a clean close
+        // frame ever arriving) never fires onclose on its own — force
+        // it shut so scheduleReconnect actually engages instead of
+        // waiting indefinitely on a connection that looks alive but
+        // isn't.
+        if (ws) {
+          try { ws.close(); } catch (e) {}
+        }
+      }
+    }, 1000);
+
+    renderTfButtons(DEFAULT_TFS);
+    loadHistory(currentTf);
+    connect();
+    bootTrades();
+  }
+
+  window.switchAsset = switchAsset;
+  window.toggleSr = toggleSr;
+  window.toggleRr = toggleRr;
+  window.togglePreview = togglePreview;
+  window.toggleFullscreen = toggleFullscreen;
+  window.selectLot = selectLot;
+  window.executeTrade = executeTrade;
+  window.closeSinglePosition = closeSinglePosition;
+  window.closeAllPositions = closeAllPositions;
+  window.renderRiskRewardTool = renderRiskRewardTool;
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+</body>
+</html>

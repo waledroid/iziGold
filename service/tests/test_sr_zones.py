@@ -193,6 +193,24 @@ def test_verdict_no_zones_is_clear():
     assert sr_verdict([], "BUY", 100.0, room=1.0) == (1, "")
 
 
+def test_verdict_reformed_past_wall_radius():
+    # BUY into resistance [101.0, 101.5] with 0.5 ATR room
+    res_zone = [z("M15", "resistance", 101.0, 101.5)]
+    assert sr_verdict(res_zone, "BUY", 100.4, room=0.5) == (1, "")    # 0.6 below lo: clear before radius
+    assert sr_verdict(res_zone, "BUY", 100.8, room=0.5) == (0, "M15") # 0.2 below lo: in 0.5 radius (blocked)
+    assert sr_verdict(res_zone, "BUY", 101.2, room=0.5) == (0, "M15") # inside wall (blocked)
+    assert sr_verdict(res_zone, "BUY", 101.8, room=0.5) == (0, "M15") # 0.3 past hi: not yet 0.5 past (blocked)
+    assert sr_verdict(res_zone, "BUY", 102.1, room=0.5) == (1, "")    # 0.6 past hi: cleared 0.5 radius (clear)
+
+    # SELL into support [99.0, 99.4] with 0.3 ATR room
+    sup_zone = [z("M15", "support", 99.0, 99.4)]
+    assert sr_verdict(sup_zone, "SELL", 99.8, room=0.3) == (1, "")    # 0.4 above hi: clear before radius
+    assert sr_verdict(sup_zone, "SELL", 99.6, room=0.3) == (0, "M15") # 0.2 above hi: in 0.3 radius (blocked)
+    assert sr_verdict(sup_zone, "SELL", 99.2, room=0.3) == (0, "M15") # inside wall (blocked)
+    assert sr_verdict(sup_zone, "SELL", 98.8, room=0.3) == (0, "M15") # 0.2 below lo: not yet 0.3 past (blocked)
+    assert sr_verdict(sup_zone, "SELL", 98.6, room=0.3) == (1, "")    # 0.4 below lo: cleared 0.3 radius (clear)
+
+
 def _m5_rows(n, t0=1_700_000_000 - (1_700_000_000 % 14400)):
     rows = []
     for i in range(n):

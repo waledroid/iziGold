@@ -360,6 +360,41 @@ def test_duplicate_close_same_ticket_is_idempotent(client):
     assert len([c for c in ft.calls if c[0] == "sendMessage"]) == 1
 
 
+def test_trade_event_idempotency_ticket_zero_and_open(client):
+    """Even with ticket=0 or on open events, duplicate rapid posts within 5s return the same ID and insert only 1 row."""
+    from app import main
+
+    # 1. Close event with ticket 0 (reversal exit / CloseAll)
+    ev_close = {
+        "event": "close", "symbol": "XAUUSD", "strategy_id": "iziGold15",
+        "direction": "BUY", "lots": 0.03, "price": 4107.34,
+        "reason": "reversal exit (basket opposes trend)", "ticket": 0,
+        "profit": -46.86, "final": True
+    }
+    id1 = client.post("/trade-event", json=ev_close).json()["id"]
+    id2 = client.post("/trade-event", json=ev_close).json()["id"]
+    assert id1 == id2, "Duplicate rapid close event with ticket 0 must return the same ID"
+    close_rows = main.app.state.db.conn.execute(
+        "SELECT COUNT(*) FROM trades WHERE event='close' AND price=4107.34"
+    ).fetchone()[0]
+    assert close_rows == 1, "Must insert exactly one row for identical rapid close event"
+
+    # 2. Open event
+    ev_open = {
+        "event": "open", "symbol": "XAUUSD", "strategy_id": "iziGold15",
+        "direction": "BUY", "lots": 0.03, "price": 4122.85,
+        "reason": "signal BUY", "ticket": 2071956854,
+        "sl": 4031.33, "final": True
+    }
+    op1 = client.post("/trade-event", json=ev_open).json()["id"]
+    op2 = client.post("/trade-event", json=ev_open).json()["id"]
+    assert op1 == op2, "Duplicate rapid open event must return the same ID"
+    open_rows = main.app.state.db.conn.execute(
+        "SELECT COUNT(*) FROM trades WHERE event='open' AND price=4122.85"
+    ).fetchone()[0]
+    assert open_rows == 1, "Must insert exactly one row for identical rapid open event"
+
+
 def test_trade_event_responds_before_slow_telegram(client):
     """A FINAL close's render+Telegram work can take seconds — far beyond
     the EA's 1 s WebRequest timeout. The response must not wait for it."""

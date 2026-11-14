@@ -84,6 +84,19 @@ public:
       AddMagic(magic);
       if(m_maxExpoMin <= 0)
          GlobalVariableSet(ExpoKey(), 0.0);
+      // On demo accounts, auto-heal a stale historical HWM / kill switch on startup
+      // so always-on demo trading is never permanently locked out by an old peak.
+      if(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL)
+        {
+         double eq = AccountInfoDouble(ACCOUNT_EQUITY);
+         if(eq > 0 && (GlobalVariableGet(Key("KILL")) > 0 ||
+            (m_maxDdPct > 0 && GlobalVariableGet(Key("HWM")) > eq / (1.0 - m_maxDdPct / 100.0 * 0.8))))
+           {
+            GlobalVariableSet(Key("HWM"), eq);
+            GlobalVariableSet(Key("KILL"), 0.0);
+            GlobalVariablesFlush();
+           }
+        }
      }
 
    // Register an additional magic number whose deals count toward the
@@ -402,16 +415,35 @@ public:
 
    bool TrendOK()
      {
+      if(m_adxThreshold <= 0) return true;
       double adx[];
-      if(CopyBuffer(m_adxHandle, 0, 1, 1, adx) != 1) return false;
-      return adx[0] >= m_adxThreshold;
+      if(m_adxHandle == INVALID_HANDLE)
+         m_adxHandle = iADX(_Symbol, m_tf, 14);
+      if(m_adxHandle != INVALID_HANDLE)
+        {
+         if(CopyBuffer(m_adxHandle, 0, 1, 1, adx) == 1 && adx[0] > 0)
+            return adx[0] >= m_adxThreshold;
+         if(CopyBuffer(m_adxHandle, 0, 2, 1, adx) == 1 && adx[0] > 0)
+            return adx[0] >= m_adxThreshold;
+         m_adxHandle = iADX(_Symbol, m_tf, 14);
+         if(m_adxHandle != INVALID_HANDLE && CopyBuffer(m_adxHandle, 0, 1, 1, adx) == 1 && adx[0] > 0)
+            return adx[0] >= m_adxThreshold;
+        }
+      // Fail-open if indicator buffer is warming up or temporarily unreadable
+      return true;
      }
 
    double GetCurrentAdx()
      {
       double adx[];
-      if(CopyBuffer(m_adxHandle, 0, 1, 1, adx) != 1) return 0.0;
-      return adx[0];
+      if(m_adxHandle == INVALID_HANDLE)
+         m_adxHandle = iADX(_Symbol, m_tf, 14);
+      if(m_adxHandle != INVALID_HANDLE)
+        {
+         if(CopyBuffer(m_adxHandle, 0, 1, 1, adx) == 1 && adx[0] > 0) return adx[0];
+         if(CopyBuffer(m_adxHandle, 0, 2, 1, adx) == 1 && adx[0] > 0) return adx[0];
+        }
+      return 0.0;
      }
 
    // newsOverride (owner request 2026-09-01): a Telegram-approved "execute"
@@ -429,7 +461,8 @@ public:
       if(DailyLossBreached())                          { why = StringFormat("daily loss limit (-$%.0f / -$%.0f limit)", DailyLossUsedUsd(), DailyLossThresholdUsd()); return false; }
       if(!newsOverride && NewsBlackout())              { why = "news blackout"; return false; }
       long spread = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
-      if(spread > m_maxSpread)                         { why = StringFormat("spread too wide (%d > %d pts max)", spread, m_maxSpread); return false; }
+      long maxSpr = (StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "ETH") >= 0) ? (long)MathMax((double)m_maxSpread, 5000.0) : (long)m_maxSpread;
+      if(spread > maxSpr)                              { why = StringFormat("spread too wide (%d > %d pts max)", spread, maxSpr); return false; }
       if(!TrendOK())                                   { why = StringFormat("ADX below threshold (%.1f < %.1f)", GetCurrentAdx(), m_adxThreshold); return false; }
       return true;
      }

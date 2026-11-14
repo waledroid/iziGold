@@ -25,7 +25,10 @@ import argparse
 import base64
 import json
 import os
+import platform
+import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -34,6 +37,108 @@ from pathlib import Path
 RELAY_REQ = "xau_relay_req.json"
 RELAY_RESP = "xau_relay_resp.json"
 POLL_S = 0.05
+ALGO_CMD_ID = 32851  # MT5 Standard toolbar "Algo Trading" button
+HEAL_COOLDOWN_S = 15.0
+FALLBACK_POLL_S = 30.0
+
+_HEAL_LOCK = threading.Lock()
+_LAST_HEAL_TS = 0.0
+_HEAL_IN_FLIGHT = False
+
+_WIN32_ENSURE_ALGO_SCRIPT = f"""
+import ctypes
+from ctypes import wintypes
+user32 = ctypes.windll.user32
+hwnd = user32.FindWindowW("MetaQuotes::MetaTrader::5.00", None)
+if not hwnd:
+    raise SystemExit(2)
+WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+tb_hwnd = None
+def cb(c, lp):
+    global tb_hwnd
+    cls = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(c, cls, 256)
+    txt = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(c, txt, 256)
+    if cls.value == "ToolbarWindow32" and txt.value == "Standard":
+        tb_hwnd = c
+        return False
+    return True
+user32.EnumChildWindows(hwnd, WNDENUMPROC(cb), 0)
+if not tb_hwnd:
+    raise SystemExit(3)
+TB_ISBUTTONCHECKED = 0x040A
+WM_COMMAND = 0x0111
+checked = user32.SendMessageW(tb_hwnd, TB_ISBUTTONCHECKED, {ALGO_CMD_ID}, 0)
+if checked == 0:
+    user32.PostMessageW(hwnd, WM_COMMAND, {ALGO_CMD_ID}, 0)
+    print("toggled_on")
+else:
+    print("already_on")
+""".strip()
+
+
+def _find_wine_python(prefix: Path) -> Path | None:
+    for candidate in (
+        prefix / "drive_c" / "Program Files" / "Python312" / "python.exe",
+        prefix / "drive_c" / "Program Files" / "Python311" / "python.exe",
+    ):
+        if candidate.is_file():
+            return candidate
+    for found in sorted((prefix / "drive_c").glob("Program Files/Python*/python.exe")):
+        if found.is_file():
+            return found
+    return None
+
+
+def ensure_algo_trading(prefix: Path) -> str | None:
+    """Ensure MT5's Algo Trading toolbar button is checked (ON).
+
+    Returns 'toggled_on', 'already_on', or None on failure/not-running.
+    """
+    try:
+        if platform.system() == "Windows":
+            cmd = [sys.executable, "-c", _WIN32_ENSURE_ALGO_SCRIPT]
+            env = None
+        else:
+            py = _find_wine_python(prefix)
+            if py is None:
+                return None
+            cmd = ["wine", str(py), "-c", _WIN32_ENSURE_ALGO_SCRIPT]
+            env = dict(os.environ)
+            env["WINEPREFIX"] = str(prefix)
+            env.setdefault("WINEDEBUG", "-all")
+        res = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=10)
+        if res.returncode == 0:
+            out = res.stdout.strip().splitlines()
+            return out[-1].strip() if out else None
+    except Exception:
+        pass
+    return None
+
+
+def _maybe_heal_algo_trading(prefix: Path) -> None:
+    """Asynchronously re-enable MT5 Algo Trading with a cooldown."""
+    global _LAST_HEAL_TS, _HEAL_IN_FLIGHT
+    now = time.monotonic()
+    with _HEAL_LOCK:
+        if _HEAL_IN_FLIGHT or (now - _LAST_HEAL_TS) < HEAL_COOLDOWN_S:
+            return
+        _LAST_HEAL_TS = now
+        _HEAL_IN_FLIGHT = True
+
+    def _run() -> None:
+        global _HEAL_IN_FLIGHT
+        try:
+            result = ensure_algo_trading(prefix)
+            if result == "toggled_on":
+                print("mt5_relay: Algo Trading was OFF while auto mode active — re-enabled MT5 Algo Trading",
+                      flush=True)
+        finally:
+            with _HEAL_LOCK:
+                _HEAL_IN_FLIGHT = False
+
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def acquire_lock(root: Path) -> bool:
@@ -106,27 +211,83 @@ def call(service: str, key: str, method: str, path: str, body, body_b64) -> tupl
         return 0, ""
 
 
-def process_one_req(req_path: Path, sandbox: Path, service: str, key: str,
-                    last_ids: dict[str, int]) -> bool:
+def _should_auto_enable_algo(resp_body_text: str) -> bool:
+    """True when the service says trading is active (not manual, not paused)."""
     try:
-        request = json.loads(req_path.read_text(encoding="utf-8"))
-        rid = int(request.get("id", 0))
+        data = json.loads(resp_body_text)
+    except Exception:
+        return False
+    if not isinstance(data, dict):
+        return False
+    mode = str(data.get("mode", "auto")).strip().lower()
+    if mode == "manual":
+        return False
+    if bool(data.get("entries_paused", False)):
+        return False
+    return True
+
+
+def _check_service_and_heal(service: str, prefix: Path) -> None:
+    """Fallback poll when heartbeats arrive over HTTP instead of file relay."""
+    try:
+        with urllib.request.urlopen(service + "/api/state", timeout=3) as resp:
+            state = json.loads(resp.read().decode("utf-8", "replace"))
+        hb = (state or {}).get("heartbeat") or {}
+        if hb.get("algo_trading") is not False:
+            return
+        with urllib.request.urlopen(service + "/api/config", timeout=3) as resp:
+            cfg = (json.loads(resp.read().decode("utf-8", "replace")) or {}).get("config") or {}
+        if str(cfg.get("execution_mode", "auto")).strip().lower() == "manual":
+            return
+        if bool(cfg.get("entries_paused", False)):
+            return
+        _maybe_heal_algo_trading(prefix)
+    except Exception:
+        pass
+
+
+def process_one_req(req_path: Path, sandbox: Path, service: str, key: str,
+                    last_processed: dict[str, tuple[int, int]],
+                    prefix: Path | None = None) -> bool:
+    try:
+        st = req_path.stat()
+        mtime = st.st_mtime_ns
         fname = req_path.name
-        if rid != last_ids.get(fname, -1):
-            status, body = call(service, key, request.get("method", "POST"),
-                                request.get("path", "/"),
-                                request.get("body"), request.get("body_b64"))
-            flat = body.replace("\r", " ").replace("\n", " ")
-            # Derive corresponding response file name from request file name:
-            # xau_relay_req.json -> xau_relay_resp.json
-            # xau_relay_req_BTCUSD.json -> xau_relay_resp_BTCUSD.json
-            suffix = fname[len(RELAY_REQ.replace(".json", "")):-len(".json")]
-            resp_name = f"xau_relay_resp{suffix}.json"
-            tmp = sandbox / (resp_name + ".tmp")
-            tmp.write_text(f"{rid} {status}\n{flat}\n", encoding="utf-8")
-            os.replace(tmp, sandbox / resp_name)  # atomic: EA never reads a partial file
-            last_ids[fname] = rid
-            return True
+        suffix = fname[len(RELAY_REQ.replace(".json", "")):-len(".json")]
+        resp_name = f"xau_relay_resp{suffix}.json"
+        resp_file = sandbox / resp_name
+
+        raw = req_path.read_text(encoding="utf-8").strip()
+        if not raw:
+            return False
+        request = json.loads(raw)
+        rid = int(request.get("id", 0))
+
+        last = last_processed.get(fname)
+        if last is not None and (last[0] == mtime or last[1] == rid):
+            return False
+
+        req_path_str = request.get("path", "/")
+        req_body = request.get("body")
+        status, body = call(service, key, request.get("method", "POST"),
+                            req_path_str,
+                            req_body, request.get("body_b64"))
+        flat = body.replace("\r", " ").replace("\n", " ")
+        tmp = sandbox / (resp_name + ".tmp")
+        tmp.write_text(f"{rid} {status}\n{flat}\n", encoding="utf-8")
+        os.replace(tmp, resp_file)  # atomic: EA never reads a partial file
+        last_processed[fname] = (mtime, rid)
+
+        if (
+            prefix is not None
+            and req_path_str == "/heartbeat"
+            and status == 200
+            and isinstance(req_body, dict)
+            and req_body.get("algo_trading") is False
+            and _should_auto_enable_algo(body)
+        ):
+            _maybe_heal_algo_trading(prefix)
+        return True
     except Exception:
         pass
     return False
@@ -139,14 +300,25 @@ def serve(prefix: Path, service: str, key: str, once: bool = False,
         print(f"mt5_relay: no MQL5/Files sandbox found", file=sys.stderr)
         return 1
     print(f"mt5_relay: watching {sandbox} -> {service}", flush=True)
-    last_ids: dict[str, int] = {}
+    last_processed: dict[str, tuple[int, int]] = {}
+    last_relay_hb_ts = 0.0
+    last_fallback_ts = 0.0
     while True:
         try:
             for req_file in list(sandbox.glob("xau_relay_req*.json")):
                 if not req_file.name.endswith(".tmp"):
-                    handled = process_one_req(req_file, sandbox, service, key, last_ids)
-                    if handled and once:
-                        return 0
+                    handled = process_one_req(req_file, sandbox, service, key,
+                                              last_processed, prefix=prefix)
+                    if handled:
+                        last_relay_hb_ts = time.monotonic()
+                        if once:
+                            return 0
+            now = time.monotonic()
+            if (not once
+                    and (now - last_relay_hb_ts) >= FALLBACK_POLL_S
+                    and (now - last_fallback_ts) >= FALLBACK_POLL_S):
+                last_fallback_ts = now
+                _check_service_and_heal(service, prefix)
         except Exception:
             pass                                    # never die: the EA must keep trading
         time.sleep(POLL_S)

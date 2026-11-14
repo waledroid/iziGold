@@ -19,6 +19,8 @@ from app.tg.formatters import (
     _format_report,
     _format_stats,
     _format_status,
+    format_grid_table,
+    format_kv_table,
     format_pinned_help,
 )
 from app.tg.keyboards import TRADE_KB, kb
@@ -61,27 +63,27 @@ def _handle_asset_toggle(app, symbol: str, stop: bool):
 
         # Check if positions exist to liquidate
         open_positions = getattr(hb, "positions", []) if hb else []
-        liquidated_msg = ""
         if open_positions:
             last_entry = db.last_executed_entry() if db else None
             dir_str = last_entry["direction"] if last_entry else "BUY"
             price = getattr(hb, "bar_c", 0.0) or 0.0
-            pid = db.create_proposal("exit", dir_str, strat_id, price, None) if db else 0
+            pid = db.create_proposal("exit", dir_str, strat_id, price, None, symbol=symbol) if db else 0
             if pid and db:
                 db.set_proposal_status(pid, "approved", expected="pending")
-            liquidated_msg = f"• Liquidating {len(open_positions)} open position(s)\n"
+            pos_desc = f"Liquidating {len(open_positions)} open position(s)"
         else:
-            liquidated_msg = "• Positions: Already flat (0 open)\n"
+            pos_desc = "Already flat (0 open)"
 
         xau_p = db.entries_paused("XAUUSD") if db else False
         btc_p = db.entries_paused("BTCUSD") if db else False
 
-        text = (
-            f"⏹️ {badge} HALTED & SECURED\n"
-            f"{liquidated_msg}"
-            f"• Safety: Auto-entries PAUSED\n\n"
-            f"Tap [ {btn_label}: ▶️ PLAY ] to resume."
-        )
+        head = f"⏹️ {badge} HALTED & SECURED"
+        pairs = [
+            ("Positions", pos_desc),
+            ("Safety", "Auto-entries PAUSED"),
+            ("Control", f"Tap [ {btn_label}: ▶️ PLAY ] to resume"),
+        ]
+        text = f"{head}\n\n{format_kv_table(pairs, 'Item', 'Status')}"
         return (text, MAIN_MENU_REPLY_KB(xau_paused=xau_p, btc_paused=btc_p))
     else:
         if db:
@@ -90,11 +92,13 @@ def _handle_asset_toggle(app, symbol: str, stop: bool):
         xau_p = db.entries_paused("XAUUSD") if db else False
         btc_p = db.entries_paused("BTCUSD") if db else False
 
-        text = (
-            f"▶️ {badge} RESUMED\n"
-            f"• Strategy: {strat_id}\n"
-            f"• Mode: AUTO · Entries active & armed"
-        )
+        head = f"▶️ {badge} RESUMED"
+        pairs = [
+            ("Strategy", strat_id),
+            ("Mode", "AUTO"),
+            ("Safety", "Entries active & armed"),
+        ]
+        text = f"{head}\n\n{format_kv_table(pairs, 'Item', 'Status')}"
         return (text, MAIN_MENU_REPLY_KB(xau_paused=xau_p, btc_paused=btc_p))
 
 
@@ -188,15 +192,18 @@ def _cmd_news(app, parts, redacted):
         except Exception:
             pass
 
+    head = f"📰 High-Impact News (USD, ±{radius}m blackout)"
     if not events:
         if latest is None or time.time() - latest[0] > _EA_CONNECTED_MAX_AGE_S:
             return "EA not connected — no calendar feed"
-        return ("no high-impact USD events in the next 24 h — "
-                "no news blackouts ahead")
-    lines = [f"📰 High-impact USD events ({source}, entries frozen ±{radius}m around each):"]
+        return f"{head}\n\nNo high-impact USD events in the next 24 h."
+
+    headers = ["Event", "When", "Impact"]
+    rows = []
     for e in sorted(events, key=lambda e: e.in_s):
-        lines.append(f"• in {_fmt_countdown(e.in_s)} — {e.name}")
-    return "\n".join(lines)
+        rows.append([e.name, f"in {_fmt_countdown(e.in_s)}", f"±{radius}m"])
+    table = format_grid_table(headers, rows)
+    return f"{head}\n\n{table}"
 
 
 def _manual_entry_guard(app, db, symbol: str = "") -> str | None:
@@ -256,10 +263,15 @@ def _cmd_trade(app, parts, redacted):
         _, hb = app.state.latest_heartbeat
         price = getattr(hb, "bar_c", 0.0) or 0.0
         mode = (getattr(hb, "entry_mode", "") or "?").upper()
-        text = (f"📥 Manual entry — XAUUSD @ {price:.2f}\n"
-                f"{hb.active_strategy} · {mode} mode\n"
-                "Tap a direction — opens on the next heartbeat, then managed "
-                "like any EA trade (stop, exits, alerts).")
+        head = f"📥 Manual Entry — XAUUSD @ {price:.2f}"
+        pairs = [
+            ("Strategy", str(hb.active_strategy)),
+            ("Entry Mode", f"{mode} mode"),
+            ("Execution", "Opens on next heartbeat"),
+        ]
+        text = (f"{head}\n\n"
+                f"{format_kv_table(pairs, 'Parameter', 'Value')}\n\n"
+                "Tap a direction below:")
         return (text, TRADE_KB(multi_asset=False))
 
     why = _manual_entry_guard(app, app.state.db)
@@ -279,17 +291,43 @@ def _cmd_trade(app, parts, redacted):
         else:
             gold_price = getattr(hb, "bar_c", 0.0) or 0.0
 
-    prices = []
+    head = "⚡ Instant Manual Order Deck"
+    pairs = []
     if gold_price > 0:
-        prices.append(f"🥇 Gold: ${gold_price:.2f}")
+        pairs.append(("🥇 Gold", f"${gold_price:.2f}"))
     if btc_price > 0:
-        prices.append(f"₿ BTC: ${btc_price:,.1f}")
-    prices_line = "  ·  ".join(prices) if prices else "Real-time rates active"
+        pairs.append(("₿ BTC", f"${btc_price:,.1f}"))
+    if not pairs:
+        pairs.append(("Rates", "Active"))
 
-    text = (f"⚡ Instant Manual Order Deck\n"
-            f"{prices_line}\n\n"
+    text = (f"{head}\n\n"
+            f"{format_kv_table(pairs, 'Asset', 'Price')}\n\n"
             "Select asset & direction to execute on next heartbeat:")
     return (text, TRADE_KB(multi_asset=True))
+
+
+def _cmd_chart(app, parts: list[str], redacted: bool = False) -> tuple[str, dict] | str:
+    """Show the live chart reference and asset switcher."""
+    from app.tg.keyboards import CHART_INLINE_KB
+    target_sym = "BTCUSD" if len(parts) > 1 and "btc" in parts[1].lower() else "XAUUSD"
+    tf = "M15"
+    if len(parts) > 2 and parts[2].upper() in ("M5", "5"):
+        tf = "M5"
+    return (f"📈 Live chart for {target_sym} ({tf}). Tap below to switch assets or launch webapp.",
+            CHART_INLINE_KB(target_sym, tf))
+
+
+def _cmd_alert(app, parts: list[str], redacted: bool = False) -> tuple[str, dict] | str:
+    """View or toggle the 15-minute idle Trade Alert listener."""
+    from app.tg.formatters import _format_trade_alert
+    db = getattr(app.state, "db", None)
+    if len(parts) > 1 and db is not None and hasattr(db, "set_kv"):
+        arg = parts[1].strip().lower()
+        if arg in ("on", "enable", "start", "1", "true"):
+            db.set_kv("trade_alert_enabled", "on")
+        elif arg in ("off", "disable", "mute", "stop", "0", "false"):
+            db.set_kv("trade_alert_enabled", "off")
+    return _format_trade_alert(app)
 
 
 class CommandSpec:
@@ -322,6 +360,8 @@ COMMANDS: dict[str, CommandSpec] = {
     "/history": CommandSpec(_cmd_history, "last 10 trade events"),
     "/channel": CommandSpec(_cmd_channel, "link/unlink the broadcast channel"),
     "/help": CommandSpec(_cmd_help, "show this reference"),
+    "/chart": CommandSpec(_cmd_chart, "live chart snapshot (switchable between Gold & BTC)"),
+    "/alert": CommandSpec(_cmd_alert, "15m idle trade alert listener (status/toggle)"),
     "/stop_xau": CommandSpec(_cmd_stop_xau, "halt gold trading & close positions"),
     "/play_xau": CommandSpec(_cmd_play_xau, "resume gold trading"),
     "/stop_btc": CommandSpec(_cmd_stop_btc, "halt bitcoin trading & close positions"),
@@ -387,10 +427,21 @@ BUTTON_COMMAND_MAP: dict[str, str] = {
     "🌐 web chart": "/chart",
     "📈 chart": "/chart",
     "chart": "/chart",
+    "📈 live chart": "/chart",
+    "live chart": "/chart",
+    "gold chart": "/chart XAUUSD",
+    "btc chart": "/chart BTCUSD",
+    "bitcoin chart": "/chart BTCUSD",
+    "/chart_btc": "/chart BTCUSD",
+    "/chart_xau": "/chart XAUUSD",
     "📷 snapshot": "/snap",
     "📷 chart": "/snap",
     "snapshot": "/snap",
     "snap": "/snap",
+    "🔔 trade alert": "/alert",
+    "trade alert": "/alert",
+    "/tradealert": "/alert",
+    "alert": "/alert",
     "menu": "/start",
     "start": "/start",
 }

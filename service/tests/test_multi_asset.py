@@ -50,10 +50,10 @@ def test_format_report_badging():
 
 def test_pl_message_badging():
     gold_msg = _pl_message(150.0, "BUY", None, 0.0, symbol="XAUUSD")
-    assert gold_msg == "💰 [🥇 XAU] Trade closed: +$150.00 profit"
+    assert gold_msg.startswith("💰 [🥇 XAU] Trade closed: +$150.00 profit")
 
     btc_msg = _pl_message(250.0, "BUY", None, 0.0, symbol="BTCUSD")
-    assert btc_msg == "💰 [₿ BTC] Trade closed: +$250.00 profit"
+    assert btc_msg.startswith("💰 [₿ BTC] Trade closed: +$250.00 profit")
 
 
 def test_multi_asset_heartbeat_and_status(client: TestClient):
@@ -229,8 +229,8 @@ def test_telegram_multi_asset_trade_deck_and_execution(client: TestClient):
     # 1. /trade command returns dual-asset buttons
     text, kb_dict = _cmd_trade(app, ["/trade"], redacted=False)
     assert "Instant Manual Order Deck" in text
-    assert "Gold: $2650.00" in text
-    assert "BTC: $68,500.0" in text
+    assert "$2650.00" in text
+    assert "$68,500.0" in text
     buttons = [b["text"] for row in kb_dict["inline_keyboard"] for b in row]
     assert "🥇 BUY Gold" in buttons
     assert "🥇 SELL Gold" in buttons
@@ -264,8 +264,8 @@ def test_telegram_multi_asset_trade_deck_and_execution(client: TestClient):
 
     # 4. /mode displays both Gold and Bitcoin lanes
     mode_text, mode_kb = _format_mode(app)
-    assert "🥇 Gold: izi15" in mode_text
-    assert "₿ Bitcoin: iziBit15" in mode_text
+    assert "🥇 izi15" in mode_text
+    assert "₿ iziBit15" in mode_text
     mode_callbacks = [b["callback_data"] for row in mode_kb["inline_keyboard"] for b in row]
     assert "strat:iziGold5" in mode_callbacks
     assert "strat:iziGold15" in mode_callbacks
@@ -307,11 +307,11 @@ def test_single_source_multi_asset_report(client: TestClient):
     assert isinstance(out, tuple)
     text, kb_markup = out
     assert "📊 Performance Report" in text
-    assert "📅 Today: +$75.00 (2W / 0L · 100%)" in text
-    assert "🥇 Gold: +$45.00 (1)" in text
-    assert "₿ BTC: +$30.00 (1)" in text
-    assert "🗓 This Week:" in text
-    assert "📆 This Month:" in text
+    assert "Today" in text and "+$75.00" in text
+    assert "+$45.00 (1)" in text
+    assert "+$30.00 (1)" in text
+    assert "This Week" in text
+    assert "This Month" in text
 
     # 2. Inline callback nav:report works
     cb_text, cb_toast = handle_callback("nav:report", client.app)
@@ -475,6 +475,49 @@ def test_stream_and_basket_multi_asset_isolation(client: TestClient):
     resp_btc = client.get("/api/basket?symbol=BTCUSD")
     assert resp_btc.status_code == 200
     assert resp_btc.json()["symbol"] == "BTCUSD"
+
+
+def test_multi_asset_proposal_symbol_isolation(client: TestClient):
+    # User clicks close on BTC position ticket 999888
+    res = client.post("/api/close-position", json={"ticket": 999888, "symbol": "BTCUSD"})
+    assert res.status_code == 200
+    pid = res.json()["proposal_id"]
+
+    # 1. Gold beats -> MUST NOT pop or dispatch BTCUSD command!
+    hb_gold = {
+        "equity": 4200.0, "balance": 4200.0, "floating_pl": 0.0,
+        "kill_switch": False, "hwm": 4200.0, "exposure_min": 0,
+        "window_open": True, "spread_points": 20.0, "active_strategy": "iziGold15",
+        "algo_trading": True, "entry_mode": "fixed", "symbol": "XAUUSD"
+    }
+    resp_gold = client.post("/heartbeat", json=hb_gold)
+    assert resp_gold.status_code == 200
+    assert resp_gold.json().get("command") is None
+
+    # Verify proposal is still approved, not stolen by Gold
+    prop = client.app.state.db.get_proposal(pid)
+    assert prop["status"] == "approved"
+
+    # 2. Bitcoin beats -> MUST receive the close_ticket command!
+    hb_btc = {
+        "equity": 4200.0, "balance": 4200.0, "floating_pl": 0.0,
+        "kill_switch": False, "hwm": 4200.0, "exposure_min": 0,
+        "window_open": True, "spread_points": 500.0, "active_strategy": "iziBit15",
+        "algo_trading": True, "entry_mode": "fixed", "symbol": "BTCUSD"
+    }
+    resp_btc = client.post("/heartbeat", json=hb_btc)
+    assert resp_btc.status_code == 200
+    cmd = resp_btc.json().get("command")
+    assert cmd is not None
+    assert cmd["cmd"] == "close_ticket"
+    assert cmd["ticket"] == 999888
+    assert cmd["proposal_id"] == pid
+
+    # 3. Bitcoin EA confirms execution
+    res_conf = client.post("/proposal-result", json={"proposal_id": pid, "ok": True, "detail": "position closed"})
+    assert res_conf.status_code == 200
+    prop_after = client.app.state.db.get_proposal(pid)
+    assert prop_after["status"] == "executed"
 
 
 

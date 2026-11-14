@@ -415,6 +415,9 @@ async def heartbeat(hb: HeartbeatRequest):
     previous = app.state.latest_heartbeat
     prev_algo_trading = previous[1].algo_trading if previous is not None else True
     app.state.latest_heartbeat = (time.time(), hb)
+    if hb.positions:
+        app.state.trade_alert_flat_since = None
+        app.state.trade_alert_last_sent = 0.0
     app.state.db.insert_heartbeat({**hb.model_dump(exclude={"positions"}),
                                    "open_count": len(hb.positions)})
     if not hasattr(app.state, "ticker_busy_symbols"):
@@ -462,13 +465,19 @@ async def heartbeat(hb: HeartbeatRequest):
     except Exception:
         pass
 
-    stored = app.state.db.get_kv("active_strategy")
+    prof = (app.state.db.get_profile() if hasattr(app.state.db, "get_profile") else {}) or {}
+    stored = app.state.db.get_kv("active_strategy") or (str(prof.get("gold_lane")).strip() if prof.get("gold_lane") else None)
     dynamic_mode = app.state.db.dynamic_strategy()
+    hb_sym = getattr(hb, "symbol", "") or "XAUUSD"
 
-    if dynamic_mode == "auto":
+    if dynamic_mode == "auto" and hb_sym.upper() == "XAUUSD":
         from app.strategy_router import strategy_router
-        rc = getattr(app.state, "recent_candles", None)
-        candles = rc.get("candles", []) if rc else []
+        series_map = getattr(app.state, "candles_by_series", {})
+        candles = series_map.get(("XAUUSD", "M15")) or series_map.get(("XAUUSD", "M5")) or []
+        if not candles:
+            rc = getattr(app.state, "recent_candles", None)
+            if rc and rc.get("symbol") == "XAUUSD":
+                candles = rc.get("candles", [])
         curr = hb.active_strategy or stored or "iziGold15"
         opt_strat, opt_reason = strategy_router.evaluate_optimal_strategy(
             candles=candles,
@@ -480,14 +489,13 @@ async def heartbeat(hb: HeartbeatRequest):
             app.state.db.set_kv("active_strategy", opt_strat)
             stored = opt_strat
 
-    hb_sym = getattr(hb, "symbol", "") or "XAUUSD"
     pending_switches = getattr(app.state, "pending_switches", {})
     switch_to = pending_switches.get(hb_sym)
     if not switch_to and hb_sym == "XAUUSD":
         if stored and hb.active_strategy != stored and "bit" not in stored.lower():
             switch_to = stored
     elif not switch_to and ("BTC" in hb_sym.upper()):
-        stored_btc = app.state.db.get_kv("active_strategy_btcusd") or "iziBit15"
+        stored_btc = app.state.db.get_kv("active_strategy_btcusd") or str(prof.get("btc_lane") or "iziBit15").strip()
         if stored_btc and hb.active_strategy != stored_btc:
             switch_to = stored_btc
     if switch_to and hb.active_strategy == switch_to:
@@ -501,7 +509,7 @@ async def heartbeat(hb: HeartbeatRequest):
             _sweep_stale_proposals(app)
         except Exception:
             pass
-        return app.state.db.pop_approved_command()
+        return app.state.db.pop_approved_command(for_symbol=hb_sym)
 
     cmd_row = await asyncio.to_thread(_hb_commands)
     command = None
@@ -514,6 +522,9 @@ async def heartbeat(hb: HeartbeatRequest):
                 target_symbol = "BTCUSD"
             elif sid in ("izi5", "izi15", "izigold5", "izigold15", "halftrend_ema_v1", "halftrend_m15_v1"):
                 target_symbol = "XAUUSD"
+        if not target_symbol:
+            target_symbol = hb_sym
+
         if cmd_row["kind"] == "entry":
             command = {"cmd": "execute", "proposal_id": cmd_row["id"],
                        "direction": cmd_row["direction"]}
@@ -521,6 +532,8 @@ async def heartbeat(hb: HeartbeatRequest):
             command = {"cmd": "reset_brake", "proposal_id": cmd_row["id"]}
         elif cmd_row["kind"] == "move_sl":
             command = {"cmd": "move_sl", "proposal_id": cmd_row["id"]}
+        elif cmd_row["kind"] == "close_half":
+            command = {"cmd": "close_half", "proposal_id": cmd_row["id"]}
         else:
             pending_tk = None
             pending_map = getattr(app.state, "pending_close_tickets", {})
@@ -550,6 +563,17 @@ async def heartbeat(hb: HeartbeatRequest):
         "type": "basket",
         "symbol": hb_sym,
         "basket": basket_data
+    })
+    broadcast_chart_event(app, {
+        "type": "pnl",
+        "symbol": hb_sym,
+        "equity": hb.equity,
+        "balance": hb.balance,
+        "floating_pl": hb.floating_pl,
+        "positions": [p.model_dump() if hasattr(p, "model_dump") else p for p in hb.positions],
+        "hwm": hb.hwm,
+        "bar_c": hb.bar_c,
+        "age_s": 0.0
     })
     return HeartbeatResponse(
         switch_to=app.state.pending_switch,
@@ -639,6 +663,17 @@ async def notify(req: NotifyRequest):
     text = req.text.strip()
     if not text:
         return {"ok": False}
+    # Strip mangled '??' prefix from MQL5 ANSI fallback if present
+    while text.startswith("?"):
+        text = text.lstrip("?").strip()
+    low = text.lower()
+    # Suppress standalone re-entry notices: re-entry wave details are built
+    # directly into the Entry chart notification so each trade produces only
+    # two notifications (Entry and Exit).
+    if ("re-entry" in low or "reentry" in low) and (
+        "same-wave" in low or "continuous" in low or "s/r breakout" in low
+    ):
+        return {"ok": True}
     tg = getattr(app.state, "telegram", None)
     if tg is not None:
         markup = None
@@ -674,14 +709,54 @@ async def last_close_ticket():
 @router.post("/trade-event")
 async def trade_event(ev: TradeEventRequest):
     app = _get_app()
+    now_ts = int(time.time())
+    ev_sym = ev.symbol or "XAUUSD"
+
+    # 1. Closed deal deduplication by unique closing deal ticket
     if ev.event == "close" and ev.ticket:
         row = app.state.db.conn.execute(
             "SELECT MIN(id) FROM trades WHERE event='close' AND ticket=?",
             (ev.ticket,)).fetchone()
         if row is not None and row[0] is not None:
             return {"id": row[0]}
+
+    # 2. Open deal deduplication for rapid re-transmissions of the same position ticket
+    if ev.event == "open" and ev.ticket:
+        row = app.state.db.conn.execute(
+            "SELECT MIN(id) FROM trades WHERE event='open' AND ticket=? AND symbol=? "
+            "AND ABS(price - ?) < 0.001 AND ABS(ts - ?) <= 5",
+            (ev.ticket, ev_sym, ev.price, now_ts)).fetchone()
+        if row is not None and row[0] is not None:
+            return {"id": row[0]}
+
+    # 3. Aggregate close deduplication (ticket=0 from CloseAll/reversal exit) in rapid succession
+    if ev.ticket == 0:
+        row = app.state.db.conn.execute(
+            "SELECT MIN(id) FROM trades WHERE event=? AND ticket=0 AND symbol=? AND strategy_id=? "
+            "AND direction=? AND reason=? AND ABS(price - ?) < 0.001 AND ABS(lots - ?) < 0.001 AND ABS(ts - ?) <= 5",
+            (ev.event, ev_sym, ev.strategy_id, ev.direction, ev.reason, ev.price, ev.lots, now_ts)
+        ).fetchone()
+        if row is not None and row[0] is not None:
+            return {"id": row[0]}
+
     trade_id = app.state.db.insert_trade(ev.model_dump())
     ev_sym = ev.symbol or "XAUUSD"
+    if ev.event == "open":
+        if not hasattr(app.state, "pending_open_trade") or not isinstance(app.state.pending_open_trade, dict):
+            app.state.pending_open_trade = {}
+        app.state.pending_open_trade[ev_sym.upper()] = (time.time(), trade_id)
+    elif ev.event == "add":
+        from app.ticker import refresh_ticker_on_add
+        try:
+            await asyncio.to_thread(refresh_ticker_on_add, app, ev)
+        except Exception:
+            pass
+    elif ev.event == "close" and not ev.final:
+        from app.ticker import refresh_ticker_on_leg_close
+        try:
+            await asyncio.to_thread(refresh_ticker_on_leg_close, app, ev)
+        except Exception:
+            pass
     broadcast_chart_event(app, {
         "type": "trade",
         "symbol": ev_sym,
@@ -741,10 +816,43 @@ async def screenshot(event: int, request: Request):
                 " COALESCE(sl, 0.0), COALESCE(tp, 0.0)"
                 " FROM trades WHERE id=?", (event,)).fetchone()
             if row is not None and row[0] == "open":
-                caption = _trade_caption(*row)
+                import types as _types
+                from app.ticker import bind_entry_photo_ticker, format_ticker
+                base_caption = _trade_caption(*row)
+                sym = (row[12] or "XAUUSD").upper()
+                pending_map = getattr(app.state, "pending_open_trade", None)
+                if isinstance(pending_map, dict):
+                    pending_map.pop(sym, None)
+                latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+                hb_tuple = latest_hbs.get(sym)
+                if hb_tuple is None and sym == "XAUUSD":
+                    hb_tuple = getattr(app.state, "latest_heartbeat", None)
+                hb_obj = hb_tuple[1] if hb_tuple is not None else None
+                pos_list = list(getattr(hb_obj, "positions", None) or [])
+                if not pos_list:
+                    pos_list = [_types.SimpleNamespace(
+                        ticket=0, direction=row[1], lots=row[2],
+                        open_price=row[3], sl=row[14], profit=0.0, symbol=sym,
+                    )]
+                hb_snap = _types.SimpleNamespace(
+                    symbol=sym,
+                    equity=float(getattr(hb_obj, "equity", 0.0) or 0.0),
+                    floating_pl=round(sum(float(getattr(p, "profit", 0.0) or 0.0) for p in pos_list), 2),
+                    positions=pos_list,
+                )
+                try:
+                    mode = app.state.db.exec_mode()
+                except Exception:
+                    mode = "auto"
+                ts_str = time.strftime("%H:%M:%S", time.localtime())
+                live_block = format_ticker(hb_snap, mode, ts_str)
+                full_caption = f"{base_caption}\n\n{live_block}"[:1024]
                 markup = EXIT_NOW_KB(event)
-                await asyncio.to_thread(
-                    app.state.telegram.send_photo, caption, body, markup)
+                sent = await asyncio.to_thread(
+                    app.state.telegram.send_photo, full_caption, body, markup)
+                msg_id = (sent or {}).get("result", {}).get("message_id")
+                if msg_id is not None:
+                    bind_entry_photo_ticker(app, sym, int(msg_id), int(event), base_caption, full_caption)
         except Exception:
             pass
     return {"saved": str(file_path)}

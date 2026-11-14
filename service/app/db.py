@@ -71,6 +71,7 @@ _PROFILE_SCHEMA = """CREATE TABLE IF NOT EXISTS profile (
   experience_level TEXT, risk_ack INTEGER,
   created_ts INTEGER, updated_ts INTEGER, risk_ack_ts INTEGER,
   ngrok_authtoken TEXT, ngrok_domain TEXT, miniapp_direct_link TEXT,
+  gold_lane TEXT DEFAULT 'iziGold15',
   btc_symbol TEXT, btc_risk_pct REAL, btc_lane TEXT, btc_enabled INTEGER DEFAULT 1,
   timezone TEXT DEFAULT 'Europe/Paris'
 )"""
@@ -93,7 +94,8 @@ _PROPOSALS_SCHEMA = """CREATE TABLE IF NOT EXISTS proposals (
   status TEXT NOT NULL DEFAULT 'pending',
   tg_message_id INTEGER,
   decided_ts INTEGER,
-  executed_ts INTEGER
+  executed_ts INTEGER,
+  symbol TEXT DEFAULT ''
 )"""
 
 _CANDLES_SCHEMA = """CREATE TABLE IF NOT EXISTS candles (
@@ -302,6 +304,7 @@ class SignalDb(
             ("ngrok_authtoken", "TEXT"),
             ("ngrok_domain", "TEXT"),
             ("miniapp_direct_link", "TEXT"),
+            ("gold_lane", "TEXT DEFAULT 'iziGold15'"),
             ("btc_symbol", "TEXT DEFAULT 'BTCUSD'"),
             ("btc_risk_pct", "REAL DEFAULT 0.5"),
             ("btc_lane", "TEXT DEFAULT 'iziBit15'"),
@@ -378,6 +381,12 @@ class SignalDb(
         if "symbol" not in trade_cols:
             try:
                 self.conn.execute("ALTER TABLE trades ADD COLUMN symbol TEXT DEFAULT 'XAUUSD'")
+            except sqlite3.OperationalError:
+                pass
+        prop_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(proposals)").fetchall()}
+        if "symbol" not in prop_cols:
+            try:
+                self.conn.execute("ALTER TABLE proposals ADD COLUMN symbol TEXT DEFAULT ''")
             except sqlite3.OperationalError:
                 pass
         self.conn.execute(

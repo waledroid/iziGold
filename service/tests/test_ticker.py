@@ -390,3 +390,125 @@ def test_deleted_live_message_is_forgotten_and_reposted(tmp_path):
     assert app.state.ticker.owner_msg_id is None          # forgotten
     ticker_tick(app, _hb([_pos(profit=30.0)]), now=1000.0 + 2 * TICKER_MIN_EDIT_S + 2)
     assert len(gt.of("sendMessage")) == 1                 # reposted fresh
+
+
+def test_format_ticker_no_duplicate_floating_and_market_logo():
+    hb_xau = types.SimpleNamespace(
+        symbol="XAUUSD",
+        equity=4108.65,
+        floating_pl=7.20,
+        positions=[_pos(direction="SELL", lots=0.03, price=4125.19, profit=7.20)],
+    )
+    txt_xau = format_ticker(hb_xau, "auto", "07:45:00")
+    assert txt_xau.startswith("🥇 LIVE — SELL basket (auto)")
+    assert "Floating" not in txt_xau
+    assert txt_xau.count("+$7.20") == 1
+    assert "SELL 0.03 @ 4125.19" in txt_xau
+
+    hb_btc_pyr = types.SimpleNamespace(
+        symbol="BTCUSD",
+        equity=4120.00,
+        floating_pl=10.50,
+        positions=[
+            _pos(direction="BUY", lots=0.03, price=74500.0, profit=8.00),
+            _pos(direction="BUY", lots=0.01, price=74800.0, profit=2.50),
+        ],
+    )
+    txt_btc = format_ticker(hb_btc_pyr, "auto", "07:46:00")
+    assert txt_btc.startswith("₿ LIVE — BUY basket (auto)")
+    assert "🔺 ADD #1 0.01 @ 74800" in txt_btc
+    assert "Total P/L" in txt_btc
+    assert "+$10.50" in txt_btc
+
+
+def test_entry_photo_ticker_edits_caption_in_place_with_pyramid_adds():
+    from app.ticker import bind_entry_photo_ticker
+    from app.trade_report import _trade_caption
+
+    app, t = _app()
+    base_cap = _trade_caption(
+        "open", "SELL", 0.03, 4125.19, "same SELL wave of 09:15 re-entry", 0.0,
+        symbol="XAUUSD", strategy_id="iziGold15", sl=4139.94,
+    )
+    assert base_cap.startswith("🥇 🔴 Same SELL wave of 09:15 re-entry")
+
+    hb1 = types.SimpleNamespace(
+        symbol="XAUUSD",
+        equity=4102.18,
+        floating_pl=0.45,
+        positions=[_pos(direction="SELL", lots=0.03, price=4125.19, profit=0.45)],
+    )
+    initial_full = f"{base_cap}\n\n{format_ticker(hb1, 'auto', '09:15:05')}"
+    bind_entry_photo_ticker(app, "XAUUSD", msg_id=501, trade_id=42,
+                            base_caption=base_cap, full_caption=initial_full)
+
+    # Next heartbeat with pyramid add edits the photo caption in-place (no new sendMessage!)
+    hb2 = types.SimpleNamespace(
+        symbol="XAUUSD",
+        equity=4112.00,
+        floating_pl=9.50,
+        positions=[
+            _pos(direction="SELL", lots=0.03, price=4125.19, profit=7.50),
+            _pos(direction="SELL", lots=0.01, price=4120.00, profit=2.00),
+        ],
+    )
+    ticker_tick(app, hb2, now=time.time() + TICKER_MIN_EDIT_S + 2)
+    assert t.of("sendMessage") == []
+    cap_edits = t.of("editMessageCaption")
+    assert len(cap_edits) == 1
+    edited_caption = cap_edits[0][1]["caption"]
+    assert "🥇 🔴 Same SELL wave of 09:15 re-entry" in edited_caption
+    assert "🥇 LIVE — SELL basket (auto)" in edited_caption
+    assert "🔺 ADD #1 0.01 @ 4120" in edited_caption
+    assert "Total P/L" in edited_caption
+
+
+def test_refresh_ticker_on_add_and_leg_close_zero_delay():
+    from app.ticker import bind_entry_photo_ticker, refresh_ticker_on_add, refresh_ticker_on_leg_close
+    from app.trade_report import _trade_caption
+
+    app, t = _app()
+    base_cap = _trade_caption(
+        "open", "SELL", 0.03, 4125.19, "signal SELL", 0.0,
+        symbol="XAUUSD", strategy_id="iziGold15", sl=4135.19,
+    )
+    p0 = types.SimpleNamespace(ticket=100, direction="SELL", lots=0.03, open_price=4125.19, sl=4135.19, profit=2.0, symbol="XAUUSD")
+    hb0 = types.SimpleNamespace(symbol="XAUUSD", equity=4105.0, floating_pl=2.0, positions=[p0])
+    app.state.latest_heartbeats = {"XAUUSD": (time.time(), hb0)}
+    initial_full = f"{base_cap}\n\n{format_ticker(hb0, 'auto', '09:15:05')}"
+    bind_entry_photo_ticker(app, "XAUUSD", msg_id=601, trade_id=50,
+                            base_caption=base_cap, full_caption=initial_full)
+
+    # 1. Pyramid Add #1 (0.10 lots) arrives immediately (<1s later)
+    ev_add1 = types.SimpleNamespace(
+        symbol="XAUUSD", event="add", direction="SELL", lots=0.10,
+        price=4123.50, sl=4125.19, ticket=101,
+    )
+    refresh_ticker_on_add(app, ev_add1, now=time.time() + 0.5)
+    cap_edits = t.of("editMessageCaption")
+    assert len(cap_edits) == 1
+    assert "🔺 ADD #1 0.1 @ 4123.5" in cap_edits[-1][1]["caption"]
+
+    # 2. Pyramid Add #2 (0.10 lots) arrives immediately
+    ev_add2 = types.SimpleNamespace(
+        symbol="XAUUSD", event="add", direction="SELL", lots=0.10,
+        price=4121.80, sl=4123.50, ticket=102,
+    )
+    refresh_ticker_on_add(app, ev_add2, now=time.time() + 1.0)
+    cap_edits = t.of("editMessageCaption")
+    assert len(cap_edits) == 2
+    assert "🔺 ADD #1 0.1 @ 4123.5" in cap_edits[-1][1]["caption"]
+    assert "🔺 ADD #2 0.1 @ 4121.8" in cap_edits[-1][1]["caption"]
+
+    # 3. 0.50 ATR harvest (or internal SL) closes Add #2 and Add #1 (final=False), retaining 0.03
+    ev_close2 = types.SimpleNamespace(symbol="XAUUSD", event="close", ticket=102, final=False)
+    refresh_ticker_on_leg_close(app, ev_close2, now=time.time() + 1.2)
+    ev_close1 = types.SimpleNamespace(symbol="XAUUSD", event="close", ticket=101, final=False)
+    refresh_ticker_on_leg_close(app, ev_close1, now=time.time() + 1.3)
+    cap_edits = t.of("editMessageCaption")
+    assert len(cap_edits) == 4
+    final_live_cap = cap_edits[-1][1]["caption"]
+    assert "🔺 ADD #" not in final_live_cap
+    assert "SELL 0.03 @ 4125.19" in final_live_cap
+
+

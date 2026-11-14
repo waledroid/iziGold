@@ -98,7 +98,8 @@ private:
    bool FileRelay(string method, string path, string body, string bodyB64,
                   string &out, bool &ok)
      {
-      long id = ++m_nextId;
+      static long s_globalId = 0;
+      long id = ++s_globalId;
       string req = "{\"id\":" + (string)id + ",\"method\":\"" + method +
                    "\",\"path\":\"" + path + "\"";
       if(bodyB64 != "") req += ",\"body_b64\":\"" + bodyB64 + "\"}";
@@ -137,6 +138,7 @@ private:
                if(gotId == id)
                  {
                   FileDelete(targetResp);
+                  FileDelete(targetReq);
                   ok = (status == 200);
                   out = (ok ? payload : "");
                   return true;                              // a real answer, ok or not

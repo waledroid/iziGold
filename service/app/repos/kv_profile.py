@@ -9,7 +9,7 @@ PROFILE_FIELDS = ["name", "email", "phone", "telegram_bot_token",
                   "profit_target_pct", "broker_name", "account_login",
                   "account_type", "risk_ack",
                   "ngrok_authtoken", "ngrok_domain", "miniapp_direct_link",
-                  "btc_symbol", "btc_risk_pct", "btc_lane", "btc_enabled",
+                  "gold_lane", "btc_symbol", "btc_risk_pct", "btc_lane", "btc_enabled",
                   "timezone", "window_start_hour", "window_end_hour"]
 
 CORE_PROFILE_FIELDS = ["name", "email", "phone", "telegram_bot_token",
@@ -109,7 +109,7 @@ class KvProfileRepoMixin:
         return {
             "execution_mode": self.exec_mode(),
             "entry_mode": self.entry_mode(),
-            "active_strategy": self.get_kv("active_strategy") or "",
+            "active_strategy": self.get_kv("active_strategy") or str(profile.get("gold_lane") or "iziGold15").strip(),
             "dynamic_strategy": self.dynamic_strategy(),
             "entries_paused": self.entries_paused(),
             "ai_enabled": self.ai_enabled(),
@@ -126,6 +126,7 @@ class KvProfileRepoMixin:
             "timezone": str(profile.get("timezone") or "Europe/Paris").strip(),
             "max_daily_exposure_min": number("max_daily_exposure_min", 0, int),
             "allow_live_trading": True,
+            "gold_lane": str(profile.get("gold_lane") or "iziGold15").strip(),
             "btc_symbol": str(profile.get("btc_symbol") or "BTCUSD").strip(),
             "btc_risk_pct": number("btc_risk_pct", 0.5, float),
             "btc_lane": str(profile.get("btc_lane") or "iziBit15").strip(),

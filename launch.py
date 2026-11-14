@@ -365,7 +365,7 @@ def make_chart_chr(symbol: str, desc: str, period_size: int, chart_id: int = 130
         f"period_type=0\r\n"
         f"period_size={period_size}\r\n"
         f"digits=2\r\n"
-        f"scale=8\r\n"
+        f"scale=4\r\n"
         f"mode=1\r\n"
         f"fore=0\r\n"
         f"grid=0\r\n"
@@ -901,6 +901,67 @@ def is_relay_running() -> bool:
     return False
 
 
+def tile_mt5_windows(system: str) -> bool:
+    """Arranges MT5 chart windows side-by-side using Alt+W then V (Tile Vertically)."""
+    if system != "Linux":
+        return False
+    try:
+        import ctypes
+        from ctypes import c_uint, c_ulong, c_char_p, POINTER, byref
+
+        x11 = ctypes.CDLL("libX11.so.6")
+        xtst = ctypes.CDLL("libXtst.so.6")
+        display = x11.XOpenDisplay(None)
+        if not display:
+            return False
+
+        root = x11.XDefaultRootWindow(display)
+        parent = c_ulong()
+        children = POINTER(c_ulong)()
+        nchildren = c_uint()
+        x11.XQueryTree(display, root, byref(c_ulong()), byref(parent), byref(children), byref(nchildren))
+
+        target_win = None
+        name_p = c_char_p()
+        for i in range(nchildren.value):
+            w = children[i]
+            x11.XFetchName(display, c_ulong(w), byref(name_p))
+            if name_p.value:
+                name = name_p.value.decode("utf-8", errors="ignore")
+                if "ICMarkets" in name or "MetaTrader" in name or "terminal64" in name:
+                    target_win = w
+                    break
+
+        if target_win:
+            x11.XSetInputFocus(display, c_ulong(target_win), 2, 0)
+            x11.XFlush(display)
+            time.sleep(0.3)
+
+            alt_kc = x11.XKeysymToKeycode(display, x11.XStringToKeysym(b"Alt_L"))
+            w_kc = x11.XKeysymToKeycode(display, x11.XStringToKeysym(b"w"))
+            v_kc = x11.XKeysymToKeycode(display, x11.XStringToKeysym(b"v"))
+
+            # Press Alt+W (open Window menu)
+            xtst.XTestFakeKeyEvent(display, alt_kc, True, 0)
+            xtst.XTestFakeKeyEvent(display, w_kc, True, 0)
+            xtst.XTestFakeKeyEvent(display, w_kc, False, 0)
+            xtst.XTestFakeKeyEvent(display, alt_kc, False, 0)
+            x11.XFlush(display)
+            time.sleep(0.3)
+
+            # Press 'v' (Tile Vertically = side-by-side)
+            xtst.XTestFakeKeyEvent(display, v_kc, True, 0)
+            xtst.XTestFakeKeyEvent(display, v_kc, False, 0)
+            x11.XFlush(display)
+            x11.XCloseDisplay(display)
+            Progress.note("MT5 chart windows tiled side-by-side (Alt+W -> V)")
+            return True
+        x11.XCloseDisplay(display)
+    except Exception as e:
+        Progress.note(f"tile_mt5_windows non-blocking note: {e}")
+    return False
+
+
 def print_final_summary(ea_ok: bool) -> None:
     main_ok = health("http://127.0.0.1:9000/health") is not None
     mini = health("http://127.0.0.1:9101/healthz") or {}
@@ -1082,7 +1143,18 @@ def main() -> int:
     if not args.dry_run:
         ea_ok = verify_ea(args.wait, prefix)
         if ea_ok:
+            try:
+                from scripts.mt5_relay import ensure_algo_trading
+                cfg = (health("http://127.0.0.1:9000/api/config") or {}).get("config") or {}
+                if (str(cfg.get("execution_mode", "auto")).strip().lower() != "manual"
+                        and not bool(cfg.get("entries_paused", False))):
+                    algo_res = ensure_algo_trading(prefix)
+                    if algo_res == "toggled_on":
+                        Progress.note("MT5 Algo Trading was OFF — enabled automatically")
+            except Exception as exc:
+                Progress.note(f"MT5 Algo Trading check skipped: {exc}")
             seed_candles_cache(system, prefix)
+            tile_mt5_windows(system)
         if not ea_ok and terminal and _mt5_log_has_4014(prefix):
             # Deliberately NO automatic restore/restart here. Two reasons:
             #  * restarting MT5 discards any allowlist the owner just set in the

@@ -10,12 +10,18 @@ from app.repos.base import row_to_dict
 
 class ProposalRepoMixin:
     def create_proposal(self, kind: str, direction: str, strategy_id: str,
-                        price: float, signal_id: int | None) -> int:
+                        price: float, signal_id: int | None, symbol: str = "") -> int:
         with self._lock:
+            if not symbol:
+                sid = str(strategy_id).lower()
+                if "bit" in sid:
+                    symbol = "BTCUSD"
+                elif sid in ("izi5", "izi15", "izigold5", "izigold15", "halftrend_ema_v1", "halftrend_m15_v1"):
+                    symbol = "XAUUSD"
             cur = self.conn.execute(
                 "INSERT INTO proposals(created_ts, kind, direction, strategy_id,"
-                " price, signal_id) VALUES(?,?,?,?,?,?)",
-                (int(time.time()), kind, direction, strategy_id, price, signal_id))
+                " price, signal_id, symbol) VALUES(?,?,?,?,?,?,?)",
+                (int(time.time()), kind, direction, strategy_id, price, signal_id, symbol))
             self.conn.commit()
             return cur.lastrowid
 
@@ -75,12 +81,26 @@ class ProposalRepoMixin:
         row = cur.fetchone()
         return row_to_dict(cur, row)
 
-    def pop_approved_command(self) -> dict | None:
+    def pop_approved_command(self, for_symbol: str | None = None) -> dict | None:
         with self._lock:
-            cur = self.conn.execute(
-                "UPDATE proposals SET status='dispatched' "
-                "WHERE id = (SELECT id FROM proposals WHERE status='approved' ORDER BY id ASC LIMIT 1) "
-                "RETURNING *")
+            if for_symbol:
+                is_btc = "BTC" in for_symbol.upper()
+                if is_btc:
+                    where_clause = "status='approved' AND (LOWER(strategy_id) LIKE '%bit%' OR UPPER(COALESCE(symbol,'')) = 'BTCUSD')"
+                else:
+                    where_clause = "status='approved' AND (LOWER(strategy_id) NOT LIKE '%bit%' OR UPPER(COALESCE(symbol,'')) = 'XAUUSD')"
+                sql = (
+                    f"UPDATE proposals SET status='dispatched' "
+                    f"WHERE id = (SELECT id FROM proposals WHERE {where_clause} ORDER BY id ASC LIMIT 1) "
+                    f"RETURNING *"
+                )
+            else:
+                sql = (
+                    "UPDATE proposals SET status='dispatched' "
+                    "WHERE id = (SELECT id FROM proposals WHERE status='approved' ORDER BY id ASC LIMIT 1) "
+                    "RETURNING *"
+                )
+            cur = self.conn.execute(sql)
             row = cur.fetchone()
             row_dict = row_to_dict(cur, row) if row else None
             try:

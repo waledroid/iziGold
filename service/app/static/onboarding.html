@@ -275,7 +275,21 @@ button {
     </fieldset>
 
     <fieldset>
-      <legend>🪙 Bitcoin / Crypto asset (coexists with Gold)</legend>
+      <legend>🥇 Gold (XAUUSD) Strategy &amp; Timeframe</legend>
+      <div class="row">
+        <div>
+          <label>Gold Operational Strategy &amp; Timeframe</label>
+          <select name="gold_lane">
+            <option value="iziGold15" selected>iziGold15 (M15 Trend Ride — Recommended)</option>
+            <option value="iziGold5">iziGold5 (M5 Quick Momentum)</option>
+          </select>
+        </div>
+      </div>
+      <p class="note" style="margin-top:8px;">Manual operational timeframe. The EA locks strictly to this lane so execution always mirrors the chart you see without automatic router shifts.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>🪙 Bitcoin (BTCUSD) Strategy &amp; Timeframe</legend>
       <div class="row">
         <div>
           <label>Broker BTC symbol</label>
@@ -288,7 +302,7 @@ button {
       </div>
       <div class="row" style="margin-top:10px;">
         <div>
-          <label>Default BTC strategy lane</label>
+          <label>Bitcoin Operational Strategy &amp; Timeframe</label>
           <select name="btc_lane">
             <option value="iziBit15" selected>iziBit15 (M15 Trend Ride — Recommended)</option>
             <option value="iziBit5">iziBit5 (M5 Quick Momentum)</option>
@@ -299,7 +313,7 @@ button {
           <label for="btc_en" style="margin:0; font-weight:normal; cursor:pointer;">Enable Bitcoin trading</label>
         </div>
       </div>
-      <p class="note" style="margin-top:8px;">Runs on your existing MT5 account. Auto-spawns an M5 chart with magic number 20260730.</p>
+      <p class="note" style="margin-top:8px;">Runs on your existing MT5 account with magic number 20260730.</p>
     </fieldset>
 
     <fieldset>

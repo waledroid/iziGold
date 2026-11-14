@@ -139,6 +139,20 @@ and 1.5R targets, while counter-macro trades use 0.5x risk and 1.0R scalp target
 Bitcoin trading operates 24/7/365 without server hour restrictions, and the cockpit/Telegram snapshot auto-routes
 to Bitcoin whenever Gold is closed (weekends and Monday-Friday 22:00 - 04:00 server).
 
+**Telegram Mini-App Cockpit Redesign (2026-11-10):** The Telegram mini-app (`service/app/static/miniapp.html` served at `127.0.0.1:9101`)
+features a unified mobile trading cockpit matching the desktop institutional webapp:
+1. **Context-Aware Tabbed UI:** Switching between `🥇 Gold` (`XAUUSD`) and `₿ Bitcoin` (`BTCUSD`) dynamically swaps all interface context:
+   live rates, lightweight chart candles, indicators, active positions list, and deals & history feed.
+2. **Dedicated Timeframe Selector:** Restricted strictly to `⏱ M5` and `⏱ M15` buttons, with full indicator overlays (HalfTrend,
+   EMA 9/21/55/200, S/R lines, dynamic Long/Short Risk-Reward 0.5R/1.0R tool box, and Preview).
+3. **Formatted Deals & History:** Displays a 3-card mobile summary row (`TODAY`, `THIS WEEK`, `THIS MONTH` P/L and win rates)
+   followed by responsive deal cards with session, timestamp, lots, and close reasons (replacing horizontal unreadable tables).
+4. **Execution Dock with FLAT / STOP Button:** Provides one-touch lot sizing pills (`0.01` to `0.10`) and 3 direct action buttons:
+   `▲ BUY <lot>`, `▼ SELL <lot>`, and `🛑 FLAT` (which closes all open positions for the active tab market).
+5. **Backend Resilience & Database Fallback:** The mini-app server (`miniapp.py`) bridges to the main service (`miniapp_bridge.py`)
+   for live snapshots and owner-authenticated execution, and seamlessly falls back to SQLite candles when the host MT5 bridge
+   under Wine is reconnecting or serving Bitcoin.
+
 **Heartbeat interval is SERVICE-AUTHORITATIVE (2026-09-20):** MT5 preserves a
 chart EA's SAVED input values across recompiles, so changing the `HeartbeatSec`
 source default does nothing to a running instance — a live EA kept beating at
@@ -732,7 +746,8 @@ Quiet by default: only proposals, executions, failures, command replies.
 - **MANUAL mode**: entry proposals with 🟢 Take / 🔴 Skip (valid while the
   strategy holds the stance; expiry edits ⌛); approved → command via
   heartbeat (exactly-once: `pop_approved_command` is atomic UPDATE…RETURNING
-  + commit; approval TTL 120 s; dispatched-without-result reconciled after
+  + commit with symbol-level isolation: `for_symbol` prevents multi-symbol cross-popping
+  between XAUUSD and BTCUSD; approval TTL 120 s; dispatched-without-result reconciled after
   180 s). EA execution still passes all risk gates; refusals report the real
   reason. **AUTO**: trades immediately; failures notify 🚫 via `/notify`.
 - **Commands**: `/status` (session 🕒, EA connection, **Mini app line** right under it — 🟢 connected (feed Ns ago) / 🟡 up but no data (bridge?) / 🔴 down — read from the miniapp's `/healthz` via a 0.5 s urllib probe (NOT httpx: its first call costs ~700 ms of SSL/env setup, enough to delay the reply); never redacted (infra state, not an account figure), algo-trading warning),
@@ -1524,11 +1539,9 @@ paint state (zones are lane-independent); `ShowSrBoxes` input switches
 them.
 
 **The verdict.** `CStrategy::LastSrAgree()` / `LastSrTier()` (default
--1/""). Both HalfTrend lanes judge at the confirm: BUY is a WALL (0) if
-the entry sits inside a resistance box or the nearest one's bottom is
-within `SrRoomAtr` (0.3) × ATR(14, lane TF) above it; SELL mirrored
-against support. As of 2026-10-28, S/R is strictly EXIT-ONLY across all lanes (XAUUSD & BTCUSD): S/R walls never block an entry. Instead, when an open trade approaches an opposing wall within 0.3 ATR in profit: (1) if pyramid adds exist, all adds are banked and 1 base runner is retained with Breakeven stop; (2) if a single position, the trade is exited in full.
-against support. `sr_tier` names the strongest wall (H4 > H1 > M15).
+-1/""). Both HalfTrend lanes judge at the confirm and re-entry: BUY is a WALL (0) if
+the price is inside a resistance box `[z.lo, z.hi]`, within `SrRoomAtr` (0.3) × ATR before the wall (`>= z.lo - room`), or has not cleared `SrRoomAtr` past the far edge (`<= z.hi + room`); SELL mirrored
+against support (`[z.lo - room, z.hi + room]`). As of 2026-11-13, S/R wall functions actively block both initial flip entries and same-wave re-entries (`SrEnforceEntry=true` default, overridable by `sr_enforce` in profile/heartbeat). When blocked, initial flip entry is deferred until price breaks out past 0.3 ATR beyond the far edge (`CheckSrBlockClearance`). Same-wave re-entry waits until price completely leaves the 0.3 ATR radius of the wall before entering. When an open trade approaches an opposing wall within 0.3 ATR in profit, the S/R watcher monitors for reversal exits.
 Flows exactly like `rsi_agree`: UiSink → PostTradeEvent `sr_agree` +
 `sr_tier` → `TradeEventRequest` → `trades` migration → `recent_trades` →
 basket flags `sr` / `sr_tier` → mini-app history column **S/R**
@@ -3237,9 +3250,7 @@ shifted by the offset before comparing with `trades.ts` (UTC); AI
 agree/disagree only when `ai_available` and direction is
 bullish/bearish (neutral → –). Mode comes from `trades.entry_mode`
 (blank = legacy → "adr"). **Day boundaries are broker server days:
-`SERVER_UTC_OFFSET_H = 3` in `app/miniapp.py` — a hard-coded UTC+3 that
-MUST be changed when the broker flips to winter time (UTC+2), or day/month
-buckets and the signal join drift by an hour.** CSV export on both views is
+`get_broker_utc_offset_hours()` in `app/config.py` dynamically calculates the broker offset (+2 winter, +3 summer) based on the broker's US DST schedule, avoiding drift across seasonal flips.** CSV export on both views is
 client-side from the loaded rows: "⬇ CSV" builds a Blob URL + `<a
 download>` (Telegram's Android/iOS webview may silently drop it), and
 string cells starting with `= + - @` tab/CR get a leading `'` (formula-injection guard; numeric cells stay numeric); "Copy CSV" copies the same text to the clipboard (`navigator.clipboard`,
@@ -4544,3 +4555,666 @@ and §6/§7b (ops). The through-line worth remembering:
      - Recompiled `iziBot.ex5` and `XauAssistant.ex5` via MetaEditor under Wine with **0 errors and 0 warnings**.
      - All 43 strategy configuration tests passed (`test_strategy_config.py`).
      - All 812 test suite tests passed (`pytest`).
+     - All 812 test suite tests passed (`pytest`).
+
+
+# 43. Telegram Live Chart & Snapshot Recovery (2026-10-31)
+
+- **Root Cause of "Telegram chart not working"**:
+  1. **Tunnel URL Expiration**: The TryCloudflare quick tunnel generated a fresh ephemeral URL (`piano-plenty-salvation-shipped.trycloudflare.com`) following host reboot, but `service/.env` and SQLite `profile.ngrok_domain` remained pinned to the dead URL (`competitive-assumes-flags-costumes.trycloudflare.com`). Consequently, Telegram WebApp buttons directed operators to an invalid hostname (`ERR_NAME_NOT_RESOLVED`).
+  2. **Chart Snapshot Cold-Start & Series Fallback**: In `service/app/tg/service.py`, `send_photo_snapshot` relied solely on in-memory `candles_by_series` without prioritizing `M15` over `M5`, and failed immediately if in-memory bars were empty (e.g. after a restart when gold is in weekend close) instead of retrieving stored bars from SQLite.
+  3. **Data Type Mismatch**: `render_snapshot_chart` expected `c.c` attribute access and threw an unhandled exception if fed dictionaries from repository calls.
+- **Architectural Fixes**:
+  1. **Active Tunnel URL Synchronization**:
+     - Updated `service/.env` and SQLite `profile` with `https://piano-plenty-salvation-shipped.trycloudflare.com`.
+     - In `service/app/main.py`: `lifespan` automatically synchronizes `settings.miniapp_public_url` from `profile.ngrok_domain` on startup.
+     - Stopped crashing `izigold-ngrok-1` container.
+  2. **1-Click WebApp Chat Menu Button**:
+     - Implemented `TelegramClient.set_chat_menu_button(url, text)` calling Telegram API `setChatMenuButton`.
+     - Automatically registers a permanent `"📊 Live Chart"` WebApp button directly inside Telegram at bot startup.
+  3. **Reply Keyboard Native WebApp Integration**:
+     - Upgraded `MAIN_MENU_REPLY_KB` in `service/app/tg/keyboards.py` to attach `"web_app": {"url": url}` directly to `"🌐 Web Chart"`. Tapping the button launches the live interactive chart modal instantly.
+  4. **Resilient Candle Fetching & Normalization**:
+     - `send_photo_snapshot` normalizes aliases (`BTC` -> `BTCUSD`, `GOLD`/`XAU` -> `XAUUSD`).
+     - Searches for `M15` series first before `M5`, falls back to `recent_candles`, and queries `db.get_candles(sym, tf, limit=100)` when in-memory series are empty.
+     - `render_snapshot_chart` and `render_trade_chart` normalize candles to `Candle` models to support both dictionary and object formats.
+
+
+# 44. Multi-Asset S/R Wall Parity & Self-Healing Chart Render Guard (2026-11-03)
+
+- **Root Causes**:
+  1. **`iziBit` (`BTCUSD`) S/R Wall Rendering Discrepancy**:
+     - In `mt5/Include/XauAssistant/SrBoxes.mqh`, `DrawOne` capped box height to `m_maxVisualHeightPts * _Point` (`250 * 0.01 = $2.50`), which is ~0.065% of Gold's price (`~$3,850`), but only 0.003% of Bitcoin's price (`~$78,000`), collapsing `boxHi` and `boxLo` into an invisible <0.2px line on BTC charts. Additionally, `Redraw()` used a fixed `+ 1000.0` ($1,000) wrong-side distance penalty, causing wrong-side zones on BTC to rank closer than valid H4 walls `$1,500` away.
+     - In `service/app/sr_zones.py`, `sr_zones_from_db()` checked `db.latest_candle_series()` and returned `[]` whenever the latest series was `"M15"` (which is always true for `iziGold15` and `iziBit15`), and did not accept a `symbol` parameter.
+  2. **EA Randomly Losing Indicator Lines (`xau_ht_`, `xau_ema*`) While Volume Profile (`xau_vp_`) Stayed Visible**:
+     - Whenever `g_pendingSwitch` switched the active strategy, `oldActive.EnablePaint(false)` called `ClearPaint()` (wiping all `xau_ht_*` and `xau_ema*` segments while leaving `xau_vp_` untouched), and `newActive.EnablePaint(true)` did not repaint the 500-bar history because `newActive` had already latched `m_lastProcessed != 0` in shadow mode.
+     - At cold start / template attach, `CHalfTrendEmaStrategy::Evaluate()` ran its 500-bar warmup loop before `BarsCalculated(m_emaHandle)` / `BarsCalculated(m_ema200Handle)` finished calculating, latching `m_lastProcessed` with 0 drawn EMA segments.
+     - In `service/app/routers/ea.py`, `DynamicStrategyRouter` ran on `BTCUSD` heartbeats and evaluated `recent_candles` without filtering to `XAUUSD`, causing cross-symbol strategy switches on Gold.
+- **Architectural Fixes**:
+  1. **Scale-Aware S/R Boxes on MT5 & Web Cockpit (`SrBoxes.mqh`, `SrZones.mqh`, `sr_zones.py`, `dashboard.js`)**:
+     - `SrBoxes::DrawOne` scales `maxH = MathMax(m_maxVisualHeightPts * _Point, midPx * 0.00065)` with a `0.25 * maxH` floor, and `Redraw()` uses `wrongSidePenalty = MathMax(1000.0, curPrice * 10.0)` and `HasDrawnObjects()`.
+     - `sr_zones_from_db(db, cache, symbol=..., candles=...)` supports both `M5` and `M15` (`zones_from_m15`) per symbol (`XAUUSD` and `BTCUSD`), and `dashboard.js` draws the nearest `H4`/`H1`/`M15` S/R walls as 40-bar dashed rectangular outlines + price lines on both `iziGold` and `iziBit`.
+  2. **Self-Healing 500-Bar Paint Engine (`HalfTrendEma.mqh`, `Strategy.mqh`, `iziBot.mq5`, `XauAssistant.mq5`, `LabBot.mq5`)**:
+     - Added `CStrategy::EnsurePainted()`, `GetVisualStrategy()`, and `CHalfTrendEmaStrategy::RepaintHistory()` / `HasPaintedLines()`.
+     - `PaintBar()` caps painting to the 500-bar rolling window (`shift <= 500`) and strictly validates `m_prevPaintBar == iTime(_Symbol, m_tf, shift + 1)` (`DrawSeg` requires `t1 < t2`), preventing a warmup loop after `RepaintHistory()` from connecting `shift = 1` (current bar) backwards to `shift = 600` (start of chart).
+     - `EnablePaint(true)` immediately calls `RepaintHistory()`, and both `OnInit()` and the 1-second `OnTimer()` loop call `g_srZones.Update(); g_srBoxes.Redraw(); visStrat.EnsurePainted();` so any missing `HalfTrend`, `EMA`, or `S/R` lines self-heal within 1 second.
+
+
+# 45. Two-Tier Tabbed Cockpit Header & Context-Driven Hero Chart (2026-11-03)
+
+- **Architecture (`service/app/static/dashboard.html`, `dashboard.css`, `dashboard.js`)**:
+  1. **Tier 1 — Global Command Bar (`.cockpit-header-top`)**:
+     - Brand/Desk indicator (`#brandBadgeIcon`, `#activeSymbolName`, `#activeSymbolTag`), live price/spread ticker (`#livePrice`, `#spreadPill`), UTC session clock (`#session-clock`, `#session-name`), master execution mode (`AUTO`/`MAN`), `EA` & `AI` health pills, and `FLAT`, `+ ORDER`, `🎛️ Gates`, and `☰` navigation menus.
+  2. **Tier 2 — Integrated Header Concern Tab Bar (`.cockpit-header-tabs`)**:
+     - Primary Concern Tabs (`switchConcern(concern, userInitiated)`):
+       - **`🥇 Gold Desk (XAUUSD)`** (`#tabConcernGold`): displays live XAU price micro-badge (`#tabGoldPrice`) and open XAU deal count (`#tabGoldDeals`). Switches the hero chart to `XAUUSD` candles + `HalfTrend`/`EMA`/`S/R`/`VPVR`, shows only Gold lane buttons (`M15 · iziGold15`, `M5 · iziGold5`) in `#stratTabs`, and filters the 3 HUD cards and bottom dock (`Open Basket`, `Trade History`, `Signal Stream`, `Performance Matrix`) to Gold.
+       - **`₿ Bitcoin Desk (BTCUSD)`** (`#tabConcernBtc`): displays live BTC price micro-badge (`#tabBtcPrice`) and open BTC deal count (`#tabBtcDeals`). Switches the hero chart to `BTCUSD` candles + `HalfTrend`/`EMA`/`S/R`/`VPVR`, shows only Bitcoin lane buttons (`M15 · iziBit15`, `M5 · iziBit5`), and filters the HUD and bottom dock to Bitcoin.
+       - **`📈 Equity & Performance`** (`#tabConcernEquity`): displays live portfolio equity & DD% badge (`#tabEquityVal`). Switches the hero chart to the interactive **Account Equity & Realized Balance Curve** (`S.equity`, `S.balance`, plus a High-Water Mark `HWM` price line) powered by `/api/equity`, contextualizes the 3 HUD cards to Master Portfolio Equity / Combined Floating PnL / AI Calibration & Tier, and displays cross-asset portfolio tables in the bottom dock.
+
+
+# 48. Always-Trading & Trend-Resumption Block-Clear Engine (2026-11-05)
+
+- **Context & Motivation**:
+  - Previously, `CHalfTrendEmaStrategy` fired an entry strictly once at the initial flip confirmation (`m_confirmShift != 0`). Once `m_fired = true`, no further trades could ever enter for that entire trend duration until an opposite HalfTrend flip occurred.
+  - If an entry was temporarily blocked (by a scheduled news blackout, an opposing S/R wall, or pre-break flatten) or closed out in profit/loss while the macro trend remained healthy, the EA sat idle.
+  - The operator requested an **Always-Trading / Trend-Resumption Listener**: continuous trading aligned with the trend, re-entering automatically as soon as any block clears, while strictly preserving manual "Flat" / "Stop" operator priority (`entries_paused` / `g_agentPaused`).
+
+- **Architecture & Implementation (`HalfTrendEma.mqh`, `TradeManager.mqh`, `iziBot.mq5`, `LabBot.mq5`, `XauAssistant.mq5`)**:
+  1. **Continuous Trend-Resumption Evaluation**:
+     - In `CHalfTrendEmaStrategy::Evaluate()`, if `m_fired == true` and trend is active (`m_trend == 0` for BUY or `m_trend == 1` for SELL), every newly closed bar is evaluated for trend-continuation re-entry.
+     - **Trend Thesis Validation**:
+       - For BUY: `close >= emaVal`, directional closed candle (`close > open`), and clean upper wick (`oppWick < 0.75 * ATR`).
+       - For SELL: `close <= emaVal`, directional closed candle (`close < open`), and clean lower wick (`oppWick < 0.75 * ATR`).
+     - **Anti-Chase Guard**: Price distance to EMA50 must not exceed $2.5\times\text{ATR}(14)$ (`MathAbs(close - emaVal) <= 2.5 * atr`), preventing FOMO entries at extreme swing exhaustions.
+     - **S/R Wall Clearance**: Re-entry verifies room against opposing S/R zones (`m_srZones.Verdict(...) != 0`). If a wall is in the immediate path, re-entry waits until price clears the wall.
+  2. **Operator Priority & Risk Guardrails**:
+     - `TradeManager::OnSignal()` checks `g_agentPaused` / `entries_paused` first: if the operator clicks **Flat** or **Pause** in the Telegram bot or web cockpit, all auto re-entries are blocked until unpaused.
+     - Re-entries undergo standard risk gates (`CanEnter`: trading window, daily loss brake, spread limits, news guard).
+     - Stop loss is anchored to the trend extreme or buffered by standard $2.0\times\text{ATR}(14)$ to protect capital on all resumption trades.
+  3. **Verification & Fresh Compilation**:
+     - All 43 strategy configuration tests (`test_strategy_config.py`) and 17 core API tests (`test_api.py`) passed.
+     - Recompiled `iziBot.ex5`, `LabBot.ex5`, and `XauAssistant.ex5` via MetaEditor with **0 errors and 0 warnings**.
+
+
+# 49. S/R Wall Profit-Rake Sensitivity Calibration (2026-11-05)
+
+- **Context & Motivation**:
+  - `TradeManager::ManageOpen()` contains an automated S/R Wall profit rake/exit (`EnableSrExit`): when a trade advances in profit and approaches or enters an opposing Support/Resistance wall, the EA exits or rakes pyramid gains to prevent givebacks at structural turning points.
+  - Previously, `SrExitMinProfitR` required `0.7R` minimum profit before an opposing S/R wall could trigger an exit. On gold or crypto trades with wide structural stops ($1R = \$50+$), a deep swing into an opposing wall (such as price reaching `4081` at the `S H1 x1` wall during a SELL from `4099.86`) only reached $0.33R$, which failed the $0.7R$ qualification gate and deferred the exit until pre-break flatten.
+  - The operator requested lowering the minimum qualification gate to `0.3R` so the EA captures profits as soon as an opposing structural wall is struck.
+
+- **Changes Applied**:
+  - `TradeManager.mqh`: Updated `SetSrExit(..., double minProfitR = 0.3)` default.
+  - `iziBot.mq5`, `LabBot.mq5`, `XauAssistant.mq5`: Set `input double SrExitMinProfitR = 0.3`.
+  - Recompiled all `.ex5` files with MetaEditor64 (`0 errors, 0 warnings`).
+  - Gracefully restarted MT5 and verified all services and EA links.
+
+
+# 51. MT5 Chart Painting: EMA Loop-Back Straight Line Prevention & Sanitization (2026-11-06)
+
+- **Context & Bug Analysis**:
+  - In both `XAUUSD` and `BTCUSD` MT5 charts, the EA's EMA line was occasionally displaying a long straight line cutting diagonally across the entire chart, joining the beginning of the chart/window directly to the current candle position ("loop close line").
+  - **Root Cause 1 (`DrawSeg` chronometry & gap void)**:
+    - MT5's `OBJ_TREND` takes two coordinates: `(t1, v1)` and `(t2, v2)`. If `t1 > t2` (time backwards), MT5 draws the vector in reverse across hundreds of candles.
+    - `CHalfTrendEmaStrategy::DrawSeg(prefix, t1, v1, t2, v2, ...)` lacked an assertion `if (t1 >= t2) return;` and lacked a gap check (`t2 - t1 <= maxGapSec`).
+  - **Root Cause 2 (`ProcessClosedBar` replay anchor leak)**:
+    - When `RepaintHistory()` ran in `OnInit()`, `m_prevPaintBar` and `m_prevEma` were populated down to bar 1 (current bar).
+    - When the first live tick or `ProcessBar()` called `active.Evaluate()`, `m_lastProcessed` was 0, triggering the historical replay `for (int s = from; s >= 1; s--) ProcessClosedBar(s)` starting at `s = 500`.
+    - Because `m_prevPaintBar` was NOT reset to 0 at the start of `Evaluate()`, on `s = 500` `DrawSeg` was called with `t1 = m_prevPaintBar` (current bar 1) and `t2 = bt` (bar 500, beginning of chart). MT5 drew an `OBJ_TREND` connecting bar 1 backwards to bar 500, creating the "loop close straight line" across the entire chart.
+  - **Root Cause 3 (Cache collision)**:
+    - `DrawSeg` checked `if (ObjectFind(0, name) >= 0) return;` without validating whether the existing object on chart had valid forward coordinates. If a corrupt line existed, it was never corrected or removed.
+
+- **Structural Fixes Implemented (`HalfTrendEma.mqh`)**:
+  1. **Strict Chronological Invariant**:
+     - `DrawSeg`: Enforces `if (t1 >= t2) return;`.
+     - `maxGapSec = PeriodSeconds(m_tf) * 4; if (t2 - t1 > maxGapSec) return;` preventing drawing across weekend/holiday gaps or wide disconnects.
+     - If an object already exists with `exT1 >= exT2` or span exceeding `maxGapSec`, `DrawSeg` purges it immediately (`ObjectDelete(0, name)`).
+  2. **Anchor Reset on Cold-Start / Warmup Replay**:
+     - At the start of `Evaluate()` when `m_lastProcessed == 0`, `m_prevPaintBar = 0`, `m_prevHt = 0`, `m_prevEma = 0`, `m_prevEma9 = 0`, `m_prevEma21 = 0`, `m_prevEma200 = 0` are explicitly cleared to 0.
+     - `PaintBar`: Guards against non-chronological anchors: if `m_prevPaintBar != 0 && (m_prevPaintBar >= bt || (bt - m_prevPaintBar) > maxGapSec)`, anchor values are reset to current bar values.
+     - `RepaintHistory()` calls `ClearPaint()` at the top before replaying history.
+  3. **Continuous Self-Healing Sanitizer (`PurgeCorruptLines`)**:
+     - A dedicated `PurgeCorruptLines()` engine scans all `OBJ_TREND` objects starting with `"xau_"` across the active chart.
+     - If any object has `t1 >= t2` or `(t2 - t1) > maxGapSec`, it is instantly deleted from the chart.
+     - Integrated directly into `EnsurePainted()`, running automatically on every 5-second `OnTimer` housekeeping cycle.
+
+- **Verification & Deployment**:
+  - Recompiled `iziBot.mq5`, `LabBot.mq5`, and `XauAssistant.mq5` via MetaEditor under Wine with **0 errors and 0 warnings**.
+  - Verified binary freshness in MT5 terminal and data folders.
+  - Restarted MT5 via `launch.py --restart-mt5`; confirmed both `XAUUSD` and `BTCUSD` charts initialized cleanly without loop lines and file transport relay is active.
+
+
+# 52. Chart Trade Security & Timeframe Enforcement Gate (2026-11-06)
+
+- **Context & Motivation**:
+  - The operator requested strict timeframe trading security: when `iziBit15` or `iziGold15` is selected as the trade timeframe (M15), no trade signals, entries, exits, or trade modifications may ever fire from the M5 timeframe, even if an M5 chart is opened in MT5. The M5 chart must be strictly monitor-only (drawing all indicator lines, EMAs 9/21/50/55/200, HalfTrend, S/R zones, and Volume Profile).
+  - Vice versa: when M5 is selected as the trade timeframe (`iziBit5` or `iziGold5`), M5 evaluates signals and executes trades, while any opened M15 chart is strictly idle/monitor-only (rendering indicators only, no trade actions).
+
+- **Root Vulnerabilities Identified**:
+  1. **Chart Collision on Multi-Chart Open**:
+     - `OwnerKey()` was previously defined as `"XAU_OWNER_" + _Symbol`. Opening an M5 chart alongside an M15 chart on the same symbol caused the newest chart to steal ownership and force-close the other chart (`ChartClose(ChartID())`).
+     - Housekeeping previously closed any chart of the same symbol regardless of timeframe.
+  2. **Chart Period vs Configured Trade Timeframe Confusion**:
+     - In `OnInit()`, if an EA was attached to an M5 chart, it defaulted `effectiveStrat` to M5 (`iziGold5`) and evaluated M5 bars for live trading, ignoring the user's M15 setting.
+
+- **Architecture & Implementation (`iziBot.mq5`, `LabBot.mq5`, `XauAssistant.mq5`)**:
+  1. **Configured Trade Timeframe Resolution (`ResolveTradingRole`)**:
+     - Evaluates `ActiveStrategy` and `TradeTimeframe` inputs:
+       - Strategy names containing `"15"` or `TradeTimeframe == PERIOD_M15` resolve to `g_configuredTradeTf = PERIOD_M15`.
+       - Strategy names containing `"5"` or `TradeTimeframe == PERIOD_M5` resolve to `g_configuredTradeTf = PERIOD_M5`.
+     - Determines `g_isTradingChart = (Period() == g_configuredTradeTf)`.
+  2. **Timeframe-Isolated Single-Instance Ownership**:
+     - `OwnerKey()` updated to `"XAU_OWNER_" + _Symbol + "_" + EnumToString(Period())`.
+     - M15 and M5 charts have independent ownership tokens; opening an M5 chart to inspect indicators never supersedes or closes the M15 trading chart.
+     - Housekeeping closes only true duplicate charts with identical symbol AND identical timeframe (`cTf == Period()`).
+  3. **Strict Trade Security Lockdown on Monitor Charts (`ProcessBar`)**:
+     - When `!g_isTradingChart`:
+       - `active.Evaluate()` runs solely to advance indicator history.
+       - `active.EnsurePainted()` draws all indicators (HalfTrend, EMAs 9, 21, 50/55, 200).
+       - `g_srBoxes.Redraw()` draws S/R zones; `g_volumeProfile` draws Volume Profile.
+       - Visual Chart Banner: Purged completely (`ChartSetString(0, CHART_COMMENT, "")`) per operator mandate, keeping charts clean and text-free. Status logs to Experts journal tab only.
+       - Executes immediate `return`: **ZERO trade signals, ZERO entries (`OnSignal`), ZERO exits (`CloseAll`), ZERO alerts, ZERO API `/analyze` calls**.
+  4. **Telemetry & Housekeeping Isolation (`OnTimer`)**:
+     - When `!g_isTradingChart`, `OnTimer` skips `PostHeartbeat`, trade command execution (`execute`, `close_all`, `move_sl`), and pre-break flatten to prevent conflicting with the active trading chart.
+     - ATR handle in `SyncAtrToActiveLane()` syncs to `g_configuredTradeTf` on trading charts and `Period()` on monitor charts.
+
+- **Verification**:
+  - Recompiled `iziBot.mq5`, `LabBot.mq5`, and `XauAssistant.mq5` via MetaEditor under Wine: **0 errors, 0 warnings**.
+  - All 71 tests passed in `test_strategy_config.py`, `test_api.py`, and `test_multi_asset.py`.
+  - Terminal restarted cleanly with fresh binaries.
+
+
+# 53. Webapp Dual-Asset Floating PnL Panel & Unified Open Deals Dock (2026-11-06)
+
+- **Context & Motivation**:
+  - Previously, the top cockpit HUD's PnL panel and the bottom dock's "Open" deals list were scoped strictly to the selected tab concern (`_activeConcern`: if Gold was selected, it showed Gold floating PnL and Gold deals only; if Bitcoin was selected, it showed Bitcoin only).
+  - The operator requested:
+    1. Showing both `XAU` and `BTC` floating PnL values together in the top PnL panel at all times, regardless of which tab is active.
+    2. Showing all current open trades together in the "Open" deals dock list, regardless of which tab is selected.
+
+- **Implementation (`dashboard.html`, `dashboard.js`)**:
+  1. **Dual-Asset Real-Time Aggregation**:
+     - Computes `goldFloating` across all open Gold positions (`goldPositions.reduce(...)`).
+     - Computes `btcFloating` across all open Bitcoin positions (`btcPositions.reduce(...)`).
+     - Computes `totalFloating = goldFloating + btcFloating`.
+  2. **HUD PnL Card Layout & Visual Hierarchy**:
+     - **Header**: Shows `Floating PnL` alongside live `Net: ±$xx.xx` and a color-coded status indicator dot.
+     - **Hero Value Row**: Side-by-side columns:
+       - `🥇 XAU` badge with large monospace `±$xx.xx` (color-coded green for profit, red for loss).
+       - Vertical subtle divider line.
+       - `₿ BTC` badge with large monospace `±$xx.xx` (color-coded green for profit, red for loss).
+     - **Sub-row**: Renders individual deal chips for both assets (`[🥇 BUY 0.02 (+$12.68)]` / `[₿ SELL 0.02 (-$0.59)]` or `[Flat]` when flat).
+  3. **Unified Open Deals Dock Pane**:
+     - In `service/app/static/dashboard.js`, `liveDealsList` now iterates across `allPositions` (instead of filtering by `_activeConcern`).
+     - The "Open" dock tab counter (`#dockDealCount`) displays the total open deal count across the portfolio.
+     - Each deal card displays its distinctive instrument badge (`🥇 XAU` or `₿ BTC`), direction, volume, price, stop loss, open date/time badge, live profit/loss, and individual `✕` close button.
+     - The "Flat" button (`#closeAll`) remains enabled whenever any position exists in the portfolio.
+  4. **Universal Tab Persistence**:
+     - Updates on every 1-second state refresh cycle regardless of whether the user is on the Gold desk, Bitcoin desk, or Equity curve tab.
+
+- **Verification**:
+  - Verified live in `dashboard.html` / `dashboard.js` and synced to container `izigold-main-1`.
+  - All 71 backend tests pass cleanly.
+
+
+# 54. iziBot Overhaul & Simplification: Clean 3-Piece Rule Set & Legacy Backup Isolation (2026-11-06)
+
+- **Context & Motivation**:
+  - The live strategy had accumulated complex, conflicting sub-modules (FMAV probation Model A/B switching, 0.02 probe entries, 20-bar stagnation timers, S/R wall profit rakes, 50% trailing profit locks, heavy reversal pullback exits, continuation re-entries, and trend resumption entries) that frequently caused trades to exit prematurely with minimal profit (e.g. ~$1) or enter counter-trend chops.
+  - The operator requested an aggressive simplification into a battle-tested, crystal-clear 3-piece rule set for `iziBot`, while preserving the entire prior complex system as an isolated backup in `LabBot`.
+
+- **Backup Architecture in `LabBot`**:
+  - Preserved the full previous architecture intact in [`mt5/Include/XauAssistant/Strategies/HalfTrendEmaLegacy.mqh`](file:///home/waledroid/Desktop/izigold/mt5/Include/XauAssistant/Strategies/HalfTrendEmaLegacy.mqh) and [`mt5/Include/XauAssistant/TradeManagerLegacy.mqh`](file:///home/waledroid/Desktop/izigold/mt5/Include/XauAssistant/TradeManagerLegacy.mqh).
+  - Linked [`mt5/Experts/LabBot.mq5`](file:///home/waledroid/Desktop/izigold/mt5/Experts/LabBot.mq5) to use the legacy headers.
+  - Successfully compiled `LabBot.ex5` with 0 errors and 0 warnings.
+
+- **Simplified 3-Piece Rule Set for `iziBot`**:
+  1. **ENTRY (One Single Signal)**:
+     - HalfTrend color flip + Candle close on the trend side of EMA (50 on M15, 55 on M5).
+     - Decided strictly at bar close. Strict window requirement.
+     - Stripped out all FMAV probation tracking, Model A vs Model B switching, 0.02 probation probes, and mid-trend resumption entries (`EvaluateTrendResumption`).
+  2. **TAKE PROFIT (Twin Orders)**:
+     - Split initial order into 50% Leg 1 Banker + 50% Leg 2 Runner.
+     - **Leg 1 Banker**: Hard Broker TP placed at **1.5R** directly on the broker's book at order creation. Fills automatically on in-bar wick spikes without waiting for candle close.
+     - **Leg 2 Runner**: Open-ended TP for riding macro trend moves.
+  3. **BREAKEVEN RATCHET**:
+     - When price advances **+1.0R** in profit, or when Leg 1 Banker TP fills (`DEAL_REASON_TP`), `TradeManager` automatically ratchets the Stop Loss to Entry Price (Breakeven). Zero risk from that point forward.
+  4. **EXIT (Only 3 Universal Exits)**:
+     - **Exit 1**: Hard Broker TP filled on Leg 1 Banker (+1.5R secured).
+     - **Exit 2**: Breakeven / Initial Stop Loss hit on broker.
+     - **Exit 3**: Opposite HalfTrend closed-bar flip (`CloseAll("reversal")`).
+     - Bypassed/removed all redundant stagnation exits, S/R wall approach exits, trailing profit locks, heavy reversal exits, and continuation re-entry latches.
+
+- **Restart & Recovery Hardening**:
+  - `TradeManager` includes `RecoverBasketStateIfNeeded()` to automatically recover `m_lastEntryPrice` and `InitialR` from existing open tickets across MT5 restarts and re-compilations.
+
+# 55. Continuous HalfTrend Wave Re-Entry & Sub-1.0R Pyramiding Architecture (2026-11-06)
+
+- **Context & Motivation**:
+  - The operator requested an enhanced flow for `iziBot` and `XauAssistant`:
+    1. Immediate entry on HalfTrend color flip (0.03 lots) without waiting for EMA confirmation.
+    2. S/R zone gate: Opposing Resistance blocks BUYs; opposing Support blocks SELLs.
+    3. Multiple 0.03 pyramid additions before +1.0R (at +0.33R and +0.66R) once price closes on the trend side of EMA55.
+    4. 1.0R Banker Harvest: At +1.0R, bank all pyramid additions into realized cash and ratchet the remaining base 0.03 runner to Breakeven.
+    5. Step-ladder SL Ratchet: Beyond 1.0R, ratchet Stop Loss in discrete 0.5R steps (+1.0R lock at +1.5R, +1.5R lock at +2.0R, etc.) until the opposite HalfTrend flip.
+    6. Continuous Trading (Same-Wave Re-entry): If stopped out while the HalfTrend wave color is unchanged, re-enter after a 1-bar cooldown when price confirms trend direction and clears opposing S/R walls (max 2 re-entries per wave).
+
+- **Implementation Details**:
+  1. **Immediate Flip Signal & EMA55 Gating (`HalfTrendEma.mqh`)**:
+     - Signals triggered at bar 1 flip: `HalfTrend[1] != HalfTrend[2]`.
+     - `m_waveId` incremented on every new HalfTrend wave.
+     - `m_emaConfirmed` tracks whether closed bar price has crossed EMA55 in trend direction.
+     - Opposing S/R walls within 0.75 ATR block BUY (`ResistanceWall < 0.75 ATR`) and SELL (`SupportWall < 0.75 ATR`).
+     - `CheckWaveReentry()` evaluates whether the current wave matches `lastStoppedWave` and allows re-entry if:
+       - Wave color remains unchanged.
+       - Re-entry cooldown satisfied (elapsed > 1 bar).
+       - Candle closes in wave direction (bullish candle for BUY, bearish candle for SELL).
+       - Clear of opposing S/R walls.
+       - Re-entry budget maintained (up to 2 re-entries per wave).
+  2. **Sub-1.0R Pyramids & 1.0R Banker Harvest (`TradeManager.mqh`)**:
+     - Base entry volume fixed at 0.03 lots with SL at 1.5R.
+     - Once `emaConfirmed == true`, sub-1.0R pyramids (0.03 lots each) trigger at +0.33R and +0.66R profit advances.
+     - At +1.0R advance: `BankerHarvest()` closes all secondary pyramid tickets, realizing accumulated profits, while the original 0.03 runner's SL is moved to Breakeven (+2 points).
+     - Discrete step-ladder SL ratchet: at +1.5R locks +1.0R; at +2.0R locks +1.5R; at +2.5R locks +2.0R, and so forth.
+  3. **Wave Tracking Integration (`iziBot.mq5`, `XauAssistant.mq5`)**:
+     - `OnTradeTransaction`: detects `DEAL_REASON_SL` and calls `g_trades.RecordStoppedWave(waveId)`.
+     - `ProcessBar`: when flat, checks `active.CheckWaveReentry(...)` and executes re-entry with 0.03 lots and 1.5R SL if conditions align.
+
+- **Verification**:
+  - MetaEditor compiled `iziBot.ex5` and `XauAssistant.ex5` under Wine: **0 errors, 0 warnings**.
+  - Verified `LabBot.mq5` remains completely untouched as legacy backup.
+  - Python strategy configuration and chart spec test suites passed 100% (49/49).
+
+
+# 46. 1.0R Banker Take Profit & Initial R Alignment (2026-11-08)
+
+- **Root Cause & Requirements**:
+  1. Primary TP for the basket (Banker harvest) was calculating at 1.5R ($76,307.18 on live BTC position #2070796814) instead of exactly +1.0R ($76,142.18).
+  2. `TradeManager.mqh` previously divided `initialR` by 1.5 (`MathAbs(fillPrice - sl) / 1.5`), causing R-advance calculations and TP multipliers to decouple from the 1.0R stop risk distance ($330.00).
+- **Architectural Fixes**:
+  1. `service/app/basket.py`: Updated open and closed basket derivations to default `tp` target to `1.0 * r_dist` (exporting `tp_ratio: 1.0`). Live BTC basket TP immediately shifted from `$76,307.18` to `$76,142.18`.
+  2. `service/app/static/dashboard.js`: Dynamically uses `basket.tp_ratio` (falling back to 1.0R) for profit box boundaries and price line label `TP (1.0R)`.
+  3. `mt5/Include/XauAssistant/TradeManager.mqh`:
+     - Updated default `m_bankerTpRatioR` and `m_partialScaleOutR` to `1.0`.
+     - Standardized `initialR = MathAbs(fillPrice - sl)` and pyramid `addSl` at 1.0R distance so +0.33R, +0.66R, and +1.0R advances match true risk units.
+  4. `mt5/Experts/iziBot.mq5`, `XauAssistant.mq5`, `LabBot.mq5`: Set default `BankerTpRatioR = 1.0`.
+  5. `mt5/Include/XauAssistant/TradeBoxes.mqh` & `Strategies/HalfTrendEma.mqh`: Unified visual box projections and `TargetRatioMultiplier()` to return 1.0.
+
+
+# 47. S/R Wall 3px Ribbon Redraw, Watcher & Reversal Exit, and Breakout Re-Entry (2026-11-08)
+
+- **Requirements & Motivations**:
+  1. **Visual Clarity**: Previous S/R boxes were drawn as bulky, tall rectangles that cluttered the charts. Requirements: redraw S/R walls as crisp 3px height solid rectangles spanning long lengths across the chart.
+  2. **Watcher Proximity (0.30 ATR)**: The S/R wall acts as a watcher rather than an immediate blocker. When price approaches within 0.30 ATR (or penetrates the wall), the watcher arms and tracks peak price without premature panic exit.
+  3. **Sudden Quick Reversal Exit (0.30-0.35 ATR)**: If price rejects off the wall peak by >= 0.35 ATR intra-bar (or >= 0.30 ATR on a reversal candle) while in profit, all positions close immediately to bank profits near the high of the day.
+  4. **Breakout Re-Entry**: If price later breaks out and closes beyond the previous exit price (`Close[1] > exitPx` for BUY, `Close[1] < exitPx` for SELL) while the HalfTrend wave remains valid, the EA re-enters the trend with a base 0.03 lot position.
+- **Architectural Implementation**:
+  1. **Web Dashboard (`dashboard.js`)**: Updated `renderSrBoxes()` with `maxSpanBars = 160`, `xRightEdge = w - 45`, `boxH = 3`, anchored at the active wall boundary (`yLo` for Resistance, `yHi` for Support) with clean filled ribbons (`rgba(255, 245, 157, 0.40)` / `rgba(173, 216, 230, 0.40)`).
+  2. **MT5 Visual Boxes (`SrBoxes.mqh`)**: Updated `DrawOne()` with tight 3-point ribbon height, `m_maxSpanBars = 160`, forward projection `now + 12 * barSecs`, and `OBJPROP_FILL = true`.
+  3. **S/R Detection (`SrZones.mqh`)**: Added `VerdictWithEdge(...)` returning near edge and far edge coordinates alongside wall tier.
+  4. **Watcher & Reversal Engine (`TradeManager.mqh`)**:
+     - `SrWatcherArmedKey`, `SrWatcherPeakKey`, `SrWatcherFarKey`, `SrExitPriceKey`, `SrReentryArmedKey`, `SrReentryDirKey`.
+     - In `Manage()`: arms at 0.30 ATR, disarms on clean 0.25 ATR breakout past far edge, executes `CloseAll` on 0.30-0.35 ATR sudden rejection, saving the exit price.
+     - Implemented `CheckSrBreakoutReentry(...)` in `TradeManager.mqh`.
+  5. **EA Integration (`iziBot.mq5`, `XauAssistant.mq5`)**:
+     - `ProcessBar()` triggers `CheckSrBreakoutReentry(...)` when flat and re-opens 0.03 lots when a closed bar exceeds the previous exit price.
+- **Verification**:
+  - Recompiled both `iziBot.ex5` and `XauAssistant.ex5` via MetaEditor under Wine with **0 errors, 0 warnings**.
+  - Python test suite passed 100% (49/49).
+  - Web dashboard updated in running containers `izigold-main-1` and `izigold-miniapp-1`.
+
+
+# 48. S/R Wall Hardware 3px Render Parity & Reversal Exit on Refused Entry (2026-11-08)
+
+- **Issues & Root Causes**:
+  1. **Invisible S/R Walls on MT5 & Web Dashboard**:
+     - *MT5 Native Chart*: `DrawOne` calculated `double boxHi = edge + 2 * _Point; double boxLo = edge - 1 * _Point;`. On BTCUSD and Gold, a 3-point price range ($0.03) translates to less than 0.05 screen pixels at typical vertical scales, causing MetaTrader's GDI engine to collapse the rectangle to 0 physical pixels.
+     - *Web Dashboard*: `renderSrBoxes` relied on canvas coordinate calculations (`candleSeries.priceToCoordinate`), which returned `null` or were wiped out during chart resize/reload passes before candle data finished rendering.
+  2. **Holding Opposing Position on HalfTrend Flip (19:00 UTC BTC Stuck BUY)**:
+     - At 19:00:00 UTC (`ts 1794164400`), BTCUSD closed below the HalfTrend line at $75,593.28, flipping the wave from BUY to SELL.
+     - However, the H1 Support Wall was located at $75,575.57 (0.22 ATR away). `EvaluateSrGate` rejected the SELL entry (`REFUSED (S/R wall H1)`), returning `SIGNAL_NONE`.
+     - In `iziBot.mq5`, `OnSignal(sig)` only executed `CloseAll("reversal")` if `sig == SIGNAL_BUY || sig == SIGNAL_SELL`. When `sig == SIGNAL_NONE`, the function returned immediately without closing the opposing BUY basket from 01:49 UTC (`ticket 2070796814`), leaving it open and vulnerable against the active SELL trend.
+- **Architectural Implementation**:
+  1. **MT5 Hardware 3px S/R Walls (`mt5/Include/XauAssistant/SrBoxes.mqh`)**:
+     - Switched wall edge rendering from `OBJ_RECTANGLE` to horizontal `OBJ_TREND` with `OBJPROP_WIDTH = 3`, `OBJPROP_STYLE = STYLE_SOLID`, `OBJPROP_RAY_RIGHT = false`, and `OBJPROP_BACK = false`. MetaTrader's renderer guarantees a crisp 3-pixel physical screen stroke regardless of chart zoom or price magnitude.
+     - Retained the underlying dotted zone rectangle (`OBJ_RECTANGLE`, `STYLE_DOT`, `OBJPROP_FILL = false`) to display the full S/R depth.
+     - Positioned zone labels (`R H4 x3`, `S H1 x2`) at `now` (active candle time) to ensure tags are always visible in front of candles.
+  2. **Dashboard Synchronous PriceLines (`service/app/static/dashboard.js`)**:
+     - Standardized S/R wall rendering using Lightweight Charts native `candleSeries.createPriceLine({ price: edgePrice, color: clr, lineWidth: 3, lineStyle: LightweightCharts.LineStyle.Solid, axisLabelVisible: true, title: tag })`.
+     - Pins 3px lines synchronously to the price scale so they never disappear or flicker across redraws.
+  3. **Trend Direction & Reversal Exit on Refused Entry (`Strategy.mqh`, `HalfTrendEma.mqh`, `iziBot.mq5`, `XauAssistant.mq5`)**:
+     - Added `virtual ENUM_SIGNAL TrendDirection() const { return SIGNAL_NONE; }` to `CStrategy`.
+     - In `CHalfTrendEmaStrategy`: implemented `TrendDirection()` returning `(m_trend == 0) ? SIGNAL_BUY : ((m_trend == 1) ? SIGNAL_SELL : SIGNAL_NONE)`.
+     - In `ProcessBar()`: added an explicit reversal guard: if `currentBasketDir != SIGNAL_NONE && trendDir != SIGNAL_NONE && currentBasketDir != trendDir` and `sig == SIGNAL_NONE || g_agentPaused`, execute `g_trades.CloseAll("reversal exit (trend flipped to ..., new entry refused: ...)")` to go flat immediately.
+     - In `OnTimer()`: added a periodic housekeeping check every 5 seconds to ensure any open basket opposing `active.TrendDirection()` is closed immediately even between bar boundaries.
+  4. **Multi-Asset File Relay Reliability (`scripts/mt5_relay.py`, `Transport.mqh`)**:
+     - Upgraded `process_one_req` to track requests by `(st.st_mtime_ns, rid)` and verify response file existence, eliminating dropped requests across EA re-inits.
+     - Standardized monotonic global IDs in `Transport.mqh`.
+- **Live Verification**:
+  - Recompiled `iziBot.ex5`, `XauAssistant.ex5`, and `LabBot.ex5` via MetaEditor under Wine (**0 errors, 0 warnings**).
+  - At 20:41:47 UTC, `iziBot` detected the opposing BUY basket on BTCUSD M15 and immediately executed:
+    `iziBot: 🔄 HalfTrend flipped to SELL — closing opposing BUY basket to go flat (reversal exit (trend flipped to SELL, new entry refused: blocked))`
+    `TradeManager: closed all (reversal exit (trend flipped to SELL, new entry refused: blocked))`
+  - Confirmed via `GET /api/state`: `all_positions: []` (flat).
+  - All 49 service unit tests passing.
+
+
+# 49. Intra-Bar Continuous Trend-Following & S/R Block-Clearance Engine (2026-11-08)
+
+- **Context & Bug Analysis**:
+  - At 17:15 UTC, HalfTrend flipped to SELL on BTCUSD M15 at $75,593.28, but the entry was blocked by the H1 Support Wall at $75,575.57.
+  - In `HalfTrendEma.mqh`, `EvaluateFlipSignal()` set `m_fired = true` on the flip candle before returning `SIGNAL_NONE`. Consequently, every subsequent bar saw `m_fired == true` and permanently ignored the wave.
+  - At 23:45 UTC, BTCUSD broke support and plunged -$2,156 down to $73,346. Because the system was flat and had no mechanism to enter after the block cleared or support broke, the entire move was missed.
+  - Operator mandate: "do this regardless of candle (we dont wait for any candle close) ...As soon as price is clear of opposing S/R walls (or breaks through support), open the baseline 0.03 lot trend-following position."
+- **Architectural Implementation**:
+  1. **Deferred Flip State (`HalfTrendEma.mqh`)**:
+     - When `EvaluateSrGate()` rejects an entry on flip, the strategy no longer latches `m_fired = true`.
+     - Flags `m_srBlocked = true`, `m_srBlockedDir = wanted`, `m_srBlockedWave = m_waveId`, and writes persistent global variables `XAU_SR_BLOCKED_*`.
+  2. **Intra-Bar S/R Clearance & Breakthrough Detector (`CheckBlockClearance`)**:
+     - Implemented `CheckBlockClearance(currentPx, atrVal, outSl)` on `CStrategy` and `CHalfTrendEmaStrategy`.
+     - Evaluates live tick price against opposing S/R walls via `m_srZones.Verdict(wanted, currentPx, room, m_srTiers, tierOut)`.
+     - As soon as price breaks through support/resistance or pulls clear (`verdict == 1`): resets `m_srBlocked`, sets `m_fired = true`, calculates stop, and returns the trend direction signal.
+  3. **Intra-Bar Breakout Re-Entry (`TradeManager.mqh`)**:
+     - Updated `CheckSrBreakoutReentry` to evaluate live tick price: `currentPx > exitPx` for BUY and `currentPx < exitPx` for SELL trigger immediately without waiting for a candle close.
+  4. **Continuous Tick & Timer Listener (`iziBot.mq5`, `XauAssistant.mq5`, `LabBot.mq5`)**:
+     - Implemented `CheckContinuousEntry()` called on every intra-bar tick (`OnTick()`), every second on housekeeping (`OnTimer()`), and on bar closes (`ProcessBar()`).
+     - When flat (`OpenCount() == 0`), AUTO mode enters the baseline 0.03 position the instant an S/R block clears or breakout occurs.
+- **Verification**:
+  - Recompiled `iziBot.ex5`, `XauAssistant.ex5`, and `LabBot.ex5` via MetaEditor under Wine (**0 errors, 0 warnings**).
+  - Restarted MT5 and verified clean live heartbeats.
+  - All 49 service unit tests passing.
+
+---
+
+### 51. Fix Relay Double-Dispatch & Service Idempotency on Trade Events (2026-11-09)
+
+- **Context & Bug Analysis**:
+  - In the webapp's trade history, closed trades appeared as two separate cards: one with Entry + Final Close, and a second orphan card containing only a duplicate Final Close.
+  - Inspection of `/data/xau_assistant.db` showed every trade event was being inserted twice (e.g. IDs 138/139 open, IDs 142/143 close).
+  - Root cause was in `scripts/mt5_relay.py`: `if last is not None and last[0] == mtime and last[1] == rid and resp_file.exists(): return False`. Once MT5 read the response and called `FileDelete(targetResp)`, `resp_file.exists()` became `False`, causing the relay to re-dispatch the exact same request file on the next loop iteration (20ms later).
+  - Additionally, `/trade-event` lacked idempotency for `open` events and aggregate `close` events (`ticket = 0`).
+- **Architectural Implementation**:
+  1. **Relay Deduplication (`scripts/mt5_relay.py`)**:
+     - Removed `and resp_file.exists()` from the deduplication check. If `(last[0] == mtime or last[1] == rid)`, the request was already handled and is never re-dispatched.
+  2. **File Cleanup (`Transport.mqh`)**:
+     - In `FileRelay`: upon receiving a valid response, MT5 now deletes both `targetResp` and `targetReq`.
+  3. **Service Idempotency (`service/app/routers/ea.py`)**:
+     - Added generalized idempotency for `open`, `add`, and `close` events within a +/- 5 second window for identical events.
+  4. **Client-side Deduplication (`dashboard.js`)**:
+     - Added a client-side de-duplication pass in `groupTrades()` before campaign grouping.
+  5. **Database Cleanup**:
+     - Removed historical duplicate ghost records (IDs 131, 133, 135, 137, 139, 141, 143) from the database.
+- **Verification**:
+  - 32/32 tests in `test_trades.py` passing including new idempotency test.
+  - 29/29 tests in `test_basket_twins.py`, `test_api.py`, `test_multi_asset.py` passing.
+  - Webapp grouped trades verified: exactly 1 consolidated card per trade with 0 orphan closes.
+
+# 44. Always-On Continuous Trend Re-Entry & 0.03 Base Flip Entry Rules (2026-11-09)
+
+- **Rules Alignment**:
+  1. **Immediate 0.03 Entry at Every HalfTrend Flip**:
+     - The base flip entry is strictly **0.03 lots** across all market lanes (Gold and Bitcoin).
+     - Execution occurs immediately on the flip candle without waiting 1 or 2 closed bars for EMA alignment or graduation probation.
+     - Mode set to `fixed` (`0.03` lots), eliminating risk ratio halving or dynamic calculation suppression.
+  2. **Pyramiding Gated Strictly by EMA50**:
+     - Pyramiding adds are locked until price has crossed and closed beyond `EMA50` in the direction of the trend (`m_emaConfirmed == true`).
+     - Up to 3 pyramid legs are supported (`n < 4`), opening at 0.03 lots each when the trend advances.
+  3. **1.0 ATR Trailing Stop when 0.03 Continues Trend**:
+     - Tracks the peak price of the ongoing trend (`PeakKey()`).
+     - Once price advances in profit by at least 1.0 ATR (`peakAdv >= 1.0 * atr_value`), the Stop Loss ratchets to `peakPx - 1.0 * atr_value` (for BUY) or `peakPx + 1.0 * atr_value` (for SELL).
+     - The stop continuously ratchets tighter in the direction of profit, protecting accumulated gains as the 0.03 trade continues the trend.
+
+
+- **Problem & Root Cause**:
+  - When flat in an active HalfTrend wave after any stoppage, EA restart, network hiccup, or reversal exit, the system previously sat completely idle for hours until a brand-new HalfTrend flip occurred.
+  - Two architectural bottlenecks caused this:
+    1. **Catch-up Watermark Trap**: `CatchupOk()` rejected any signal where `confirmTime <= lastLive` ("confirm happened while EA was live, not a missed signal"), which permanently latched `m_fired = true` on any restart if the EA had run previously during that wave.
+    2. **Missing General Re-entry**: `CheckWaveReentry` only ran if `lastStoppedWave == m_waveId` (strictly for SL hits). If the position exited for any other reason or was flat during an ongoing trend, there was no continuous re-entry mechanism.
+- **Architectural Solution**:
+  1. **Safe Catch-up on Restart (`HalfTrendEma.mqh`)**:
+     - Removed the blocking `confirmTime <= lastLive` check. Instead, checks `m_waveId == (long)GlobalVariableGet(LastStoppedWaveKey())`. If the wave never suffered an unresolved stop-out, the account is flat, within `CatchupMaxAgeBars`, and price has not chased, catch-up is allowed immediately.
+  2. **Continuous Trend Re-Entry (`CheckTrendContinuousReentry`)**:
+     - Added unified `CheckTrendContinuousReentry(lastExitTime, outSl)` to `Strategy.mqh` and `HalfTrendEma.mqh`.
+     - Validates active wave (`m_waveId > 0`, `m_trend == 0 || 1`), wave re-entry count (< 3), 1-bar cooldown since last exit (`TimeCurrent() - lastExitTime >= PeriodSeconds(m_tf)`), directional candle close (`c1 > o1` for BUY, `c1 < o1` for SELL), price on trend side of EMA50/55, and opposing S/R clearance.
+     - Persists `m_reentryCount` across restarts via MT5 GlobalVariable (`XAU_REENTRY_CNT_<login>_<symbol>`), resetting cleanly on new wave flips in `ProcessFlipBar`.
+  3. **Exit Tracking (`TradeManager.mqh`)**:
+     - Added `LastExitTimeKey()`, `LastExitTime()`, and `RecordExitTime()` updating `XAU_LAST_EXIT_TIME_<login>_<symbol>` on `CloseAll()` and on final position close in `OnTradeTransaction`.
+  4. **Continuous Housekeeping Wiring (`iziBot.mq5`, `XauAssistant.mq5`)**:
+     - Wired `CheckTrendContinuousReentry` into `CheckContinuousEntry()` (evaluated every 5s in `OnTimer` and on every bar close in `ProcessBar`).
+  5. **Momentum Alignment**:
+     - Aligned `AdxTrendThreshold = 15.0` (classical trend threshold) in `config/strategy.json` and EA inputs so emerging trends execute cleanly without filtering valid momentum setups.
+- **Verification**:
+  - Both markets verified running live and actively trading simultaneously:
+    - XAUUSD: BUY 0.01 @ 4111.87 (Ticket `#2073382369`)
+    - BTCUSD: BUY 0.02 @ 74729.21 (Ticket `#2073522648`)
+  - 49/49 strategy config and chart spec tests pass.
+
+### 2026-11-09: Telegram Chart Fix & Interactive Multi-Asset (XAUUSD / BTCUSD) Switching
+
+- **Problem**:
+  - The Telegram `/chart` command and menu button failed or showed errors for the operator.
+  - Tapping `"🌐 Web Chart"` attempted to open an expired Cloudflare/ngrok WebView domain, causing connection errors in the Telegram client.
+  - The in-chat Telegram chart lacked multi-asset capability: it was locked to Gold and could not switch to `BTCUSD`, had no timeframe toggles, and had no interactive callback mechanism to switch assets directly in chat.
+  - If `BTCUSD` was requested, the fallback heartbeat lookup incorrectly matched Gold's heartbeat, attempting to merge Gold prices (~$4,100) onto Bitcoin candles (~$74,500).
+- **Architectural Solution**:
+  1. **Interactive Multi-Asset Inline Keyboard (`CHART_INLINE_KB`)**:
+     - Added `CHART_INLINE_KB(symbol, timeframe, public_url)` in `service/app/tg/keyboards.py`.
+     - Row 1: Asset toggles `[ 🥇 Gold ◉ ]` vs `[ ₿ Bitcoin ]` with visual indicator (`◉`) marking the currently active asset.
+     - Row 2: Timeframe toggles `[ M5 ]`, `[ M15 ◉ ]`, and `[ 🔄 Refresh ]`.
+     - Row 3: Optional live web chart link (if a valid URL is configured).
+  2. **In-Place Telegram Media Editing (`TelegramClient.edit_message_media`)**:
+     - Implemented `edit_message_media(message_id, caption, png_bytes, reply_markup)` using Telegram Bot API's `editMessageMedia` multipart endpoint in `service/app/tg/client.py`.
+     - Tapping `[ 🥇 Gold ]`, `[ ₿ Bitcoin ]`, `[ M5 ]`, `[ M15 ]`, or `[ 🔄 Refresh ]` updates the photo and caption smoothly in-place without flooding the chat with duplicate messages.
+  3. **Multi-Asset Snapshot Rendering (`render_snapshot_chart`)**:
+     - Updated `service/app/render.py` to accept `symbol` and `timeframe`, safely support position dicts or objects, render full overlay legends (HalfTrend, EMA9, EMA21, EMA55, EMA200), and add header titles (`XAUUSD (Gold) · M15 — 4103`).
+  4. **Strict Heartbeat Symbol Isolation & Token Parsing (`service/app/tg/service.py`)**:
+     - `send_photo_snapshot` parses `target_symbol` and `target_tf` (`/chart btc`, `/chart xau m5`).
+     - Strictly enforces matching heartbeat symbols: never merges Gold heartbeat data onto Bitcoin or vice versa.
+     - Robust multi-tiered candle discovery across memory buffers and SQLite database for both assets and timeframes.
+  5. **Direct Reply Keyboard Menu Button**:
+     - Updated bottom reply menu button to `"📈 Chart"`, triggering the in-chat snapshot immediately without webview dead-ends.
+- **Verification**:
+  - 122/122 chart and Telegram test suite passes. All 4 render combinations (`XAUUSD M15/M5`, `BTCUSD M15/M5`) verified generating high-resolution PNGs with zero exceptions.
+  - Docker container `main` rebuilt and deployed.
+
+### 2026-11-09: Self-Healing ATR/Indicator Handles & Strengthened Flip / Continuous Re-Entry Algorithm
+
+- **Root Causes Uncovered**:
+  1. **Shared `iATR` Handle Invalidation in `CTradeBoxes::OnOpen` (`TradeBoxes.mqh`)**:
+     - `CTradeBoxes::OnOpen` called `int atrH = iATR(_Symbol, PERIOD_CURRENT, 14); ... IndicatorRelease(atrH);` to compute arrow offset when drawing the first trade box.
+     - Because MQL5 shares indicator handles across the EA when `(_Symbol, PERIOD_M15, 14)` match, `IndicatorRelease(atrH)` permanently destroyed `g_atrHandle` in `iziBot.mq5` and `m_atrHandle` in `HalfTrendEma.mqh` right after the first trade opened on each chart (`XAUUSD` and `BTCUSD`).
+     - Every subsequent `CopyBuffer(g_atrHandle, ...)` returned `-1` (`atrVal = 0.0`), causing `if(g_execMode == EXEC_AUTO && atrVal > 0)` in `ProcessBar()` and `if(atrVal <= 0.0) return;` in `CheckContinuousEntry()` to silently skip all subsequent HalfTrend flips and re-entries!
+  2. **Cross-Asset Shadow Strategy Collisions & GlobalVariable Overwrites (`HalfTrendEma.mqh`, `iziBot.mq5`)**:
+     - `iziBot.mq5` registered all 4 lanes (`iziGold5`, `iziGold15`, `iziBit5`, `iziBit15`) on every chart, and `HalfTrendEma.mqh` GlobalVariable keys (`LastLiveKey`, `SrBlockedKey`, `ReentryCountKey`) omitted `m_id`, allowing M5 shadow flips to overwrite M15 state.
+  3. **Manual Close (`close_ticket`) Instant Re-Open & `OnTradeTransaction` Magic Mismatch**:
+     - `OnTradeTransaction` checked `DEAL_MAGIC != MagicNumber` (`20260729`) instead of `g_trades.Magic()` (`20260730` on `BTCUSD`), and `CloseTicket()` did not stamp `RecordExitTime()`.
+     - `CheckBlockClearance()` did not check whether `m_waveId == ActiveWaveKey()`, causing `CheckBlockClearance()` to re-open a trade 22ms after a manual `'x'` close before the 1-bar cooldown in `CheckTrendContinuousReentry()` could apply.
+
+- **Architectural Fixes**:
+  1. **Eliminated `IndicatorRelease` Handle Collision (`TradeBoxes.mqh`, `iziBot.mq5`, `XauAssistant.mq5`)**:
+     - Removed `iATR` + `IndicatorRelease` from `CTradeBoxes::OnOpen` (uses candle range / SL distance for arrow spacing) and removed `IndicatorRelease(g_atrHandle)` from `SyncAtrToActiveLane()`.
+  2. **Self-Healing Indicator Helpers (`GetSafeAtr`, `GetSafeEma`, `TrendOK`)**:
+     - Added `GetSafeAtr()` in `iziBot.mq5`, `XauAssistant.mq5`, and `HalfTrendEma.mqh` that recreates `iATR` if invalid/unreadable and falls back to 5-bar candle range so `atrVal` is never `0.0`.
+     - Made `TrendOK()` and `GetCurrentAdx()` in `RiskManager.mqh` self-healing and fail-open on warmup.
+  3. **Asset-Scoped Strategy Registration & Per-Lane GlobalVariables (`iziBot.mq5`, `HalfTrendEma.mqh`)**:
+     - `OnInit()` registers only `iziBit5`/`iziBit15` on BTC charts and only `iziGold5`/`iziGold15` on Gold charts.
+     - Scoped `LastLiveKey()`, `SrBlockedKey()`, `SrBlockedWaveKey()`, `SrBlockedDirKey()`, and `ReentryCountKey()` by `m_id`.
+     - Implemented `OnEntryRejected()` in `CHalfTrendEmaStrategy` (`m_fired = false`) and seeded `m_waveId` on initial warmup bar.
+  4. **Separated Initial Wave Entry (`CheckBlockClearance`) from Same-Wave Re-Entry (`CheckTrendContinuousReentry`)**:
+     - `CheckBlockClearance()` handles unentered waves (`m_waveId != ActiveWaveKey()`), entering `0.03` immediately when HalfTrend is aligned and S/R is clear.
+     - Once a wave has opened a trade (`m_waveId == ActiveWaveKey()`), `CheckTrendContinuousReentry()` manages up to 6 re-entries per wave with a strict 1-bar cooldown (`PeriodSeconds(m_tf)`) after any exit (`CloseAll`, `CloseTicket`, or `OnTradeTransaction` with `g_trades.Magic()`).
+     - `OnEntryRejected()` decrements `m_reentryCount` if a re-entry attempt is rejected by a risk gate, and `ProcessBar()` checks `g_risk.CanEnter()` before calling `CheckWaveReentry()`. On demo accounts, `RiskManager::Init()` auto-heals stale historical `HWM`/`KILL` locks so demo trading is never permanently bricked by an old peak.
+
+---
+
+### 2026-11-10: Always-On 15-Minute Idle "Trade Alert" Listener
+
+- **Feature Overview**:
+  - Added `trade_alert_listener(app)` and `trade_alert_tick(app, tg, now)` in `service/app/tg/service.py`, managed alongside `telegram_poller` and `pinned_editor` in `_apply_telegram(app)` and `lifespan(app)` (`service/app/main.py`).
+  - **When no trade is active (`active_open_positions_count == 0`)**:
+    - Tracks `app.state.trade_alert_flat_since` and sends a concise, table-formatted Telegram alert (`format_idle_trade_alert`) every **15 minutes (`TRADE_ALERT_INTERVAL_S = 900` seconds)** showing each asset (`🥇 XAUUSD`, `₿ BTCUSD`), its current state (`FLAT`, `PAUSED`, `CLOSED`, `OFFLINE`), live price, and exact reason (`Scanning (iziGold15)`, `Outside trading window`, `Auto-entries paused`, or latest signal `refusal_reason`).
+  - **When any trade is active (`active_open_positions_count > 0`)**:
+    - Immediately stops the alert and resets `trade_alert_flat_since = None` and `trade_alert_last_sent = 0.0` (both in `trade_alert_tick` and immediately on `/heartbeat` when `hb.positions` is non-empty).
+  - **Interactive Controls (`/alert` & `alert:on`/`alert:off`)**:
+    - Added `/alert` (and `/tradealert` alias) command in `service/app/tg/commands.py` and `alert:on` / `alert:off` callback handler in `service/app/tg/callbacks.py` with `TRADE_ALERT_INLINE_KB` in `service/app/tg/keyboards.py`.
+
+---
+
+### 2026-11-10: Unified 2-Notification Trade Lifecycle (Entry + Live Basket + Pyramid Adds) & Single Same-Wave Re-Entry
+
+- **1. Simplified Live Basket Table (`service/app/ticker.py`)**:
+  - Headline begins directly with the market logo (`🥇 LIVE — SELL basket (auto)` for Gold or `₿ LIVE — SELL basket (auto)` for Bitcoin).
+  - Eliminated duplicate `Floating` vs single-leg P/L value repetition: when 1 position is open, the table displays `Equity` and `SELL 0.03 @ 4125.19   +$7.20` without repeating `Floating   +$7.20`. When pyramid adds (`len(positions) > 1`) are open, each add leg is listed (`🔺 ADD #1 0.01 @ ...`) followed by `Total P/L`.
+- **2. Single Same-Wave Re-Entry with Market Logo, Wave Direction & Time (`HalfTrendEma.mqh`, `TradeManager.mqh`, `iziBot.mq5`, `trade_report.py`, `ea.py`)**:
+  - Capped `CheckTrendContinuousReentry()` at **1 re-entry per wave** (`if(m_reentryCount >= 1) return SIGNAL_NONE;`).
+  - Passed `StringFormat("same %s wave of %s re-entry", SignalToString(reSig), waveTime)` directly into `CTradeManager::OnSignal(..., customReason)` and removed standalone `PostNotify` calls on re-entry (and suppressed legacy `/notify` re-entry texts in `ea.py`) so `?? Same-Wave Continuous Re-Entry` is never emitted.
+  - `_trade_caption()` formats same-wave re-entries with the market logo, wave direction, and wave time on the top line: `🥇 🔴 Same SELL wave of 09:15 re-entry — SELL 0.03 🥇 XAUUSD @ 4125.19`.
+- **3. Two-Notification Trade Lifecycle (`service/app/routers/ea.py`, `service/app/ticker.py`, `service/app/tg/client.py`)**:
+  - When a trade opens (`POST /trade-event` + `POST /screenshot`), the Entry chart photo caption embeds the live basket block (`format_ticker`) directly and binds its `message_id` to `TickerState` via `bind_entry_photo_ticker()`.
+  - Subsequent `/heartbeat` ticks (and any pyramid `add` legs) update the Entry photo caption in-place via `TelegramClient.edit_caption` (`editMessageCaption`), so each trade produces **only two notifications**: the **Entry** (chart + setup details + live-updating basket & pyramid adds) and the **Exit** (`_pl_message`).
+
+---
+
+### 2026-11-10: 1.0 ATR Hard Broker SL, 0.50 ATR Pyramid TP Harvest, 0.10-Lot EMA55 Adds & Internal Pyramid SL Ladder
+
+- **1. Initial Entry (`0.03` lots) & `1.0 ATR` Hard Broker SL (`HalfTrendEma.mqh`, `iziBot.mq5`, `XauAssistant.mq5`)**:
+  - `StopPrice()` in `HalfTrendEma.mqh` and `StopAtrMult` in both EAs set the initial `0.03` leg's hard broker Stop Loss strictly to **`1.0 * ATR`** from entry (`E0 ∓ 1.0 * ATR`).
+- **2. Live Intra-Bar EMA55 Crossover & Max 2 Pyramid Adds (`0.10` lots each) between `0` and `0.50 ATR` (`HalfTrendEma.mqh`, `TradeManager.mqh`, `config/strategy.json`)**:
+  - Standardized `ema_length = 55` across all active lanes (`iziGold5`, `iziGold15`, `iziBit5`, `iziBit15`). `EmaConfirmed()` evaluates live intra-bar price against EMA55 on every tick and latches `m_emaConfirmed = true` once crossed.
+  - Between `0` (`E0`) and `0.50 ATR`, once EMA55 crossover is confirmed, at most **2 pyramid adds (`0.10` lots each)** can open (`Add1FiredKey`, `Add2FiredKey`):
+    - **Add #1 (`0.10` lots)** at **`+0.17 ATR`** (`1/3` of `0.50 ATR`), recording `Add1EntryKey` (`E1`) and `Add1TicketKey`.
+    - **Add #2 (`0.10` lots)** at **`+0.33 ATR`** (`2/3` of `0.50 ATR`), recording `Add2EntryKey` (`E2`) and `Add2TicketKey`.
+- **3. Tick-Monitored Internal SL Ladder for Pyramid Adds (`TradeManager.mqh`, `iziBot.mq5`, `XauAssistant.mq5`)**:
+  - `OnTick()` runs `g_trades.Manage()` on every tick whenever a basket is open.
+  - **Add #2 (`0.10` lots)** uses **Add #1's entry (`E1`)** as its internal SL: if price retraces to `<= E1` (BUY) or `>= E1` (SELL), Add #2 is closed immediately at market (`isFinal=false`).
+  - **Add #1 (`0.10` lots)** uses **initial `0.03` entry (`E0`)** as its internal SL: if price retraces to `<= E0` (BUY) or `>= E0` (SELL), Add #1 is closed immediately at market (`isFinal=false`), while the base `0.03` leg remains open with its `1.0 ATR` hard broker SL.
+- **4. `+0.50 ATR` Pyramid TP Harvest + `0.03` Trend Ride (`TradeManager.mqh`, `ticker.py`, `trade_report.py`, `ea.py`)**:
+  - At **`+0.50 ATR`** advance from `E0`, `Manage()` closes all open pyramid adds (`Add #1` and `Add #2`) to bank profit, locks the base `0.03` leg's Stop Loss to **Breakeven (`E0 ± 2 pts`)**, and retains the `0.03` leg to ride the trend with a **`1.0 ATR` trailing stop** (`peakPx ∓ 1.0 * ATR`).
+  - `refresh_ticker_on_leg_close()` in `service/app/ticker.py` updates the Entry photo caption immediately on non-final pyramid closes, and `_banked_nonfinal_profit()` in `service/app/trade_report.py` includes banked pyramid profits in the final Exit P/L report.
+
+---
+
+### 2026-11-10: 4-Module Strategy Decision Architecture (`mt5/Include/XauAssistant/Modules/`)
+
+All strategy decision logic across `CHalfTrendEmaStrategy` (`HalfTrendEma.mqh`) and `CTradeManager` (`TradeManager.mqh`) is grouped into **4 dedicated modules** under `mt5/Include/XauAssistant/Modules/`:
+- **1. Module 1 — `FlipEntryModule.mqh` (`CFlipEntryModule`)**: Primary `0.03` Flip Entry & EMA55 Crossover Latch:
+  - `EvaluateFlipEntry(...)`: Evaluates primary `0.03` HalfTrend flip entry and S/R wall deferral.
+  - `CheckLiveEma55Crossover(...)`: Evaluates live intra-bar crossover of EMA55 on every tick and latches `m_emaConfirmed = true` to unlock pyramid adds.
+  - `CalcInitialBrokerStop(...)`: Computes the strict `1.0 * ATR(14)` hard broker Stop Loss for every `0.03` base entry (`E0 ∓ 1.0 * ATR`).
+- **2. Module 2 — `ReentryModule.mqh` (`CReentryModule`)**: Continuous Same-Wave & S/R Re-Entry:
+  - `CheckSrBlockClearance(...)`: Fires the deferred `0.03` initial flip entry intra-candle as soon as an opposing S/R wall clears.
+  - `CheckSameWaveReentry(...)`: Executes at most **1** same-wave continuous `0.03` re-entry per wave after a 1-bar cooldown. Replaces loose tick/color re-entries with a strict **wave-extreme breakout rule**: only re-enters when price breaks past the wave's established lowest low by $\ge 0.10 \times \text{ATR}$ (SELL) or highest high by $\ge 0.10 \times \text{ATR}$ (BUY). While waiting inside the wave, sets `outLastRefusalReason = "Waiting wave low/high break (< / > $TARGET)"` for real-time visibility on the 15-minute idle Telegram alert.
+  - `CheckSrBreakoutReentry(...)`: Re-enters `0.03` when price breaks past the S/R reversal exit price (`SrExitPriceKey`) while the wave remains intact.
+  - `CheckDowntimeCatchup(...)`: Validates whether a flip that confirmed during an EA/terminal outage is still tradeable on startup warm-up.
+- **3. Module 3 — `PyramidModule.mqh` (`CPyramidModule`)**: `0 -> 0.50 ATR` Pyramid Scaling & Tick-Level Internal SL Ladder:
+  - `EvaluatePyramidAdds(...)`: Between `0` (`E0`) and `+0.50 ATR`, once `emaConfirmed` (EMA55 crossover) is true, opens at most **2 pyramid adds (`0.10` lots each)**: **Add #1 (`0.10`)** at `+0.17 ATR` (`E1`) and **Add #2 (`0.10`)** at `+0.33 ATR` (`E2`).
+  - `EnforceInternalStops(...)`: Monitors internal SLs on every tick — **Add #2 (`0.10`)** closes at market if price retraces to **Add #1's entry (`E1`)**, and **Add #1 (`0.10`)** closes at market if price retraces to **initial `0.03` entry (`E0`)**, while the base `0.03` leg keeps its `1.0 ATR` hard broker SL.
+- **4. Module 4 — `ExitRideModule.mqh` (`CExitRideModule`)**: `0.50 ATR` Harvest, `0.03` Trend Ride & S/R Wall Exit:
+  - `CheckPyramidHarvestAtHalfAtr(...)`: At **`+0.50 ATR`** advance from `E0`, closes all open `0.10` pyramid adds (`0.5 ATR pyramid TP`), locks the base `0.03` leg's Stop Loss to **Breakeven (`E0 ± 2 pts`)**, and retains `0.03` for the trend ride.
+  - `UpdateTrendRideTrailingStop(...)`: Tracks peak price and ratchets the `1.0 ATR` trailing stop (`peakPx ∓ 1.0 * ATR`) on the surviving `0.03` runner once advance reaches `>= 1.0 ATR`.
+  - `EvaluateSrWallWatcherExit(...)`: Arms the S/R wall watcher within `0.30 ATR` of an opposing wall, disarms on clean breakout (`farEdge ± 0.30 ATR`), and triggers a profit-banking reversal exit on a `0.30–0.35 ATR` rejection while arming `CheckSrBreakoutReentry`.
+
+---
+
+### 2026-11-10: Real-Time UI Responsiveness & Tick-Morphing Acceleration (Option A)
+
+- **1. Frontend Forming-Candle & EMA Live Morphing (`service/app/static/miniapp.html`)**:
+  - `handleMessage()` tracks `lastFormingCandle`: on every incoming `"tick"` (`msg.tick.bid`), the active forming candle's `close` (and `high`/`low` if exceeded) updates immediately via `series.update(lastFormingCandle)`, and all 4 EMA lines (`ema9`, `ema21`, `ema55`, `ema200`) advance live in the browser DOM without waiting for full candle-history pushes.
+- **2. Instant PnL & State Broadcast via SSE (`service/app/routers/ea.py`, `service/app/static/dashboard.js`)**:
+  - `/heartbeat` in `ea.py` broadcasts `type: "pnl"` containing `equity`, `balance`, `floating_pl`, `positions`, and `bar_c` directly to connected SSE clients.
+  - `initRealtimeStream()` in `dashboard.js` catches `pnl` events and runs `state()` immediately, eliminating the up to 1-second delay from `setInterval(state, 1000)`.
+  - Live candle updates (`type: "bar"`) in `dashboard.js` advance the 4 EMA series (`S.ema9`, `S.ema21`, `S.ema55`, `S.ema200`) using `advanceLiveEmas()` dynamically on each tick stroke.
+- **3. Low-Overhead 300ms Bridge Cadence (`bridge/mt5_feed.py`)**:
+  - Reduced `TICK_EVERY` from `0.5s` to `0.3s` (300ms) and `BARS_EVERY` from `2.0s` to `1.0s`, streaming >3 ticks/second smoothly while keeping Wine Python IPC and MT5 CPU overhead low and safe.
+- **4. Default S/R and VP Toggled Off (`dashboard.html`, `dashboard.js`)**:
+  - `_srWanted` and `_vpWanted` default to `false` (with `active` class removed from `#srBtn` and `#vpBtn`), keeping the initial chart clean while allowing operators to click either button to toggle them on/off on demand.
+- **5. FIFO Trade Campaign Lifecycle & Holding Badge Fix (`dashboard.js`, `dashboard.html`)**:
+  - Fixed client-side `groupTrades()` to track campaign open volume via FIFO queues (`openCampaigns`). Prevents overlapping re-entries from stealing trailing runner exits, ensures historical campaigns whose volume is fully exited mark `closed: true`, and eliminates false "Holding" badges on closed profitable campaigns.
+- **6. Long/Short Position Tool 0.5 ATR TP & 1.0 ATR SL Realignment (`dashboard.js`, `basket.py`, `TradeBoxes.mqh`, `Strategy.mqh`, `HalfTrendEma.mqh`)**:
+  - Realigned canonical trade band derivation (`derive_basket_band`) to project first Take Profit at `0.50 ATR` (`0.50 * r_dist`, `tp_ratio: 0.5`) matching the Module 4 pyramid harvest mechanic, with Stop Loss at `1.0 ATR` (`1.0 * r_dist`).
+  - Redesigned chart Long/Short Position tool (`renderRiskRewardTool` on `rrCanvas` in `dashboard.js`):
+    - Target (Green) box shaded to `0.50 ATR` with solid accent top cap and subtle vertical borders.
+    - Risk (Red) box shaded to `1.00 ATR` with solid accent bottom cap and subtle vertical borders.
+    - Central dashed Entry dividing line across trade duration.
+    - Centered frosted glass badge displaying `R/R: 0.50`.
+    - Contextual in-box labels displaying `TP 0.5 ATR: <price> (+0.50R)` and `SL 1.0 ATR: <price> (-1.00R)`.
+  - Updated MT5 chart projection boxes (`TradeBoxes.mqh`, `Strategy.mqh`, `HalfTrendEma.mqh`) default target ratio to `0.5R` (`TargetRatioMultiplier() = 0.5`).
+- **Telegram Mobile Responsive Table Formatting (`service/app/tg/formatters.py`)**:
+  - Replaced full-width dynamic dividers (`len(header_line)` / `c1_w + 3 + c2_w`) with a compact rule (`_TABLE_DIVIDER_LEN = 15`) across `format_kv_table` and `format_grid_table`.
+  - Guarantees header underlines never wrap onto a second line on narrow mobile portrait screens, ensuring clean presentation in both portrait and landscape orientations.
+
+### 2026-11-11: Telegram Dual-Timeframe Chart Cockpit & MiniApp Full WebApp Parity Redesign
+
+- **1. Telegram Dual-Timeframe Chart Cockpit (`service/app/render.py`, `service/app/tg/service.py`)**:
+  - Implemented `render_dual_snapshot_chart()` creating a dual-axis cockpit stacked vertically: M15 Primary Lane on top and M5 Scalp Lane on the bottom.
+  - Implemented `_plot_risk_reward_box()` drawing the webapp's exact TradingView-style Risk/Reward overlay:
+    - Green Take Profit shaded box at `0.50 ATR` (+0.50R) with solid accent line.
+    - Red Stop Loss shaded box at `1.00 ATR` (-1.00R) with solid accent line.
+    - Dashed white central Entry line.
+    - Centered frosted glass badge displaying `R/R: 0.50`.
+  - HalfTrend line with dynamic dodgerblue/orangered trend-colored shading and S/R levels rendered on both panes.
+  - `send_photo_snapshot` in `tg/service.py` fetches both M15 and M5 candles and dispatches the high-resolution dual cockpit image on Telegram photo/snapshot commands.
+
+- **2. Telegram MiniApp Full Redesign (`service/app/static/miniapp.html`, `service/app/miniapp.py`)**:
+  - **Modern Dark Glassmorphism UI**: High-contrast dark cockpit styling matching `dashboard.css`, custom scrollbars, and seamless mobile responsive layout.
+  - **Asset Switcher & Lane Navigation**: Segmented pill selectors for `[ 🥇 XAUUSD ]` and `[ ₿ BTCUSD ]` with live Bid, Ask, and point-spread readout.
+  - **Live Account HUD Strip**: Displays live Equity, Balance, Floating P/L (colored green/red), and execution Mode pill (`AUTO` / `MANUAL`).
+  - **Interactive Chart Toolbar**:
+    - Timeframe buttons (`M1` to `D1`).
+    - Tool toggles: `[ SR ]` for Support/Resistance zones, `[ RR ]` for the interactive 0.5R/1.0R shaded box overlay on `<canvas id="rrCanvas">`, `[ P ]` for pre-entry target preview band, and `[ ⛶ ]` for fullscreen expansion.
+  - **Active Positions & Close Deck**:
+    - Renders open position leg cards into `#posList` with tickets, lot sizes, entry prices, SL, TP, and individual `[ ✕ Close ]` buttons.
+    - Prominent `[ 🛑 Close All ]` emergency exit button appears when positions are active.
+  - **Docked Direct Trading Deck**:
+    - Sizing pills for quick lot selection (`0.01`, `0.02`, `0.03`, `0.05`, `0.10`).
+    - Prominent `▲ BUY <lots>` and `▼ SELL <lots>` action buttons.
+    - Safe Telegram WebApp execution via `Telegram.WebApp.sendData(JSON.stringify(payload))` with native haptic feedback, routed to `tg/service.py` owner verification and proposal execution rails.
+  - **Live Bridge Account Feed (`bridge/mt5_feed.py`, `service/app/miniapp.py`)**:
+    - Added `account_batch()` returning real-time `equity`, `balance`, `profit`, and `margin`.
+    - Pushed through feed bridge to MiniApp WebSocket clients and `/api/history` responses.
+  - **TryCloudflare Tunnel Lease Renewal (2026-11-11)**:
+    - Renewed the expired quick tunnel `piano-plenty-salvation-shipped.trycloudflare.com` with a fresh lease: `https://genetics-limitation-burst-remedy.trycloudflare.com`.
+    - Synchronized `service/.env` and SQLite `profile.ngrok_domain`.
+    - Re-registered the Telegram bot chat menu button and dispatched direct access card.
+
+### 2026-11-12: Hard Broker Stop Loss Alignment (1.75 ATR Gold, 2.00 ATR Bitcoin) & 0.50 R/R Harvest
+
+- **Hard Broker Stop Loss Realignment (`FlipEntryModule.mqh`, `HalfTrendEma.mqh`, `TradeManager.mqh`, `iziBot.mq5`, `XauAssistant.mq5`)**:
+  - Restored hard broker Stop Loss to **1.75 ATR on Gold (`XAUUSD`)** and **2.00 ATR on Bitcoin (`BTCUSD`)** from entry (`E0 ∓ k * ATR(14)`).
+  - `CFlipEntryModule::CalcInitialBrokerStop` computes the initial broker stop taking lane `m_stopBufferAtr` or symbol-adaptive defaults (`1.75` for Gold, `2.00` for BTC).
+  - `StopPrice()` in `CHalfTrendEmaStrategy` feeds `m_stopBufferAtr` through `CalcInitialBrokerStop` directly to `TradeManager::OnSignal` and into `m_trade.Buy`/`Sell` broker tickets.
+  - Fallback stop logic in `TradeManager.mqh` adapts to `m_stopAtrMult = 1.75` (Gold) / `2.00` (BTC) if `StopPrice` is omitted.
+  - Retained the canonical **0.50 R/R Harvest + Trend Ride** architecture:
+    - Pyramid adds scale in between `0` and `+0.50 ATR` once EMA55 confirms.
+    - At `+0.50 ATR` advance, all pyramid adds close to bank profit and the initial `0.03` runner's broker SL locks to Breakeven (`E0 ± 2 pts`).
+    - The `0.03` runner continues trend ride protected by a `1.0 ATR` dynamic trailing stop or HalfTrend flip.
+  - Synchronized chart preview boxes in `service/app/render.py` to project 1.75 ATR Gold / 2.00 ATR BTC risk bounds with 0.50 R/R targets.
+  - **Multi-TP Chart Long/Short Ratio Tool Redraw (`dashboard.js`, `miniapp.html`, `render.py`, `basket.py`, `TradeBoxes.mqh`)**:
+    - Expanded the primary Green Target/Profit box up to **1.00 ATR** (`tp2`) with solid green accent boundary and label `TP 1.0 ATR: <price>`.
+    - Placed an intermediate **Dashed Yellow Line (`#facc15`)** across the box at **0.50 ATR** (`tp1`) with label `TP 0.5 ATR: <price>` to highlight the pyramid harvest & breakeven ratchet level.
+    - Updated canonical trade band projection in `basket.py` (`derive_basket_band`) to output `tp1` (0.50 ATR), `tp2` (1.00 ATR), `atr`, and multiple target ratios.
+    - Updated MT5 chart projection boxes in `TradeBoxes.mqh` (`OnOpen`, `OnBarUpdate`, `OnClose`, recovery):
+      - Enhanced fill colors for dark background (`RiskColor`: `C'75,25,32'`, `ProfitColor`: `C'20,65,40'`) with prominent visible outlines and 8-bar forward projection matching TradingView Long/Short position tool.
+      - Implemented clean, clutter-free canvas `OBJ_TEXT` right-edge labels: `TP1` (at 1.0 ATR), `TP0` (at 0.5 ATR), and `SL` (at Stop Loss), removing redundant entry labels and verbose price strings.
+      - Fixed stop distance collapse upon breakeven ratchet by preserving initial R distance (`XAU_INITIAL_R_...`) in history/position recovery.
+      - Added instant `ChartRedraw(0)` on all draw/update paths.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -2,7 +2,10 @@
 the ONLY thing the
 Phase 3 tunnel will expose. The Windows bridge POSTs batches to
 /feed/push; browsers get history over REST and live deltas over one
-WebSocket. No trading controls exist here by construction.
+WebSocket. This process never writes the trading db: the cockpit's
+BUY / SELL / FLAT dock (2026-11-11) is an owner-only (strict initData, no dev
+bypass) proxy to the trading service's /api/miniapp/action, which reuses the
+Telegram proposal rails (see app.miniapp_actions).
 
 Runs as its own process: uvicorn app.miniapp:app --host 127.0.0.1
 --port "$MINIAPP_PORT" (scripts/setup.sh passes it; .env is the single
@@ -21,6 +24,8 @@ import urllib.parse
 from collections import deque
 from pathlib import Path
 
+import httpx
+
 from fastapi import (Depends, FastAPI, HTTPException, Request, WebSocket,
                      WebSocketDisconnect)
 from fastapi.responses import FileResponse
@@ -29,9 +34,10 @@ from fastapi.staticfiles import StaticFiles
 from app import chart_spec, miniapp_auth, overlays, preview
 from app.config import settings
 from app.models import Candle
-from app.reports import (_empty_report, _group_baskets, _report_day,
-                          _report_month, _server_date)
-from app.sr_zones import zone_dicts, zones_from_rings
+from app.reports import (_empty_report, _fetch_closed_baskets, _group_baskets,
+                          _report_day, _report_month, _server_date,
+                          _server_offset_s, _summarize_baskets)
+from app.sr_zones import zone_dicts, zones_from_m5, zones_from_m15, zones_from_rings
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -50,6 +56,7 @@ class FeedState:
         self.candles = {tf: deque(maxlen=MAX_CANDLES) for tf in TFS}
         self.tick = None
         self.positions = []
+        self.account = {"equity": 0.0, "balance": 0.0, "profit": 0.0}
 
     def apply_push(self, batch: dict) -> list[dict]:
         deltas = []
@@ -59,6 +66,10 @@ class FeedState:
         if isinstance(tick, dict) and "bid" in tick and "ask" in tick:
             self.tick = tick
             deltas.append({"type": "tick", "tick": tick})
+        account = batch.get("account")
+        if isinstance(account, dict):
+            self.account = account
+            deltas.append({"type": "account", "account": account})
         candles = batch.get("candles")
         if isinstance(candles, dict):
             for tf, rows in candles.items():
@@ -164,7 +175,11 @@ async def feed_push(request: Request):
         return {"ok": False}
     try:
         deltas = state.apply_push(batch)
-        state.last_push_ts = time.time()
+        # Only a push that actually carried data counts as feed liveness: a
+        # bridge whose MT5 session went stale keeps POSTing empty batches,
+        # and those must not make /healthz report a healthy feed (2026-11-11).
+        if deltas:
+            state.last_push_ts = time.time()
     except Exception:
         return {"ok": False}
     for d in deltas:
@@ -209,18 +224,78 @@ def _sr_zone_payload(state_candles: dict) -> list:
         return []
 
 
+MARKETS = ("XAUUSD", "BTCUSD")
+TF_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800,
+              "H1": 3600, "H4": 14400, "D1": 86400}
+# Below this many in-memory bars the live feed is considered "cold" (fresh
+# restart, or a bridge whose MT5 session is stale) and the persistent
+# candles table is used instead, so the chart is never 2 lonely candles.
+FEED_MIN_ROWS = 60
+
+
+def _db_candles(symbol: str, tf: str, limit: int = MAX_CANDLES) -> list[dict]:
+    """Closed bars the EA persisted to SQLite (read-only). Same broker
+    server-time `t` as the bridge feed. Fail-open: [] on any error."""
+    try:
+        conn = _open_trades_db_ro()
+        try:
+            raw = conn.execute(
+                "SELECT bar_time, o, h, l, c, v FROM candles WHERE symbol=? AND timeframe=?"
+                " ORDER BY bar_time DESC LIMIT ?", (symbol, tf, int(limit))).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        return []
+    return [{"t": int(r[0]), "o": float(r[1]), "h": float(r[2]), "l": float(r[3]),
+             "c": float(r[4]), "v": float(r[5] or 0)} for r in reversed(raw)]
+
+
+def _db_sr_zones(symbol: str) -> list:
+    try:
+        m15 = _db_candles(symbol, "M15", 1500)
+        if len(m15) >= 30:
+            return zone_dicts(zones_from_m15(m15))
+        m5 = _db_candles(symbol, "M5", 4000)
+        return zone_dicts(zones_from_m5(m5)) if m5 else []
+    except Exception:
+        return []
+
+
 @app.get("/api/history")
-def history(tf: str, _=Depends(require_viewer)):
+def history(tf: str, symbol: str = "XAUUSD", fallback: bool = False, _=Depends(require_viewer)):
     if tf not in TFS:
         raise HTTPException(status_code=400, detail=f"unknown tf {tf}")
-    rows = list(state.candles[tf])
+    sym = str(symbol or "XAUUSD").upper()
+    if sym not in MARKETS:
+        raise HTTPException(status_code=400, detail=f"unknown symbol {symbol}")
+    # The bridge feeds XAUUSD only; BTCUSD (and cold gold feed when fallback=True)
+    # come from the candles table the EA writes on every closed bar.
+    feed_rows = list(state.candles[tf]) if sym == "XAUUSD" else []
+    rows, source = feed_rows, "feed"
+    if sym == "BTCUSD" or (fallback and len(feed_rows) < FEED_MIN_ROWS):
+        db_rows = _db_candles(sym, tf)
+        if len(db_rows) > len(feed_rows):
+            tail = db_rows[-1]["t"] if db_rows else 0
+            rows = db_rows + [r for r in feed_rows if r["t"] > tail]
+            source = "db"
+    if source == "feed" and sym == "XAUUSD":
+        zones = _sr_zone_payload(state.candles)
+    else:
+        zones = _db_sr_zones(sym)
     # Pre-entry preview (2026-09-24): the lane that trades this TF. Fail-open
     # (None when there's no candle data or no visible setup).
-    lane = "iziGold15" if tf == "M15" else "iziGold5"
+    lane = ("iziBit" if sym == "BTCUSD" else "iziGold") + ("15" if tf == "M15" else "5")
     candle_objs = [Candle(**r) for r in rows]
-    return {"tf": tf, "candles": rows, **overlays.indicator_series(rows, tf),
-            "sr_zones": _sr_zone_payload(state.candles),
+    last_age = None
+    if rows:
+        server_now = time.time() + _server_offset_s()
+        last_age = max(0, int(server_now - (rows[-1]["t"] + TF_SECONDS.get(tf, 0))))
+    return {"tf": tf, "symbol": sym, "source": source, "last_bar_age_s": last_age,
+            "candles": rows, **overlays.indicator_series(rows, tf),
+            "sr_zones": zones,
             "preview": preview.build_preview(candle_objs, lane),
+            "positions": state.positions if sym == "XAUUSD" else [],
+            "account": state.account,
             "chart": chart_spec.spec_payload()}
 
 
@@ -305,6 +380,108 @@ def report(view: str = "month", month: str | None = None, date: str | None = Non
             conn.close()
     except Exception:
         return _empty_report(view, key)
+
+
+# ---- Per-market cockpit endpoints (2026-11-11) --------------------------
+# /api/live and /api/action are thin proxies to the TRADING service
+# (settings.main_internal_url), authenticated there with the shared FEED_KEY.
+# This process still never writes the trading db; actions are additionally
+# gated here by a strict owner-only initData check (no dev bypass).
+
+def _init_data(request: Request) -> str:
+    return (request.headers.get("X-Telegram-Init-Data")
+            or request.query_params.get("initData") or "")
+
+
+def _main_headers() -> dict:
+    return {"X-Feed-Key": settings.feed_key or ""}
+
+
+@app.get("/api/live")
+async def live(request: Request, symbol: str = "XAUUSD", _=Depends(require_viewer)):
+    sym = str(symbol or "").upper()
+    if sym not in MARKETS:
+        raise HTTPException(status_code=400, detail=f"unknown symbol {symbol}")
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            r = await client.get(f"{settings.main_internal_url.rstrip('/')}/api/miniapp/live",
+                                 params={"symbol": sym}, headers=_main_headers())
+        body = r.json() if r.status_code == 200 else None
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return {"symbol": sym, "ea_connected": False, "unavailable": True, "positions": []}
+    is_owner = settings.miniapp_dev_bypass or miniapp_auth.owner_ok(_init_data(request))
+    if not is_owner:
+        for k in ("equity", "balance", "floating_pl"):
+            body[k] = None
+    body["is_owner"] = bool(is_owner)
+    return body
+
+
+@app.post("/api/action")
+async def action(request: Request):
+    if not await asyncio.to_thread(miniapp_auth.owner_ok, _init_data(request)):
+        raise HTTPException(status_code=403,
+                            detail="owner only — reopen the mini-app from your bot chat")
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    act = str((payload or {}).get("action", "")).lower()
+    sym = str((payload or {}).get("symbol", "")).upper()
+    if act not in ("buy", "sell", "stop") or sym not in MARKETS:
+        raise HTTPException(status_code=400, detail="bad action")
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.post(f"{settings.main_internal_url.rstrip('/')}/api/miniapp/action",
+                                  json={"action": act, "symbol": sym}, headers=_main_headers())
+        if r.status_code == 200:
+            return r.json()
+        return {"ok": False, "message": f"trading service refused ({r.status_code})"}
+    except Exception:
+        return {"ok": False, "message": "trading service unreachable"}
+
+
+DEALS_LOOKBACK_DAYS = 35
+DEALS_MAX = 60
+
+
+@app.get("/api/deals")
+def deals(symbol: str = "XAUUSD", _=Depends(require_viewer)):
+    """Closed baskets for ONE market (newest first) + Today/Week/Month
+    summary for that market. Fail-open: empty payload on any db error."""
+    sym = str(symbol or "").upper()
+    if sym not in MARKETS:
+        raise HTTPException(status_code=400, detail=f"unknown symbol {symbol}")
+    empty_p = {"pl": 0.0, "trades": 0, "wins": 0, "losses": 0, "win_pct": 0.0}
+    out = {"symbol": sym, "deals": [],
+           "periods": {"today": dict(empty_p), "week": dict(empty_p), "month": dict(empty_p)}}
+    try:
+        now = int(time.time())
+        conn = _open_trades_db_ro()
+        try:
+            baskets = _fetch_closed_baskets(conn, now - DEALS_LOOKBACK_DAYS * 86400, now + 3600)
+        finally:
+            conn.close()
+    except Exception:
+        return out
+    mine = [b for b in baskets if ("BTC" in str(b.get("symbol") or "").upper()) == (sym == "BTCUSD")]
+    today = _server_date(now)
+    monday = today - _dt.timedelta(days=today.weekday())
+    def _period(pred):
+        s = _summarize_baskets([b for b in mine if pred(_dt.date.fromisoformat(b["day"]))])
+        return {k: s[k] for k in ("pl", "trades", "wins", "losses", "win_pct")}
+    out["periods"] = {
+        "today": _period(lambda d: d == today),
+        "week": _period(lambda d: d >= monday),
+        "month": _period(lambda d: (d.year, d.month) == (today.year, today.month)),
+    }
+    keep = ("open_ts", "close_ts", "day", "time", "direction", "entries", "lots",
+            "entry", "exit", "reason", "pl", "session", "strategy_id")
+    out["deals"] = [{k: b.get(k) for k in keep}
+                    for b in sorted(mine, key=lambda b: b["close_ts"], reverse=True)[:DEALS_MAX]]
+    return out
 
 
 @app.websocket("/ws")
