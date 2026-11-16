@@ -36,3 +36,17 @@ def miniapp_action(body: dict, request: Request = None):
     _check_feed_key(request)
     return miniapp_actions.perform_action(request.app, str(body.get("action", "")),
                                           str(body.get("symbol", "")))
+
+
+@router.get("/api/miniapp/profile")
+def miniapp_profile_get(request: Request = None):
+    _check_feed_key(request)
+    from app.routers.ui import ui_profile
+    return ui_profile(None)
+
+
+@router.post("/api/miniapp/profile")
+async def miniapp_profile_save(body: dict, request: Request = None):
+    _check_feed_key(request)
+    from app.routers.ui import ui_profile_save
+    return await ui_profile_save(body, None)

@@ -128,11 +128,21 @@ def live_snapshot(app, symbol: str) -> dict:
         market = {k: v for k, v in ms.items() if isinstance(v, (str, int, float, bool)) or v is None}
     except Exception:
         market = {}
+    bar = None
+    if hb_any is not None and getattr(hb_any, "bar_t", 0) and getattr(hb_any, "bar_c", 0):
+        bar = {
+            "t": int(hb_any.bar_t),
+            "o": float(hb_any.bar_o or hb_any.bar_c),
+            "h": float(hb_any.bar_h or hb_any.bar_c),
+            "l": float(hb_any.bar_l or hb_any.bar_c),
+            "c": float(hb_any.bar_c),
+        }
     return {
         "symbol": sym,
         "ea_connected": hb is not None,
         "age_s": age,
         "price": (float(hb_any.bar_c) if hb_any is not None and hb_any.bar_c else None),
+        "bar": bar,
         "spread_points": (float(hb_any.spread_points) if hb_any is not None else None),
         "equity": (float(hb_any.equity) if hb_any is not None else None),
         "balance": (float(hb_any.balance) if hb_any is not None else None),

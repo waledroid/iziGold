@@ -609,6 +609,155 @@ body {
   white-space: nowrap;
 }
 #toast.visible { display: block; }
+
+/* Expanded Chart & Close [x] */
+#chartWrap.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  width: 100vw !important;
+  height: 100vh !important;
+  margin: 0;
+  border-radius: 0;
+}
+#btnCloseExpand {
+  display: none;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 95;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(13,17,26,0.9);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+#chartWrap.expanded #btnCloseExpand { display: flex; }
+
+/* Hamburger & Drawer */
+.trade-btns { grid-template-columns: 1fr 1fr 1fr 44px; }
+.btn-menu {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-size: 16px;
+  padding: 0;
+}
+#menuOverlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 8, 15, 0.84);
+  z-index: 120;
+  align-items: flex-end;
+  justify-content: center;
+}
+#menuOverlay.open { display: flex; }
+#menuSheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 86vh;
+  background: #0d111a;
+  border-top: 1px solid var(--border-gold);
+  border-radius: 14px 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.menu-tabs { display: flex; gap: 6px; }
+.menu-tab {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.menu-tab.active {
+  background: rgba(245, 197, 66, 0.16);
+  border-color: var(--border-gold);
+  color: var(--accent);
+}
+.menu-close {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.menu-body {
+  padding: 12px 14px 18px;
+  overflow-y: auto;
+  flex: 1;
+}
+.menu-pane { display: none; }
+.menu-pane.active { display: block; }
+.set-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.set-field { display: flex; flex-direction: column; gap: 3px; }
+.set-field.full { grid-column: 1 / -1; }
+.set-field label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+.set-field input, .set-field select {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 12px;
+  font-family: inherit;
+}
+.set-save {
+  margin-top: 10px;
+  width: 100%;
+  padding: 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-gold);
+  background: rgba(245, 197, 66, 0.18);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.vocab-list { display: flex; flex-direction: column; gap: 6px; }
+.vocab-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+.vocab-key { font-weight: 800; color: var(--accent); font-family: 'JetBrains Mono', monospace; }
+.vocab-val { color: var(--text-muted); }
 </style>
 </head>
 <body>
@@ -631,14 +780,14 @@ body {
 <div id="accountStrip">
   <div class="acc-metric"><span class="acc-lbl">EQUITY</span><span class="acc-val" id="accEquity">—</span></div>
   <div class="acc-metric"><span class="acc-lbl">BALANCE</span><span class="acc-val" id="accBalance">—</span></div>
-  <div class="acc-metric"><span class="acc-lbl">FLOAT P/L</span><span class="acc-val" id="accFloating">—</span></div>
+  <div class="acc-metric"><span class="acc-lbl">P/L</span><span class="acc-val" id="accFloating">—</span></div>
   <div class="acc-pill" id="modePill">AUTO</div>
 </div>
 
-<!-- 3. Primary View Nav (Cockpit Chart vs Deals & History) -->
+<!-- 3. Primary View Nav -->
 <div id="viewTabs">
-  <button type="button" class="view-btn active" id="tabChart" onclick="selectTab('chart')">📈 Cockpit Chart</button>
-  <button type="button" class="view-btn" id="tabTrades" onclick="selectTab('trades')">📋 Deals & Trades History</button>
+  <button type="button" class="view-btn active" id="tabChart" onclick="selectTab('chart')">📈 Chart</button>
+  <button type="button" class="view-btn" id="tabTrades" onclick="selectTab('trades')">📋 Trades</button>
 </div>
 
 <!-- 4. Chart Panel -->
@@ -646,66 +795,67 @@ body {
   <div id="chartToolbar">
     <!-- M5 & M15 Timeframe Selector ONLY -->
     <div class="tf-group" id="tfRow">
-      <button type="button" class="tf-btn active" id="tfM5" onclick="selectTf('M5')">⏱ M5</button>
-      <button type="button" class="tf-btn" id="tfM15" onclick="selectTf('M15')">⏱ M15</button>
+      <button type="button" class="tf-btn" id="tfM5" onclick="selectTf('M5')">M5</button>
+      <button type="button" class="tf-btn active" id="tfM15" onclick="selectTf('M15')">M15</button>
     </div>
     <!-- Indicator & Overlay Toggles -->
     <div class="tool-group">
-      <button type="button" id="btnSr" class="tool-btn active" onclick="toggleSr()" title="Support & Resistance">SR</button>
-      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Risk / Reward Box">RR</button>
-      <button type="button" id="previewBtn" class="tool-btn" onclick="togglePreview()" title="Target Preview">P</button>
-      <button type="button" id="btnExpand" class="tool-btn" onclick="toggleFullscreen()" title="Fullscreen">⛶</button>
+      <button type="button" id="btnSr" class="tool-btn active" onclick="toggleSr()" title="SR">SR</button>
+      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="RR">RR</button>
+      <button type="button" id="previewBtn" class="tool-btn" onclick="togglePreview()" title="Preview">P</button>
+      <button type="button" id="btnExpand" class="tool-btn" onclick="toggleFullscreen()" title="Expand">⛶</button>
     </div>
   </div>
 
   <div id="chartWrap">
-    <div id="offlineBanner">Connection lost — reconnecting…</div>
+    <div id="offlineBanner">Offline</div>
+    <button type="button" id="btnCloseExpand" onclick="toggleFullscreen()" title="Restore">✕</button>
     <div id="chart"></div>
     <canvas id="rrCanvas"></canvas>
     <div id="legend">
       <div class="legend-row"><span class="legend-swatch legend-ht"></span>HalfTrend</div>
-      <div class="legend-row"><span class="legend-swatch" style="background:#888888"></span>EMA 9/21</div>
-      <div class="legend-row"><span class="legend-swatch" style="background:#f5c542"></span><span id="legend-trade-ema">EMA 55</span></div>
-      <div class="legend-row"><span class="legend-swatch" style="background:#a78bfa"></span>EMA 200</div>
+      <div class="legend-row"><span class="legend-swatch" style="background:#888888"></span>EMA9/21</div>
+      <div class="legend-row"><span class="legend-swatch" style="background:#f5c542"></span><span id="legend-trade-ema">EMA50</span></div>
+      <div class="legend-row"><span class="legend-swatch" style="background:#a78bfa"></span>EMA200</div>
     </div>
   </div>
 
-  <!-- Active Positions Deck -->
+  <!-- Positions Deck -->
   <div id="posSection">
     <div class="section-head">
-      <span class="section-title" id="posSectionTitle">ACTIVE POSITIONS · XAUUSD</span>
+      <span class="section-title" id="posSectionTitle">POSITIONS</span>
       <div class="section-actions">
-        <button type="button" id="closeAllBtn" class="close-all-btn" onclick="executeTrade('STOP')" style="display:none;">🛑 Close All</button>
+        <button type="button" id="closeAllBtn" class="close-all-btn" onclick="executeTrade('STOP')" style="display:none;">🛑 Flat</button>
       </div>
     </div>
     <div id="posList">
-      <div class="flat-state">FLAT · Wave active (No open trades)</div>
+      <div class="flat-state">FLAT</div>
     </div>
   </div>
 </div>
 
-<!-- 5. Deals & History Panel (Formatted Cards) -->
+<!-- 5. Trades Panel -->
 <div id="tradesPanel" class="panel" data-endpoint="/api/report">
   <div class="deals-summary-grid">
     <div class="deals-sum-card">
       <div class="sum-lbl">TODAY</div>
       <div class="sum-val" id="sumTodayPl">$0.00</div>
-      <div class="sum-sub" id="sumTodaySub">0 trades · 0% W</div>
+      <div class="sum-sub" id="sumTodaySub">0 · 0%</div>
     </div>
     <div class="deals-sum-card">
-      <div class="sum-lbl">THIS WEEK</div>
+      <div class="sum-lbl">WEEK</div>
       <div class="sum-val" id="sumWeekPl">$0.00</div>
-      <div class="sum-sub" id="sumWeekSub">0 trades · 0% W</div>
+      <div class="sum-sub" id="sumWeekSub">0 · 0%</div>
     </div>
     <div class="deals-sum-card">
-      <div class="sum-lbl">THIS MONTH</div>
+      <div class="sum-lbl">MONTH</div>
       <div class="sum-val" id="sumMonthPl">$0.00</div>
-      <div class="sum-sub" id="sumMonthSub">0 trades · 0% W</div>
+      <div class="sum-sub" id="sumMonthSub">0 · 0%</div>
     </div>
   </div>
 
   <div class="deals-feed-head">
-    <span class="feed-title" id="dealsMarketBadge">CLOSED DEALS · 🥇 XAUUSD</span>
+    <span class="feed-title" id="dealsMarketBadge">TRADES</span>
     <div style="display:flex;gap:6px;">
       <button type="button" class="export-btn" id="repCopy" onclick="copyShareLink()">📋 Copy</button>
       <button type="button" class="export-btn" id="repCsv" onclick="exportDealsCsv()">⬇ CSV</button>
@@ -713,14 +863,14 @@ body {
   </div>
 
   <div id="dealsFeed" class="deals-feed">
-    <div class="flat-state" style="padding: 24px 0;">Loading deals…</div>
+    <div class="flat-state" style="padding: 24px 0;">Loading…</div>
   </div>
 </div>
 
-<!-- 6. Docked Direct Trading Deck (Execution Sizing + BUY / SELL / FLAT) -->
+<!-- 6. Docked Direct Trading Deck -->
 <div id="tradeDock">
   <div class="lot-row">
-    <span class="lot-lbl">EXECUTION SIZING</span>
+    <span class="lot-lbl">LOTS</span>
     <div class="lot-pills">
       <button type="button" class="lot-btn" onclick="selectLot(0.01)">0.01</button>
       <button type="button" class="lot-btn" onclick="selectLot(0.02)">0.02</button>
@@ -731,14 +881,81 @@ body {
   </div>
   <div class="trade-btns">
     <button type="button" class="trade-action-btn btn-buy" onclick="executeTrade('BUY')">
-      ▲ BUY <span class="action-lot">0.03</span>
+      ▲ BUY
     </button>
     <button type="button" class="trade-action-btn btn-sell" onclick="executeTrade('SELL')">
-      ▼ SELL <span class="action-lot">0.03</span>
+      ▼ SELL
     </button>
     <button type="button" class="trade-action-btn btn-flat" onclick="executeTrade('STOP')">
       🛑 FLAT
     </button>
+    <button type="button" class="trade-action-btn btn-menu" onclick="toggleMenu(true)" title="Menu">
+      ☰
+    </button>
+  </div>
+</div>
+
+<!-- 7. Hidden Settings & Vocab Drawer -->
+<div id="menuOverlay" onclick="if(event.target===this)toggleMenu(false)">
+  <div id="menuSheet">
+    <div class="menu-head">
+      <div class="menu-tabs">
+        <button type="button" class="menu-tab active" id="mTabSettings" onclick="selectMenuTab('settings')">Settings</button>
+        <button type="button" class="menu-tab" id="mTabVocab" onclick="selectMenuTab('vocab')">Vocab</button>
+      </div>
+      <button type="button" class="menu-close" onclick="toggleMenu(false)">✕</button>
+    </div>
+    <div class="menu-body">
+      <div class="menu-pane active" id="mPaneSettings">
+        <form id="miniProfileForm" onsubmit="saveMiniProfile(event)">
+          <div class="set-grid">
+            <div class="set-field full"><label>Name</label><input name="name" id="pfName"></div>
+            <div class="set-field"><label>Email</label><input name="email" id="pfEmail" type="email"></div>
+            <div class="set-field"><label>Phone</label><input name="phone" id="pfPhone"></div>
+            <div class="set-field full"><label>Token</label><input name="telegram_bot_token" id="pfToken" type="password"></div>
+            <div class="set-field full"><label>Chat</label><input name="telegram_chat_id" id="pfChat"></div>
+            <div class="set-field full"><label>Authtoken</label><input name="ngrok_authtoken" id="pfNgrokToken" type="password"></div>
+            <div class="set-field"><label>Domain</label><input name="ngrok_domain" id="pfNgrokDomain"></div>
+            <div class="set-field"><label>Link</label><input name="miniapp_direct_link" id="pfLink"></div>
+            <div class="set-field"><label>Risk%</label><input name="risk_per_trade_pct" id="pfRisk" type="number" step="0.1"></div>
+            <div class="set-field"><label>Drawdown%</label><input name="max_drawdown_pct" id="pfDd" type="number" step="0.5"></div>
+            <div class="set-field"><label>Target%</label><input name="profit_target_pct" id="pfTarget" type="number" step="0.5"></div>
+            <div class="set-field"><label>Gold</label>
+              <select name="gold_lane" id="pfGold">
+                <option value="iziGold15">iziGold15</option>
+                <option value="iziGold5">iziGold5</option>
+              </select>
+            </div>
+            <div class="set-field"><label>Bitcoin</label>
+              <select name="btc_lane" id="pfBtc">
+                <option value="iziBit15">iziBit15</option>
+                <option value="iziBit5">iziBit5</option>
+              </select>
+            </div>
+            <div class="set-field"><label>Symbol</label><input name="btc_symbol" id="pfBtcSym"></div>
+          </div>
+          <button type="submit" class="set-save" id="pfSaveBtn">Save</button>
+        </form>
+      </div>
+      <div class="menu-pane" id="mPaneVocab">
+        <div class="vocab-list">
+          <div class="vocab-row"><span class="vocab-key">SR</span><span class="vocab-val">Walls</span></div>
+          <div class="vocab-row"><span class="vocab-key">RR</span><span class="vocab-val">Box</span></div>
+          <div class="vocab-row"><span class="vocab-key">P</span><span class="vocab-val">Preview</span></div>
+          <div class="vocab-row"><span class="vocab-key">FLAT</span><span class="vocab-val">Close</span></div>
+          <div class="vocab-row"><span class="vocab-key">AUTO</span><span class="vocab-val">Automatic</span></div>
+          <div class="vocab-row"><span class="vocab-key">MANUAL</span><span class="vocab-val">Confirm</span></div>
+          <div class="vocab-row"><span class="vocab-key">/status</span><span class="vocab-val">Telemetry</span></div>
+          <div class="vocab-row"><span class="vocab-key">/mode</span><span class="vocab-val">Switch</span></div>
+          <div class="vocab-row"><span class="vocab-key">/pause</span><span class="vocab-val">Stop</span></div>
+          <div class="vocab-row"><span class="vocab-key">/resume</span><span class="vocab-val">Start</span></div>
+          <div class="vocab-row"><span class="vocab-key">/trade</span><span class="vocab-val">Order</span></div>
+          <div class="vocab-row"><span class="vocab-key">/config</span><span class="vocab-val">Rules</span></div>
+          <div class="vocab-row"><span class="vocab-key">/stats</span><span class="vocab-val">Metrics</span></div>
+          <div class="vocab-row"><span class="vocab-key">/history</span><span class="vocab-val">Deals</span></div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -750,9 +967,10 @@ body {
 
   // ---- State variables ----
   var currentSymbol = "XAUUSD";
-  var currentTf = "M5";
+  var currentTf = "M15";
   var currentLots = 0.03;
   var currentTab = "chart";
+  var _histSeq = 0;
 
   var _srWanted = true;
   var _rrWanted = true;
@@ -856,26 +1074,48 @@ body {
     if (!_srWanted || !series || !Array.isArray(rows) || !rows.length) return;
     var lo = Infinity, hi = -Infinity;
     for (var i = 0; i < rows.length; i++) {
-      if (!isValidCandle(rows[i])) continue;
+      if (!rows[i] || !isNumeric(rows[i].low) || !isNumeric(rows[i].high)) continue;
       if (rows[i].low < lo) lo = rows[i].low;
       if (rows[i].high > hi) hi = rows[i].high;
     }
     if (!isFinite(lo) || !isFinite(hi) || hi <= lo) return;
+    var curPrice = isNumeric(rows[rows.length - 1].close) ? rows[rows.length - 1].close : (lo + hi) / 2;
     var pad = (hi - lo) * 0.05;
+
+    // Mirror MT5 CSrBoxes (nearestOnly): 1 nearest Resistance & 1 nearest Support per tier,
+    // drawing only the barrier edge facing current price (res -> z.lo, sup -> z.hi).
+    var byTier = {};
     (Array.isArray(zones) ? zones : []).forEach(function (z) {
       if (!z || (z.role !== "support" && z.role !== "resistance")) return;
       if (!isNumeric(z.lo) || !isNumeric(z.hi) || !(z.hi > z.lo)) return;
       if (z.hi < lo - pad || z.lo > hi + pad) return;
-      var color = z.role === "support" ? "#38bdf8" : "#f59e0b";
-      [["hi", z.hi], ["lo", z.lo]].forEach(function (edge) {
+      var tier = String(z.tier || "M15");
+      if (!byTier[tier]) byTier[tier] = { res: null, resDist: Infinity, sup: null, supDist: Infinity };
+      var slot = byTier[tier];
+      if (z.role === "resistance") {
+        var dRes = (curPrice <= z.hi) ? Math.max(0, z.lo - curPrice) : (curPrice - z.hi + 1000);
+        if (dRes < slot.resDist) { slot.resDist = dRes; slot.res = z; }
+      } else {
+        var dSup = (curPrice >= z.lo) ? Math.max(0, curPrice - z.hi) : (z.lo - curPrice + 1000);
+        if (dSup < slot.supDist) { slot.supDist = dSup; slot.sup = z; }
+      }
+    });
+
+    Object.keys(byTier).forEach(function (tier) {
+      var slot = byTier[tier];
+      [slot.res, slot.sup].forEach(function (z) {
+        if (!z) return;
+        var isRes = z.role === "resistance";
+        var edgePrice = isRes ? z.lo : z.hi;
+        var color = isRes ? "#fff59d" : "#add8e6";
         try {
           srLines.push(series.createPriceLine({
-            price: edge[1],
+            price: edgePrice,
             color: color,
-            lineWidth: 1,
-            lineStyle: LightweightCharts.LineStyle.Dashed,
+            lineWidth: 2,
+            lineStyle: LightweightCharts.LineStyle.Solid,
             axisLabelVisible: true,
-            title: (edge[0] === "hi" ? "R " : "S ") + (z.tier || "")
+            title: (isRes ? "R " : "S ") + tier
           }));
         } catch (e) {}
       });
@@ -1075,7 +1315,7 @@ body {
     var posListEl = document.getElementById("posList");
     var closeAllBtn = document.getElementById("closeAllBtn");
     var titleEl = document.getElementById("posSectionTitle");
-    if (titleEl) titleEl.textContent = "ACTIVE POSITIONS · " + currentSymbol;
+    if (titleEl) titleEl.textContent = "POSITIONS";
 
     valid.forEach(function (p) {
       var entry = p.entry || p.open_price;
@@ -1103,7 +1343,7 @@ body {
     if (valid.length === 0) {
       if (closeAllBtn) closeAllBtn.style.display = "none";
       if (posListEl) {
-        posListEl.innerHTML = '<div class="flat-state">FLAT · No open ' + currentSymbol + ' trades</div>';
+        posListEl.innerHTML = '<div class="flat-state">FLAT</div>';
       }
       _lastBasketData = null;
       renderRiskRewardTool();
@@ -1267,6 +1507,47 @@ body {
     showToast("CSV exported");
   }
 
+  function _updateFormingCandle(bar, livePrice) {
+    if (!series || !_lastCandles || !_lastCandles.length) return;
+    var bSec = currentTf === "M5" ? 300 : 900;
+    var last = _lastCandles[_lastCandles.length - 1];
+    if (bar && isNumeric(bar.t) && isNumeric(bar.c) && bar.c > 0) {
+      var bucket = Math.floor(bar.t / bSec) * bSec;
+      if (bucket < last.time) return;
+      var cdl;
+      if (bucket === last.time) {
+        cdl = {
+          time: last.time,
+          open: last.open,
+          high: Math.max(last.high, isNumeric(bar.h) ? bar.h : bar.c, isNumeric(livePrice) ? livePrice : bar.c),
+          low: Math.min(last.low, isNumeric(bar.l) ? bar.l : bar.c, isNumeric(livePrice) ? livePrice : bar.c),
+          close: isNumeric(livePrice) ? livePrice : bar.c
+        };
+        _lastCandles[_lastCandles.length - 1] = cdl;
+      } else {
+        cdl = {
+          time: bucket,
+          open: isNumeric(bar.o) ? bar.o : bar.c,
+          high: Math.max(isNumeric(bar.h) ? bar.h : bar.c, isNumeric(livePrice) ? livePrice : bar.c),
+          low: Math.min(isNumeric(bar.l) ? bar.l : bar.c, isNumeric(livePrice) ? livePrice : bar.c),
+          close: isNumeric(livePrice) ? livePrice : bar.c
+        };
+        _lastCandles.push(cdl);
+      }
+      try { series.update(cdl); } catch (e) {}
+    } else if (isNumeric(livePrice) && livePrice > 0) {
+      var upd = {
+        time: last.time,
+        open: last.open,
+        high: Math.max(last.high, livePrice),
+        low: Math.min(last.low, livePrice),
+        close: livePrice
+      };
+      _lastCandles[_lastCandles.length - 1] = upd;
+      try { series.update(upd); } catch (e) {}
+    }
+  }
+
   // ---- Live Rates & Account Fetcher ----
   function loadLive() {
     fetch("/api/live?symbol=" + encodeURIComponent(currentSymbol), { headers: initHeaders() })
@@ -1283,6 +1564,7 @@ body {
           if (askEl) askEl.textContent = (px + sp).toFixed(2);
           if (spreadEl) spreadEl.textContent = sp.toFixed(1);
         }
+        _updateFormingCandle(data.bar || null, data.price);
         var eqEl = document.getElementById("accEquity");
         var balEl = document.getElementById("accBalance");
         var flEl = document.getElementById("accFloating");
@@ -1302,9 +1584,13 @@ body {
   }
 
   // ---- Chart Data Fetcher ----
-  function loadHistory(tf) {
+  function loadHistory(tf, opts) {
+    var seq = ++_histSeq;
+    var reqSym = currentSymbol;
+    var reqTf = tf;
+    var keepZoom = !!(opts && opts.keepZoom);
     var t = tg();
-    return fetch("/api/history?tf=" + encodeURIComponent(tf) + "&symbol=" + encodeURIComponent(currentSymbol) + "&fallback=true", {
+    return fetch("/api/history?tf=" + encodeURIComponent(reqTf) + "&symbol=" + encodeURIComponent(reqSym) + "&fallback=true", {
         headers: { "X-Telegram-Init-Data": t ? (t.initData || "") : "" }
       })
       .then(function (r) {
@@ -1312,6 +1598,7 @@ body {
         return r.json();
       })
       .then(function (body) {
+        if (seq !== _histSeq || reqSym !== currentSymbol || reqTf !== currentTf) return;
         if (!body || !Array.isArray(body.candles)) return;
         var rows = [], times = [], idxMap = [];
         for (var i = 0; i < body.candles.length; i++) {
@@ -1330,12 +1617,17 @@ body {
         setSrZones(body.sr_zones, rows, currentChart);
 
         var leg = document.getElementById("legend-trade-ema");
-        if (leg) leg.textContent = currentTf === "M15" ? "EMA 50" : "EMA 55";
+        if (leg) leg.textContent = currentTf === "M15" ? "EMA50" : "EMA55";
 
-        renderRiskRewardTool();
-        requestAnimationFrame(function () {
-          setTimeout(function () { zoomToRecentCandles(65, 6); }, 50);
-        });
+        if (!keepZoom) {
+          try { chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
+          resizeChart();
+          requestAnimationFrame(function () {
+            setTimeout(function () { zoomToRecentCandles(65, 6); }, 50);
+          });
+        } else {
+          renderRiskRewardTool();
+        }
       })
       .catch(function () {});
   }
@@ -1373,11 +1665,28 @@ body {
     if (btnBtc) btnBtc.classList.toggle("active", sym === "BTCUSD");
 
     var titleEl = document.getElementById("posSectionTitle");
-    if (titleEl) titleEl.textContent = "ACTIVE POSITIONS · " + currentSymbol;
+    if (titleEl) titleEl.textContent = "POSITIONS";
 
-    showToast("Switched to " + (sym === "BTCUSD" ? "₿ Bitcoin (BTCUSD)" : "🥇 Gold (XAUUSD)"));
+    if (bidEl) bidEl.textContent = "—";
+    if (askEl) askEl.textContent = "—";
+    if (spreadEl) spreadEl.textContent = "—";
 
-    // Reload all data for the new tab!
+    _lastCandles = [];
+    _lastBasketData = null;
+    latestPreview = null;
+    clearLines();
+    clearSrOutlines();
+    try { if (series) series.setData([]); } catch (e) {}
+    try { if (ema9Series) ema9Series.setData([]); } catch (e) {}
+    try { if (ema21Series) ema21Series.setData([]); } catch (e) {}
+    try { if (ema55Series) ema55Series.setData([]); } catch (e) {}
+    try { if (ema200Series) ema200Series.setData([]); } catch (e) {}
+    try { if (htSeries) htSeries.setData([]); } catch (e) {}
+    try { if (chart) chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
+    renderRiskRewardTool();
+
+    showToast(sym === "BTCUSD" ? "₿ Bitcoin" : "🥇 Gold");
+
     loadLive();
     loadHistory(currentTf);
     loadDeals(currentSymbol);
@@ -1425,31 +1734,21 @@ body {
       } catch (e) {}
     }
 
-    if (t && typeof t.sendData === "function") {
-      try {
-        t.sendData(JSON.stringify({
-          action: act === "STOP" ? "close_all" : "quick_trade",
-          direction: act,
-          symbol: currentSymbol,
-          lots: currentLots
-        }));
-      } catch (e) {}
-    }
-
-    // Direct HTTP call to trading service bridge
+    // Direct HTTP call to trading service bridge (never call tg.sendData which closes the WebApp)
     fetch("/api/action", {
       method: "POST",
       headers: Object.assign({ "Content-Type": "application/json" }, initHeaders()),
       body: JSON.stringify(payload)
     })
-    .then(function (r) { return r.json(); })
-    .then(function (res) {
-      if (res && res.message) showToast(res.message);
-      setTimeout(loadLive, 600);
+    .then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (res) {
+        var msg = (res && (res.message || res.detail)) || ("HTTP " + r.status);
+        showToast(msg);
+        if (r.ok) setTimeout(loadLive, 600);
+      });
     })
     .catch(function () {
-      if (act === "STOP") showToast("🛑 FLAT dispatched for " + currentSymbol);
-      else showToast((act === "BUY" ? "▲ BUY " : "▼ SELL ") + currentLots.toFixed(2) + " " + currentSymbol);
+      showToast("Offline");
     });
   }
 
@@ -1512,7 +1811,7 @@ body {
   }
 
   function togglePreview() {
-    var btn = document.getElementById("btnPreview");
+    var btn = document.getElementById("previewBtn");
     var active = btn && btn.classList.contains("active");
     if (btn) btn.classList.toggle("active", !active);
     renderRiskRewardTool();
@@ -1523,15 +1822,92 @@ body {
     if (t && typeof t.expand === "function") {
       try { t.expand(); } catch (e) {}
     }
-    if (!document.fullscreenElement) {
-      if (document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(function () {});
-      }
-    } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(function () {});
-      }
-    }
+    if (!chartWrap) return;
+    var isExp = chartWrap.classList.toggle("expanded");
+    var btn = document.getElementById("btnExpand");
+    if (btn) btn.classList.toggle("active", isExp);
+    setTimeout(function () {
+      resizeChart();
+      zoomToRecentCandles(65, 6);
+    }, 30);
+  }
+
+  function toggleMenu(open) {
+    var ov = document.getElementById("menuOverlay");
+    if (!ov) return;
+    var shouldOpen = open !== undefined ? !!open : !ov.classList.contains("open");
+    ov.classList.toggle("open", shouldOpen);
+    if (shouldOpen) loadMiniProfile();
+  }
+
+  function selectMenuTab(tab) {
+    var isSet = tab === "settings";
+    var tSet = document.getElementById("mTabSettings");
+    var tVoc = document.getElementById("mTabVocab");
+    var pSet = document.getElementById("mPaneSettings");
+    var pVoc = document.getElementById("mPaneVocab");
+    if (tSet) tSet.classList.toggle("active", isSet);
+    if (tVoc) tVoc.classList.toggle("active", !isSet);
+    if (pSet) pSet.classList.toggle("active", isSet);
+    if (pVoc) pVoc.classList.toggle("active", !isSet);
+  }
+
+  function loadMiniProfile() {
+    fetch("/api/profile", { headers: initHeaders() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        var p = (data && data.profile) || {};
+        var map = {
+          pfName: p.name || "",
+          pfEmail: p.email || "",
+          pfPhone: p.phone || "",
+          pfToken: p.telegram_bot_token || "",
+          pfChat: p.telegram_chat_id || "",
+          pfNgrokToken: p.ngrok_authtoken || "",
+          pfNgrokDomain: p.ngrok_domain || "",
+          pfLink: p.miniapp_direct_link || "",
+          pfRisk: p.risk_per_trade_pct != null ? p.risk_per_trade_pct : 0.5,
+          pfDd: p.max_drawdown_pct != null ? p.max_drawdown_pct : 10,
+          pfTarget: p.profit_target_pct != null ? p.profit_target_pct : 2,
+          pfGold: p.gold_lane || "iziGold15",
+          pfBtc: p.btc_lane || "iziBit15",
+          pfBtcSym: p.btc_symbol || "BTCUSD"
+        };
+        Object.keys(map).forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) el.value = map[id];
+        });
+      })
+      .catch(function () {});
+  }
+
+  function saveMiniProfile(evt) {
+    if (evt && evt.preventDefault) evt.preventDefault();
+    var form = document.getElementById("miniProfileForm");
+    if (!form) return;
+    var body = {};
+    var els = form.querySelectorAll("input, select");
+    els.forEach(function (el) {
+      if (!el.name) return;
+      if (el.type === "number") body[el.name] = parseFloat(el.value);
+      else body[el.name] = el.value;
+    });
+    fetch("/api/profile", {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, initHeaders()),
+      body: JSON.stringify(body)
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error("http " + r.status);
+        return r.json();
+      })
+      .then(function () {
+        showToast("Saved");
+        toggleMenu(false);
+      })
+      .catch(function () {
+        showToast("Error");
+      });
   }
 
   function resizeChart() {
@@ -1577,6 +1953,11 @@ body {
         if (bidEl && isNumeric(msg.tick.bid)) bidEl.textContent = msg.tick.bid.toFixed(2);
         if (askEl && isNumeric(msg.tick.ask)) askEl.textContent = msg.tick.ask.toFixed(2);
         if (spreadEl && isNumeric(msg.tick.spread)) spreadEl.textContent = (msg.tick.spread * 100).toFixed(1);
+        if (isNumeric(msg.tick.bid)) _updateFormingCandle(null, msg.tick.bid);
+      } else if (msg.type === "candle" && msg.candle && currentSymbol === "XAUUSD" && msg.tf === currentTf) {
+        if (isValidCandle(msg.candle)) {
+          _updateFormingCandle(msg.candle, msg.candle.c);
+        }
       } else if (msg.type === "positions" && currentSymbol === "XAUUSD") {
         renderPositions(msg.positions);
       } else if (msg.type === "account") {
@@ -1651,6 +2032,7 @@ body {
     loadDeals(currentSymbol);
     connectWs();
     setInterval(loadLive, 3000);
+    setInterval(function () { loadHistory(currentTf, { keepZoom: true }); }, 15000);
   }
 
   // Window exports for HTML inline handlers
@@ -1663,6 +2045,9 @@ body {
   window.toggleRr = toggleRr;
   window.togglePreview = togglePreview;
   window.toggleFullscreen = toggleFullscreen;
+  window.toggleMenu = toggleMenu;
+  window.selectMenuTab = selectMenuTab;
+  window.saveMiniProfile = saveMiniProfile;
   window.exportDealsCsv = exportDealsCsv;
 
   if (document.readyState === "loading") {

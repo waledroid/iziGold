@@ -419,9 +419,13 @@ async def live(request: Request, symbol: str = "XAUUSD", _=Depends(require_viewe
     return body
 
 
+def _is_owner(request: Request) -> bool:
+    return bool(settings.miniapp_dev_bypass or miniapp_auth.owner_ok(_init_data(request)))
+
+
 @app.post("/api/action")
 async def action(request: Request):
-    if not await asyncio.to_thread(miniapp_auth.owner_ok, _init_data(request)):
+    if not await asyncio.to_thread(_is_owner, request):
         raise HTTPException(status_code=403,
                             detail="owner only — reopen the mini-app from your bot chat")
     try:
@@ -441,6 +445,44 @@ async def action(request: Request):
         return {"ok": False, "message": f"trading service refused ({r.status_code})"}
     except Exception:
         return {"ok": False, "message": "trading service unreachable"}
+
+
+@app.get("/api/profile")
+async def miniapp_get_profile(request: Request):
+    if not await asyncio.to_thread(_is_owner, request):
+        raise HTTPException(status_code=403, detail="owner only")
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            r = await client.get(f"{settings.main_internal_url.rstrip('/')}/api/miniapp/profile",
+                                 headers=_main_headers())
+        if r.status_code == 200:
+            return r.json()
+        raise HTTPException(status_code=r.status_code, detail="profile unavailable")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=502, detail="trading service unreachable")
+
+
+@app.post("/api/profile")
+async def miniapp_save_profile(request: Request):
+    if not await asyncio.to_thread(_is_owner, request):
+        raise HTTPException(status_code=403, detail="owner only")
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            r = await client.post(f"{settings.main_internal_url.rstrip('/')}/api/miniapp/profile",
+                                  json=payload, headers=_main_headers())
+        if r.status_code == 200:
+            return r.json()
+        raise HTTPException(status_code=r.status_code, detail="save failed")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=502, detail="trading service unreachable")
 
 
 DEALS_LOOKBACK_DAYS = 35
