@@ -85,6 +85,10 @@ fi
 
 echo "==> [4/4] Installing systemd service units"
 if [[ "$INSTALL_SYSTEMD" -eq 1 ]]; then
+  MT5_INI_WIN="Z:$(printf '%s' "$ROOT/scripts/mt5-start.ini" | tr '/' '\\')"
+  FEED_SCRIPT_WIN="Z:$(printf '%s' "$ROOT/bridge/mt5_feed.py" | tr '/' '\\')"
+  MT5_INI_WIN_SED="${MT5_INI_WIN//\\/\\\\}"
+  FEED_SCRIPT_WIN_SED="${FEED_SCRIPT_WIN//\\/\\\\}"
   OUT_DIR="/etc/systemd/system"
   for unit in "$ROOT"/deploy/systemd/*.service; do
     name="$(basename "$unit")"
@@ -93,7 +97,9 @@ if [[ "$INSTALL_SYSTEMD" -eq 1 ]]; then
       -e "s|@REPO@|$ROOT|g" \
       -e "s|@WINEPREFIX@|$WINEPREFIX|g" \
       -e "s|@MT5_EXE@|$MT5_EXE|g" \
+      -e "s|@MT5_INI_WIN@|$MT5_INI_WIN_SED|g" \
       -e "s|@WINE_PYTHON@|$WINE_PYTHON|g" \
+      -e "s|@FEED_SCRIPT_WIN@|$FEED_SCRIPT_WIN_SED|g" \
       "$unit")"
     if [[ -w "$OUT_DIR" ]]; then
       printf '%s\n' "$rendered" > "$OUT_DIR/$name"

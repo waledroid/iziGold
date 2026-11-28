@@ -10,7 +10,7 @@ Environment=DISPLAY=:99
 Environment=WINEPREFIX=@WINEPREFIX@
 Environment=WINEDEBUG=-all
 WorkingDirectory=@REPO@
-ExecStart=/usr/bin/wine "@MT5_EXE@" /portable /config:@REPO@/scripts/mt5-start.ini
+ExecStart=/usr/bin/wine "@MT5_EXE@" /portable "/config:@MT5_INI_WIN@"
 ExecStop=@REPO@/scripts/stop-mt5.sh
 TimeoutStopSec=40
 Restart=on-failure

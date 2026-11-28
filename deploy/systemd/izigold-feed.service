@@ -11,7 +11,7 @@ Environment=DISPLAY=:99
 Environment=WINEPREFIX=@WINEPREFIX@
 Environment=WINEDEBUG=-all
 EnvironmentFile=-@REPO@/service/.env
-ExecStart=/usr/bin/wine "@WINE_PYTHON@" "@REPO@/bridge/mt5_feed.py"
+ExecStart=/usr/bin/wine "@WINE_PYTHON@" "@FEED_SCRIPT_WIN@"
 Restart=always
 RestartSec=5
 
