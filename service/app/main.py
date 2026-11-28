@@ -1,22 +1,14 @@
 import asyncio
-import datetime as dt
-import json
 import logging
-import math
-import re
-import threading
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app import backtest_runner
-from app.agent import AgentClient, AgentError, build_context
 from app.analysis import analyze_forecast
 from app.basket import derive_basket_band
+from app.candle_buffer import CandleBufferManager
 from app.chart_cmd import merge_forming_bar
 from app.config import settings
 from app.db import SignalDb, profile_completion
@@ -31,8 +23,11 @@ from app.models import (
     TradeEventRequest,
 )
 from app.regime import classify_regime, last_atr
-from app.render import render_snapshot_chart
 from app import chart_spec, overlays, preview
+from app.routers.ea import router as ea_router, _CANDLE_WINDOW_CAP
+from app.routers.miniapp_bridge import router as miniapp_bridge_router
+from app.routers.stream import router as stream_router
+from app.routers.ui import router as ui_router, _OVERLAY_BUILDERS
 from app.sr_zones import sr_zones_from_db
 from app.telegram import (
     BRAKE_RESET_KB,
@@ -48,6 +43,11 @@ from app.telegram import (
     pinned_tick,
     set_active_client,
 )
+from app.tg.service import (
+    pinned_editor,
+    telegram_poller,
+    trade_alert_listener,
+)
 from app.ticker import TickerState, load_ticker_state, ticker_tick
 from app.trade_report import (
     _basket_legs,
@@ -57,23 +57,9 @@ from app.trade_report import (
 )
 from app.verdict import combine
 
-# Sub-routers & Services
-from app.agent_supervisor import agent_supervisor
-from app.candle_buffer import CandleBufferManager
-from app.routers.backtest import router as backtest_router
-from app.routers.stream import router as stream_router
-from app.routers.ea import router as ea_router, _CANDLE_WINDOW_CAP
-from app.routers.ui import router as ui_router, _OVERLAY_BUILDERS
-from app.tg.service import (
-    pinned_editor,
-    telegram_poller,
-    trade_alert_listener,
-)
-
 log = logging.getLogger("uvicorn.error")
 
 _CHART_HB_FRESH_S = 60
-_MANUAL_PDF = Path(__file__).resolve().parents[2] / "docs" / "izi_manual.pdf"
 
 
 def _effective_telegram(app: FastAPI) -> tuple[str, str]:
@@ -153,13 +139,6 @@ async def lifespan(app: FastAPI):
             app.state.recent_candles = {"symbol": sym, "timeframe": tf, "candles": c_list}
             if sym == "XAUUSD":
                 app.state.last_candles = c_list
-    try:
-        app.state.db.conn.execute(
-            "UPDATE backtest_runs SET status='failed',"
-            " error='interrupted by service restart' WHERE status='running'")
-        app.state.db.conn.commit()
-    except Exception:
-        log.exception("reconciling interrupted backtest runs failed")
     app.state.screenshot_dir = Path(settings.screenshot_dir)
     app.state.screenshot_dir.mkdir(parents=True, exist_ok=True)
     app.state.telegram = None
@@ -170,21 +149,9 @@ async def lifespan(app: FastAPI):
     app.state.trade_alert_last_sent = 0.0
     app.state.telegram_lock = asyncio.Lock()
     app.state.loop = asyncio.get_running_loop()
-    app.state.agent = AgentClient(settings) if settings.agent_enabled else None
-    app.state.agent_grade_cache = {}
-    app.state.agent_inflight = set()
-    app.state.agent_lock = threading.Lock()
-    app.state.agent_task = None
-    if settings.agent_enabled:
-        app.state.agent_task = asyncio.create_task(agent_supervisor(app))
+    app.state.agent = None
     await _apply_telegram(app)
     yield
-    if app.state.agent_task is not None:
-        app.state.agent_task.cancel()
-        try:
-            await asyncio.wait_for(app.state.agent_task, timeout=2.0)
-        except (asyncio.TimeoutError, asyncio.CancelledError):
-            pass
     for task in (app.state.telegram_task, app.state.pinned_task, app.state.trade_alert_task):
         if task is not None:
             task.cancel()
@@ -195,22 +162,18 @@ async def lifespan(app: FastAPI):
     set_active_client(None)
 
 
-app = FastAPI(title="XAU Assistant AI Service", lifespan=lifespan)
+app = FastAPI(title="XAU Assistant VPS Service", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"),
           name="static")
 app.include_router(stream_router)
-app.include_router(backtest_router)
 app.include_router(ea_router)
 app.include_router(ui_router)
-from app.routers.miniapp_bridge import router as miniapp_bridge_router  # noqa: E402
 app.include_router(miniapp_bridge_router)
 
-# Backward compatibility exports for existing tests and external callers
-from app.routers.ea import analyze
-from app.routers.ui import ui_candles, ui_overlays
-from app.tg.service import (
-    _MANUAL_PDF,
+# Backward compatibility exports for tests and callers
+from app.routers.ea import analyze  # noqa: E402, F401
+from app.routers.ui import ui_candles, ui_overlays  # noqa: E402, F401
+from app.tg.service import (  # noqa: E402, F401
     mirror_command_text as _mirror_command_text,
     send_chart_snapshot as _send_chart_snapshot,
-    send_manual as _send_manual,
 )

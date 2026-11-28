@@ -24,12 +24,6 @@ def test_ui_root_redirects_to_dashboard(client):
     assert r.headers["location"] == "/"
 
 
-def test_ui_backtest_redirects_to_backtest_page(client):
-    r = client.get("/ui/backtest", follow_redirects=False)
-    assert r.status_code == 307
-    assert r.headers["location"] == "/backtest"
-
-
 def test_ui_onboarding_redirects_to_onboarding_page(client):
     r = client.get("/ui/onboarding", follow_redirects=False)
     assert r.status_code == 307

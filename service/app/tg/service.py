@@ -1,19 +1,16 @@
 """Telegram Bot Background Service Loops & Command Dispatch for XAU Assistant.
 
 Manages the long-polling loop, callback routing, pinned command cheat-sheet,
-manual PDF transmission, and chart snapshot replies.
+and lightweight text chart links to the Telegram Mini-App (no matplotlib PNG renders).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
-from pathlib import Path
 
 from app import config
 from app.chart_cmd import merge_forming_bar
-from app.render import render_snapshot_chart
-from app.sr_zones import sr_zones_from_db
 from app.tg.callbacks import handle_callback
 from app.tg.client import pinned_tick
 from app.tg.commands import BUTTON_COMMAND_MAP, handle_channel_post, handle_command
@@ -21,7 +18,6 @@ from app.tg.commands import BUTTON_COMMAND_MAP, handle_channel_post, handle_comm
 log = logging.getLogger("uvicorn.error")
 
 _CHART_HB_FRESH_S = 60
-_MANUAL_PDF = Path(__file__).resolve().parents[3] / "docs" / "izi_manual.pdf"
 
 
 def mirror_command_text(text: str, app) -> str | None:
@@ -36,34 +32,15 @@ def mirror_command_text(text: str, app) -> str | None:
     return f"👤 {text}\n\n{body}"
 
 
-async def send_manual(app) -> None:
-    """/manual: send docs/izi_manual.pdf into the owner chat as a document."""
-    tg = app.state.telegram
-    import sys
-    pdf_path = _MANUAL_PDF
-    main_mod = sys.modules.get("app.main")
-    if main_mod is not None and hasattr(main_mod, "_MANUAL_PDF"):
-        pdf_path = getattr(main_mod, "_MANUAL_PDF")
-    if not pdf_path.is_file():
-        await asyncio.to_thread(
-            tg.send_message,
-            "manual not found — run scripts/build_manual.py and restart")
-        return
-    data = pdf_path.read_bytes()
-    await asyncio.to_thread(
-        tg.send_document, "izi — operator manual", data, "izi_manual.pdf")
-
-
 async def send_photo_snapshot(
     app,
-    with_miniapp_btn: bool = False,
+    with_miniapp_btn: bool = True,
     target_symbol: str | None = None,
     target_tf: str | None = None,
     edit_message_id: int | None = None,
 ) -> bool:
-    """Render closed candles + the heartbeat's forming bar and send as photo.
-    Supports switching between XAUUSD and BTCUSD, and M5/M15 timeframes.
-    When edit_message_id is provided, updates the existing photo in-place."""
+    """Send a lightweight text price readout + Mini-App live chart button
+    (PNG chart snapshot rendering is disabled on the VPS branch to save RAM)."""
     from app.routers.ea import _mirror
     from app.config import is_gold_active_window
     tg = app.state.telegram
@@ -78,91 +55,19 @@ async def send_photo_snapshot(
     if not sym:
         sym = "XAUUSD" if gold_active else "BTCUSD"
 
-    tf_specified = bool(target_tf)
     tf_req = (target_tf or "").strip().upper()
-    if tf_req in ("5", "M5"):
-        tf_req = "M5"
-    elif tf_req in ("15", "M15"):
-        tf_req = "M15"
-    else:
-        tf_req = "M15"
+    timeframe = "M5" if tf_req in ("5", "M5") else "M15"
 
     candles = None
-    timeframe = tf_req
     cbs = getattr(app.state, "candles_by_series", {})
-
-    if tf_specified:
-        # User explicitly requested tf_req
-        for (s_name, tf), c_list in cbs.items():
-            if s_name.upper() == sym and tf.upper() == tf_req and c_list:
-                candles = list(c_list)
-                timeframe = tf
-                sym = s_name
-                break
-        if not candles:
-            rc = getattr(app.state, "recent_candles", None)
-            if rc and rc.get("candles"):
-                if not target_symbol or rc.get("symbol", "").upper() == sym:
-                    if rc.get("timeframe", "").upper() == tf_req:
-                        candles = list(rc["candles"])
-                        timeframe = tf_req
-                        sym = rc.get("symbol", sym)
-        if not candles and hasattr(app.state, "db") and app.state.db:
-            try:
-                db_candles = await asyncio.to_thread(
-                    app.state.db.get_candles, sym, tf_req, limit=100
-                )
-                if db_candles and len(db_candles) >= 10:
-                    from app.models import Candle
-                    candles = [Candle(**c) if isinstance(c, dict) else c for c in db_candles]
-                    timeframe = tf_req
-            except Exception:
-                pass
-    else:
-        # No specific tf requested: try M15 then M5
-        for preferred_tf in ("M15", "M5"):
-            for (s_name, tf), c_list in cbs.items():
-                if s_name.upper() == sym and tf.upper() == preferred_tf and c_list:
-                    candles = list(c_list)
-                    timeframe = tf
-                    sym = s_name
-                    break
-            if candles:
-                break
-
-        if not candles:
-            for (s_name, tf), c_list in cbs.items():
-                if s_name.upper() == sym and c_list:
-                    candles = list(c_list)
-                    timeframe = tf
-                    sym = s_name
-                    break
-
-        rc = getattr(app.state, "recent_candles", None)
-        if not candles and rc and rc.get("candles"):
-            if not target_symbol or rc.get("symbol", "").upper() == sym:
-                candles = list(rc["candles"])
-                timeframe = rc.get("timeframe", "M15")
-                sym = rc.get("symbol", sym)
-
-        if not candles and hasattr(app.state, "db") and app.state.db:
-            for tf in ("M15", "M5"):
-                try:
-                    db_candles = await asyncio.to_thread(
-                        app.state.db.get_candles, sym, tf, limit=100
-                    )
-                    if db_candles and len(db_candles) >= 10:
-                        from app.models import Candle
-                        candles = [Candle(**c) if isinstance(c, dict) else c for c in db_candles]
-                        timeframe = tf
-                        break
-                except Exception:
-                    pass
-
+    for (s_name, tf), c_list in cbs.items():
+        if s_name.upper() == sym and tf.upper() == timeframe and c_list:
+            candles = list(c_list)
+            break
     if not candles:
-        await asyncio.to_thread(
-            tg.send_message, f"no candles yet for {sym} — waiting for the first bar post")
-        return False
+        rc = getattr(app.state, "recent_candles", None)
+        if rc and rc.get("candles") and (not target_symbol or rc.get("symbol", "").upper() == sym):
+            candles = list(rc["candles"])
 
     hbs = getattr(app.state, "latest_heartbeats", {})
     hb_pair = hbs.get(sym)
@@ -176,50 +81,15 @@ async def send_photo_snapshot(
     hb = hb_pair[1] if hb_pair is not None else None
     stale = (hb_pair is None or (time.time() - hb_pair[0]) > _CHART_HB_FRESH_S
              or not getattr(hb, "bar_t", 0))
-
-    if not stale and hb is not None:
+    if candles and not stale and hb is not None:
         candles = merge_forming_bar(candles, hb)
 
-    # Fetch M5 candles to render the institutional Dual Cockpit (M15 Strategic Trend + M5 Execution Lane)
-    candles_m5 = None
-    if not tf_specified or tf_req.upper() == "M15":
-        for (s_name, tf), c_list in cbs.items():
-            if s_name.upper() == sym and tf.upper() == "M5" and c_list:
-                candles_m5 = list(c_list)
-                break
-        if not candles_m5 and hasattr(app.state, "db") and app.state.db:
-            try:
-                db_m5 = await asyncio.to_thread(
-                    app.state.db.get_candles, sym, "M5", limit=100
-                )
-                if db_m5 and len(db_m5) >= 10:
-                    from app.models import Candle
-                    candles_m5 = [Candle(**c) if isinstance(c, dict) else c for c in db_m5]
-            except Exception:
-                pass
-        if candles_m5 and not stale and hb is not None:
-            candles_m5 = merge_forming_bar(candles_m5, hb)
-
-    out = str(app.state.screenshot_dir / f"chart_{sym}_{timeframe}.png")
-    positions = getattr(hb, "positions", []) if hb is not None else []
-    sr_cache = getattr(app.state, "sr_cache", {})
-    zones = await asyncio.to_thread(sr_zones_from_db, app.state.db, sr_cache, sym, candles)
-    ok = await asyncio.to_thread(render_snapshot_chart, candles, out, positions, zones, sym, timeframe, candles_m5=candles_m5)
-    if not ok:
-        await asyncio.to_thread(tg.send_message, f"chart render failed for {sym}")
-        return False
-
-    if candles_m5:
-        caption = (f"📈 {sym} Dual Cockpit (M15 Trend + M5 Execution) — {candles[-1].c:g} "
-                   f"(as of {time.strftime('%H:%M:%S')})")
-    else:
-        caption = (f"📈 {sym} {timeframe} — {candles[-1].c:g} "
-                   f"(as of {time.strftime('%H:%M:%S')})")
-    if stale:
+    price_str = f"{candles[-1].c:g}" if candles else "—"
+    caption = f"📈 {sym} {timeframe} — {price_str} (as of {time.strftime('%H:%M:%S')})"
+    if stale and candles:
         caption += " · closed bars only"
     if weekend and "BTC" in sym.upper():
         caption += " · ⚡ Weekend Crypto Active"
-    png = await asyncio.to_thread(Path(out).read_bytes)
 
     public_url = config.settings.miniapp_public_url
     if not public_url and hasattr(app.state, "db") and hasattr(app.state.db, "get_profile"):
@@ -228,35 +98,39 @@ async def send_photo_snapshot(
         if dom:
             public_url = f"https://{dom.removeprefix('https://').removeprefix('http://').rstrip('/')}"
 
+    if public_url:
+        caption += "\nLive interactive charts are available in the Mini-App below."
+
     from app.tg.keyboards import CHART_INLINE_KB
     kb = CHART_INLINE_KB(symbol=sym, timeframe=timeframe,
                          public_url=public_url if with_miniapp_btn else None)
 
     edited = False
-    if edit_message_id and hasattr(tg, "edit_message_media"):
+    if edit_message_id and hasattr(tg, "edit_message"):
         try:
             res = await asyncio.to_thread(
-                tg.edit_message_media, edit_message_id, caption, png, reply_markup=kb
+                tg.edit_message, edit_message_id, caption, reply_markup=kb
             )
             edited = bool(res and res.get("ok", True))
         except Exception:
             edited = False
 
     if not edited:
-        await asyncio.to_thread(tg.send_photo, caption, png, reply_markup=kb)
+        try:
+            await asyncio.to_thread(tg.send_message, caption, reply_markup=kb)
+        except TypeError:
+            await asyncio.to_thread(tg.send_message, caption)
 
     chan_link = config.settings.miniapp_direct_link or public_url
     mirror_caption = f"👤 /chart\n{caption}"
     if chan_link:
         mirror_caption += f"\n📈 {chan_link}"
-    await _mirror(app, photo_bytes=png, caption=mirror_caption)
+    await _mirror(app, text=mirror_caption)
     return True
 
 
 async def send_chart_snapshot(app, target_symbol: str | None = None, target_tf: str | None = None) -> None:
-    """/chart: render closed candles + the heartbeat's forming bar and send as photo,
-    with an inline button to launch the live MiniApp and toggles to switch between Gold and BTC.
-    """
+    """/chart: send latest price + inline button to launch the live Mini-App."""
     await send_photo_snapshot(app, with_miniapp_btn=True, target_symbol=target_symbol, target_tf=target_tf)
 
 
@@ -425,12 +299,6 @@ async def telegram_poller(app):
                             await send_chart_snapshot(app, target_symbol=target_sym, target_tf=target_tf)
                         except Exception:
                             log.exception("send_chart_snapshot failed")
-                        continue
-                    if first_token == "/manual":
-                        try:
-                            await send_manual(app)
-                        except Exception:
-                            log.exception("send_manual failed")
                         continue
                     reply = handle_command(norm_text, app)
                     if isinstance(reply, tuple):

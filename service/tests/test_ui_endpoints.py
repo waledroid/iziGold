@@ -144,5 +144,5 @@ def test_vocabs_page_serves_and_navs_link_it(client):
     # one-at-a-time accordion contract: the opener script closes siblings
     assert "closeOthers" in body
     # every page's nav offers the vocabs page
-    for page in ("/", "/backtest", "/onboarding"):
+    for page in ("/", "/onboarding"):
         assert 'href="/vocabs"' in client.get(page).text, page

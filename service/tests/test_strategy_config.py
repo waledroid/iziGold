@@ -192,42 +192,6 @@ def test_strategy_config_matches_the_ea():
         "\n".join(mismatches)
 
 
-def test_backtest_constants_match_config():
-    """scripts/backtest.py must LOAD these values from the JSON (shared +
-    the izi5 block, the only lane it replays), not carry its own
-    hardcoded copy. Proves the load is faithful, one attribute at a time,
-    plus the WINDOW tuple special case."""
-    config = _load_config()
-    bt = _load_bt()
-    mismatches = []
-
-    for key, (_ea_name, bt_attr) in SHARED_MAPPING.items():
-        if bt_attr is None:
-            continue
-        bt_value = getattr(bt, bt_attr)
-        json_value = config["shared"][key]
-        if bt_value != json_value:
-            mismatches.append(
-                f"shared.{key}: config/strategy.json={json_value!r} != "
-                f"backtest.{bt_attr}={bt_value!r}")
-
-    strat_key = "iziGold5" if "iziGold5" in config["strategies"] else "izi5"
-    m5_block = config["strategies"][strat_key]
-    for key, bt_attr in STRATEGY_BT_ATTRS[strat_key].items():
-        bt_value = getattr(bt, bt_attr)
-        json_value = m5_block[key]
-        if bt_value != json_value:
-            mismatches.append(
-                f"strategies.{strat_key}.{key}: "
-                f"config/strategy.json={json_value!r} != "
-                f"backtest.{bt_attr}={bt_value!r}")
-
-    assert not mismatches, "backtest.py drifted from the config:\n" + \
-        "\n".join(mismatches)
-    assert bt.WINDOW == (config["shared"]["trading_window_start_hour"],
-                          config["shared"]["trading_window_end_hour"])
-
-
 def test_first_add_trigger_is_wired_end_to_end():
     """The first-add restraint spans three artifacts: JSON, EA input, and the
     separate replay constant. This also checks the MQL call chain textually,
@@ -308,34 +272,3 @@ def test_every_shared_mapping_entry_has_an_ea_name(key, names):
      for k, v in names.items()])
 def test_every_strategy_mapping_entry_has_an_ea_name(strategy_id, key, ea_name):
     assert ea_name, f"STRATEGY_EA_NAMES[{strategy_id!r}][{key!r}] has no EA input name"
-
-
-def test_runs_carry_a_dataset_fingerprint():
-    """bars_max.json is untracked and mutable: a terminal refresh rewrites
-    months of history. A result is only reproducible against the dataset that
-    produced it, so every run names one -- and the header and the --json
-    artifact must use the SAME function or they will disagree."""
-    import importlib.util
-    import pathlib
-    root = pathlib.Path(__file__).resolve().parents[2]
-    spec = importlib.util.spec_from_file_location(
-        "bt_fp", root / "scripts" / "backtest.py")
-    bt = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(bt)
-
-    a = [{"t": 1, "o": 1.0, "h": 2.0, "l": 0.5, "c": 1.5},
-         {"t": 2, "o": 1.5, "h": 2.5, "l": 1.0, "c": 2.0}]
-    same = [dict(x) for x in a]
-    fp = bt._run_fingerprint(a)
-    assert fp == bt._run_fingerprint(same), "identical bars must fingerprint alike"
-    assert len(fp) == 12
-
-    # a single changed PRICE must move it -- otherwise the fingerprint cannot
-    # detect the refresh that actually bit us
-    moved = [dict(x) for x in a]
-    moved[1]["c"] = 2.01
-    assert bt._run_fingerprint(moved) != fp
-
-    # so must an extra bar (the append case: yesterday's file vs today's)
-    assert bt._run_fingerprint(a + [{"t": 3, "o": 2.0, "h": 2.1,
-                                     "l": 1.9, "c": 2.05}]) != fp

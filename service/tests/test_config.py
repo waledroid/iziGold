@@ -22,7 +22,7 @@ def test_defaults(monkeypatch):
     monkeypatch.delenv("DB_PATH", raising=False)
     monkeypatch.delenv("SCREENSHOT_DIR", raising=False)
     s = Settings(_env_file=None)
-    assert s.forecaster == "chronos"
+    assert s.forecaster == "rules"
     assert s.mode == "grading"
     assert s.horizon == 16
     assert s.confirm_threshold == 0.6

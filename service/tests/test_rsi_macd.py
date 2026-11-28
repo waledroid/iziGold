@@ -61,25 +61,6 @@ def test_macd_short_input_degrades():
     assert line == signal == hist == [None, None, None]
 
 
-def test_backtest_series_match_indicators():
-    """scripts/backtest.py carries local copies (it is deliberately
-    standalone) — they must stay byte-equal to app.indicators."""
-    import importlib.util
-    from pathlib import Path
-    path = Path(__file__).resolve().parents[2] / "scripts" / "backtest.py"
-    spec = importlib.util.spec_from_file_location("bt_parity", path)
-    bt = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(bt)
-    closes = [100.0 + ((i * 6151) % 23) * 0.7 for i in range(300)]
-    assert bt.rsi_series(closes, 14) == rsi(closes, 14)
-    _, _, hist = macd(closes)
-    got = bt.macd_hist_series(closes)
-    for a, b in zip(got, hist):
-        assert (a is None) == (b is None)
-        if a is not None:
-            assert abs(a - b) < 1e-9
-
-
 def test_miniapp_serves_rsi_without_macd_series():
     """Every TF tab's /api/history payload carries RSI (owner 2026-09-02),
     but MACD is no longer a chart series (owner 2026-10-01). The MACD math

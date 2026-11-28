@@ -107,7 +107,6 @@ from app.tg import (
     pinned_tick,
     send_alert,
     send_chart_snapshot,
-    send_manual,
     set_active_client,
     telegram_poller,
     trade_alert_listener,
@@ -152,7 +151,6 @@ __all__ = [
     "pinned_tick",
     "send_alert",
     "send_chart_snapshot",
-    "send_manual",
     "set_active_client",
     "telegram_poller",
 ]

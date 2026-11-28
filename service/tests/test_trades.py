@@ -319,10 +319,11 @@ def test_wave_one_message_option_a_lifecycle(client):
         event="close", direction="BUY", lots=0.13, price=3880.00,
         reason="trailing stop", profit=25.50, ticket=1001, final=True, ts=1794930900))
     assert r3.status_code == 200
-    photo_calls = _wait_calls(ft, "sendPhoto", 1)
+    msg_calls_after = _wait_calls(ft, "sendMessage", 2)
     del_calls = _wait_calls(ft, "deleteMessage", 1)
-    assert len(photo_calls) == 1
-    assert "Closed (+$25.50)" in photo_calls[0][1]["caption"]
+    assert len(msg_calls_after) == 2
+    assert "Closed (+$25.50)" in msg_calls_after[1][1]["text"]
+    assert not [c for c in ft.calls if c[0] == "sendPhoto"]
     assert len(del_calls) == 1
 
 

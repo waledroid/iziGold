@@ -88,7 +88,6 @@ from app.tg.service import (
     mirror_command_text,
     pinned_editor,
     send_chart_snapshot,
-    send_manual,
     telegram_poller,
     trade_alert_listener,
     trade_alert_tick,
@@ -159,7 +158,6 @@ __all__ = [
     "pinned_tick",
     "send_alert",
     "send_chart_snapshot",
-    "send_manual",
     "set_active_client",
     "telegram_poller",
 ]

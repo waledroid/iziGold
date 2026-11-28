@@ -1,0 +1,17 @@
+[Unit]
+Description=iziGold Cloudflare Tunnel (Mini-App HTTPS -> 127.0.0.1:9101)
+After=network-online.target izigold-miniapp.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+EnvironmentFile=-@REPO@/service/.env
+# For a named persistent tunnel, replace ExecStart with:
+#   /usr/bin/cloudflared tunnel run --token <CLOUDFLARE_TUNNEL_TOKEN>
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:9101
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

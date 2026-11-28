@@ -370,7 +370,6 @@ COMMANDS: dict[str, CommandSpec] = {
 
 _PINNED_EXTRA: dict[str, list[str]] = {
     "/config": ["/chart — open the live chart"],
-    "/help": ["/manual — download the operator manual (PDF)"],
 }
 
 # Button text mapping allowing buttons to be pressed instead of typing slash commands

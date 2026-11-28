@@ -1,0 +1,19 @@
+[Unit]
+Description=iziGold Read-Only MT5 Market Feed Bridge (for Mini-App live charts)
+After=izigold-mt5.service izigold-miniapp.service
+Wants=izigold-miniapp.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@
+Environment=DISPLAY=:99
+Environment=WINEPREFIX=@WINEPREFIX@
+Environment=WINEDEBUG=-all
+EnvironmentFile=-@REPO@/service/.env
+ExecStart=/usr/bin/wine "@WINE_PYTHON@" "@REPO@/bridge/mt5_feed.py"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

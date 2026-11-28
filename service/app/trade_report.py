@@ -12,8 +12,6 @@ from pathlib import Path
 from app.asset_registry import format_asset_badge
 from app.db import SignalDb
 from app.models import Candle
-from app.render import render_trade_chart
-from app.sr_zones import sr_zones_from_db
 from app.telegram import TelegramClient
 
 _SCREENSHOT_RETENTION = 500
@@ -186,62 +184,14 @@ async def _report_trade_event(ev, trade_id: int, legs: list, *,
                                db: SignalDb, telegram: TelegramClient | None,
                                mirror, sr_cache: dict | None = None,
                                wave_alerts: dict | None = None) -> None:
-    """Option A 1-message-per-wave trade reporting (OFF the response path):
-    - open: sends a simple text message (no chart) with wave type & START time.
+    """Lightweight text-only wave reporting (no matplotlib PNG chart renders —
+    live interactive charts are served by the Telegram Mini-App):
+    - open: sends a simple text message with wave type & START time.
     - add: edits that same message in-place with '[2] pyramid added ...'.
-    - final close: renders the wave chart, sends 1 final photo+summary message,
-      and deletes the temporary in-progress text message.
+    - final close: sends 1 final summary text message and deletes the temporary
+      in-progress message.
     Fail-open: every failure is swallowed."""
     sym = (getattr(ev, "symbol", "XAUUSD") or "XAUUSD").upper()
-    render_path = screenshot_dir / f"render_{trade_id}.png"
-    should_render = ev.event == "open" or (ev.event == "close" and ev.final)
-    if should_render and last_candles:
-        try:
-            trade_dict = ev.model_dump()
-            trade_dict["legs"] = legs
-            if ev.event == "close":
-                # Real close events (broker-side SL/TP touches) carry
-                # sl=0/tp=0 -- the EA has no per-position SL/TP snapshot to
-                # resend at close time. Backfill from the basket's own
-                # stored legs instead of relying on the EA: sl from the
-                # basket's first ('open') leg (the original protective
-                # stop), tp from the latest non-zero tp seen across the
-                # basket's legs (a pyramided add can move the target).
-                if not trade_dict.get("sl") and legs:
-                    trade_dict["sl"] = legs[0]["sl"]
-                if not trade_dict.get("tp"):
-                    for leg in reversed(legs):
-                        if leg.get("tp"):
-                            trade_dict["tp"] = leg["tp"]
-                            break
-            # Resample to the active lane's timeframe so the chart matches
-            # the lane the owner actually watches (see _LANE_RENDER).
-            bucket_s, ema_len = _LANE_RENDER.get(ev.strategy_id, (0, 55))
-            render_candles = _resample(last_candles, bucket_s) if bucket_s \
-                else last_candles
-            zones = []
-            if sr_cache is not None:
-                try:
-                    zones = await asyncio.to_thread(
-                        sr_zones_from_db, db, sr_cache,
-                        getattr(ev, "symbol", "XAUUSD") or "XAUUSD",
-                        render_candles,
-                    )
-                except Exception:
-                    zones = []
-            ok = await asyncio.to_thread(
-                render_trade_chart, render_candles, trade_dict,
-                str(render_path), ema_len, zones)
-            if ok:
-                db.set_render(trade_id, str(render_path))
-                await asyncio.to_thread(_prune_screenshots, screenshot_dir)
-                # The PNG is kept ON DISK for the dashboard's trade list; it
-                # is no longer sent to Telegram (owner request 2026-08-17 —
-                # the live ticker + [📈 Live Chart] mini app cover the
-                # visual, and the extra "render:" photos were noise).
-        except Exception:
-            pass
-
     if telegram is None:
         return
 
@@ -317,17 +267,8 @@ async def _report_trade_event(ev, trade_id: int, legs: list, *,
             total_profit, ev.direction, legs, float(ev.price or 0.0),
             sym, getattr(ev, "reason", ""), start_str, hm_str, wave_type,
         )
-        png_bytes = None
         try:
-            if render_path.is_file():
-                png_bytes = await asyncio.to_thread(render_path.read_bytes)
-        except Exception:
-            png_bytes = None
-        try:
-            if png_bytes and hasattr(telegram, "send_photo"):
-                await asyncio.to_thread(telegram.send_photo, caption[:1024], png_bytes)
-            else:
-                await asyncio.to_thread(telegram.send_message, caption)
+            await asyncio.to_thread(telegram.send_message, caption)
         except Exception:
             pass
         old_id = (st or {}).get("message_id")
@@ -336,10 +277,7 @@ async def _report_trade_event(ev, trade_id: int, legs: list, *,
                 await asyncio.to_thread(telegram.delete_message, old_id)
             except Exception:
                 pass
-        if png_bytes:
-            await mirror(photo_bytes=png_bytes, caption=caption)
-        else:
-            await mirror(text=caption)
+        await mirror(text=caption)
 
 
 def _format_exit_reason(reason: str) -> str:

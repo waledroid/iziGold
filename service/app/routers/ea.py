@@ -12,7 +12,6 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 
 from app import overlays, preview
-from app.agent import AgentError, build_context
 from app.analysis import analyze_forecast
 from app.basket import derive_basket_band
 from app.config import settings
@@ -229,17 +228,6 @@ def maybe_propose(req: AnalyzeRequest, resp: AnalyzeResponse) -> None:
                 pass
 
 
-from app.agent_supervisor import (
-    agent_cache_key as _agent_cache_key,
-    schedule_task as _schedule,
-    agent_lookup as _agent_lookup,
-    agent_grade_job as _agent_grade_job,
-    strategy_facts_for as _strategy_facts_for,
-    schedule_grade as _schedule_grade,
-    agent_supervisor,
-)
-
-
 def _sweep_stale_proposals(app) -> None:
     """Runs at the top of every /heartbeat, before pop_approved_command."""
     db = app.state.db
@@ -310,24 +298,6 @@ def analyze(req: AnalyzeRequest):
 
     grade_pending = False
     grade_source = settings.forecaster
-    agent = getattr(app.state, "agent", None)
-    ai_on = app.state.db.ai_enabled() if getattr(app.state, "db", None) else False
-    if agent is not None and ai_on:
-        cached = _agent_lookup(app, req.symbol, req.timeframe,
-                               int(req.candles[-1].t))
-        if cached and cached.get("direction"):
-            direction = cached.get("direction") or "neutral"
-            try:
-                confidence = float(cached.get("confidence") or 0.0)
-            except (TypeError, ValueError):
-                confidence = 0.0
-            ai_available = True
-            grade_source = "agent"
-        else:
-            direction, confidence = "neutral", 0.0
-            ai_available = False
-            grade_pending = True
-            grade_source = "pending"
 
     resp = AnalyzeResponse(
         direction=direction, confidence=confidence, regime=regime,
@@ -395,8 +365,6 @@ def analyze(req: AnalyzeRequest):
                             settings.confirm_threshold),
             strategy_id=shadow.strategy_id, is_active=False,
             timeframe=req.timeframe)
-    if agent is not None and ai_on and grade_pending and req.signal in ("BUY", "SELL", "EXIT"):
-        _schedule_grade(app, req, regime, atr_value, resp)
     return resp
 
 

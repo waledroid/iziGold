@@ -3,7 +3,6 @@ import pytest
 from app.sr_zones import (LOOKBACK, TIER_SEC, Zone, build_zones, resample,
                           sma_atr, M5_ROWS_FOR_ZONES, sr_verdict, sr_zones_from_db,
                           zone_dicts, zones_from_m5, zones_from_rings)
-from tests.test_backtest_golden import _load_bt
 
 
 def bar(t, o, h, l, c, v=1.0):
@@ -45,16 +44,6 @@ def test_sma_atr_short_input_is_all_none():
 
 
 # ----------------------------------------------------------- resample
-
-def test_resample_matches_the_replay_engine_rule():
-    bt = _load_bt()
-    assert bt.SRC_SEC == 300
-    rows = [bar(300 * i + 600, 100 + i, 101 + i, 99 + i, 100.5 + i, 2.0)
-            for i in range(50)]
-    assert resample(rows, 900) == bt.resample(rows, 900)
-    assert resample(rows, 3600) == bt.resample(rows, 3600)
-    assert resample(rows, 300) == rows
-
 
 def test_resample_drops_only_a_trailing_partial_bucket():
     rows = [bar(300 * i, 1, 2, 0, 1) for i in range(7)]   # 7 bars = 2 full M15 + 1 partial

@@ -192,3 +192,127 @@ def macd(closes: list[float], fast: int = 12, slow: int = 26,
         (line[i] - signal[i]) if signal[i] is not None else None
         for i in range(n)]
     return line, signal, hist
+
+
+def _round_val(value, digits: int = 2):
+    try:
+        if value is None:
+            return None
+        return round(float(value), digits)
+    except (TypeError, ValueError):
+        return None
+
+
+def compute_volume_profile(candles, num_bins: int = 28, value_area_pct: float = 0.70) -> dict:
+    """Computes Volume Profile: Point of Control (POC), Value Area (VAH, VAL),
+    and relative positioning for the current price."""
+    try:
+        if not candles or len(candles) < 20:
+            return {}
+        highs = [float(c.h) for c in candles]
+        lows = [float(c.l) for c in candles]
+
+        min_p = min(lows)
+        max_p = max(highs)
+        if max_p <= min_p:
+            return {}
+
+        bin_size = (max_p - min_p) / num_bins
+        if bin_size <= 0:
+            return {}
+
+        bins = [0.0] * num_bins
+        buy_bins = [0.0] * num_bins
+        sell_bins = [0.0] * num_bins
+        total_vol = 0.0
+
+        for c in candles:
+            h = float(c.h)
+            l = float(c.l)
+            o = float(c.o)
+            cl = float(c.c)
+            v = float(getattr(c, "v", 1.0) or 1.0)
+            if v <= 0:
+                v = 1.0
+            total_vol += v
+            is_buy = (cl >= o)
+            start_b = max(0, min(num_bins - 1, int((l - min_p) / bin_size)))
+            end_b = max(0, min(num_bins - 1, int((h - min_p) / bin_size)))
+            span = max(1, end_b - start_b + 1)
+            vol_per_b = v / span
+            for b in range(start_b, end_b + 1):
+                bins[b] += vol_per_b
+                if is_buy:
+                    buy_bins[b] += vol_per_b
+                else:
+                    sell_bins[b] += vol_per_b
+
+        if total_vol <= 0:
+            return {}
+
+        poc_idx = max(range(num_bins), key=lambda i: bins[i])
+        poc_price = min_p + (poc_idx + 0.5) * bin_size
+
+        target_vol = total_vol * value_area_pct
+        cur_vol = bins[poc_idx]
+        low_idx, high_idx = poc_idx, poc_idx
+
+        while cur_vol < target_vol and (low_idx > 0 or high_idx < num_bins - 1):
+            next_low_vol = bins[low_idx - 1] if low_idx > 0 else -1.0
+            next_high_vol = bins[high_idx + 1] if high_idx < num_bins - 1 else -1.0
+
+            if next_high_vol >= next_low_vol and high_idx < num_bins - 1:
+                high_idx += 1
+                cur_vol += bins[high_idx]
+            elif low_idx > 0:
+                low_idx -= 1
+                cur_vol += bins[low_idx]
+            else:
+                break
+
+        val_price = min_p + low_idx * bin_size
+        vah_price = min_p + (high_idx + 1) * bin_size
+
+        curr_price = float(candles[-1].c)
+        if curr_price > vah_price:
+            location = "above_vah"
+        elif curr_price < val_price:
+            location = "below_val"
+        elif abs(curr_price - poc_price) <= bin_size * 1.5:
+            location = "at_poc"
+        else:
+            location = "inside_value_area"
+
+        bin_list = []
+        max_b_vol = max(bins) if bins else 1.0
+        for b_i in range(num_bins):
+            b_low = min_p + b_i * bin_size
+            b_high = b_low + bin_size
+            b_tot = bins[b_i]
+            b_buy = buy_bins[b_i]
+            b_sell = sell_bins[b_i]
+            tot_ratio = (b_tot / max_b_vol) if max_b_vol > 0 else 0.0
+            buy_ratio = (b_buy / b_tot) if b_tot > 0 else 0.5
+            bin_list.append({
+                "price": _round_val(b_low + bin_size * 0.5),
+                "low": _round_val(b_low),
+                "high": _round_val(b_high),
+                "vol": _round_val(b_tot, 1),
+                "buy_vol": _round_val(b_buy, 1),
+                "sell_vol": _round_val(b_sell, 1),
+                "pct": _round_val(tot_ratio, 3),
+                "buy_pct": _round_val(tot_ratio * buy_ratio, 3),
+                "sell_pct": _round_val(tot_ratio * (1.0 - buy_ratio), 3),
+                "in_va": (low_idx <= b_i <= high_idx),
+            })
+
+        return {
+            "poc": _round_val(poc_price),
+            "vah": _round_val(vah_price),
+            "val": _round_val(val_price),
+            "price_vs_poc": _round_val(curr_price - poc_price),
+            "location": location,
+            "bins": bin_list,
+        }
+    except Exception:
+        return {}

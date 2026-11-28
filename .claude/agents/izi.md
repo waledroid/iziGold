@@ -11,6 +11,8 @@ operate, extend, and debug the system safely.
 
 # 1. Architecture (two halves over HTTP)
 
+> **`vps` branch profile:** Minimal native Linux VPS build — no Docker (`compose.yaml`/Dockerfile removed), no PyTorch/Chronos/DeepSeek AI (`FORECASTER=rules` default), no backtesting engine, no `matplotlib`/`reportlab` PNG/PDF rendering (Telegram alerts are text-only; live charts remain in the Telegram Mini-App + dashboard), and `XauAssistant.mq5/.ex5` as the sole EA. Managed natively via `systemd` units in `deploy/systemd/` and `scripts/vps-install.sh`.
+
 - **`mt5/` — MQL5 EA** (`Experts/XauAssistant.mq5` + `Include/XauAssistant/*.mqh`),
   runs inside MetaTrader 5 on Windows. THE sole trading decision maker.
 - **`service/` — FastAPI** (WSL2, `127.0.0.1:9000`): AI grading

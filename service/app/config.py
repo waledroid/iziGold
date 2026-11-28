@@ -40,7 +40,7 @@ LANE_DEFAULTS = {
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    forecaster: str = "chronos"          # chronos | timemoe | fake
+    forecaster: str = "rules"            # rules | fake (lightweight VPS mode)
     chronos_model: str = "amazon/chronos-bolt-small"
     horizon: int = 16
     context_len: int = 200

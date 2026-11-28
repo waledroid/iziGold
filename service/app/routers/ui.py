@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from app import chart_spec, overlays, preview
-from app.agent_context import compute_volume_profile
+from app.indicators import compute_volume_profile
 from app.db import profile_completion
 from app.models import Candle
 from app.sr_zones import sr_zones_from_db
@@ -23,7 +23,7 @@ log = logging.getLogger("uvicorn.error")
 router = APIRouter(tags=["ui"])
 
 _STRATEGY_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-_LEGACY_PAGES = {"": "/", "backtest": "/backtest", "onboarding": "/onboarding"}
+_LEGACY_PAGES = {"": "/", "onboarding": "/onboarding"}
 
 _OVERLAY_BUILDERS = {
     "iziGold5": overlays.build_izi5,
@@ -351,22 +351,14 @@ def ui_state(request: Request = None):
         ai_status = "ready"
 
     agent_info = {"enabled": ai_on,
-                  "status": ai_status,
-                  "available": ai_on and ai_status == "ready",
-                  "level": settings.agent_level,
-                  "model": settings.agent_model,
-                  "scheduled": getattr(target_app.state, "agent_scheduled", 0),
-                  "completed": getattr(target_app.state, "agent_completed", 0),
-                  "failed": getattr(target_app.state, "agent_failed", 0),
-                  "inflight": len(getattr(target_app.state, "agent_inflight", ()))}
-    try:
-        agent_info["recent_grades"] = target_app.state.db.recent_ai_grades(5)
-        agent_info["recent_actions"] = target_app.state.db.recent_agent_actions(5)
-        agent_info["recent_lessons"] = target_app.state.db.recent_lessons(3)
-        from app.agent_actions import calibration_gate
-        agent_info["gate"] = calibration_gate(target_app)
-    except Exception:
-        pass
+                  "status": "off" if not ai_on else "disabled",
+                  "available": False,
+                  "level": "off",
+                  "model": "",
+                  "scheduled": 0,
+                  "completed": 0,
+                  "failed": 0,
+                  "inflight": 0}
     hbs_dict = {}
     all_positions = []
     latest_hbs = getattr(target_app.state, "latest_heartbeats", {})
