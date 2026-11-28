@@ -129,20 +129,73 @@ def _banked_nonfinal_profit(db: SignalDb, trade_id: int, symbol: str | None = No
         return 0.0
 
 
+def _wave_type_label(reason: str) -> str:
+    r = (reason or "").strip().lower()
+    if "re-entry" in r or "reentry" in r:
+        return "Re-entry"
+    if "breakout" in r or "clearance" in r:
+        return "Breakout"
+    if "manual" in r or "proposal" in r:
+        return "Manual"
+    return "Flip"
+
+
+def _format_wave_text(symbol: str, direction: str, total_lots: float,
+                      entry_price: float, wave_type: str, start_str: str,
+                      updates: list[str] | None = None) -> str:
+    badge = format_asset_badge(symbol)
+    lines = [
+        f"{badge} · {direction} {total_lots:.2f} @ {entry_price:.2f}",
+        f"Wave: {wave_type} · Start: {start_str}",
+    ]
+    for u in (updates or []):
+        lines.append(u)
+    return "\n".join(lines)
+
+
+def _wave_end_caption(profit: float, direction: str, legs: list | None,
+                      exit_price: float, symbol: str, reason: str,
+                      start_str: str = "", end_str: str = "",
+                      wave_type: str = "") -> str:
+    badge = format_asset_badge(symbol)
+    if profit > 0:
+        head = f"💰 {badge} · {direction} Closed (+${profit:.2f})"
+    elif profit < 0:
+        head = f"🔻 {badge} · {direction} Closed (-${abs(profit):.2f})"
+    else:
+        head = f"⚖️ {badge} · {direction} Closed ($0.00)"
+
+    n_legs = len(legs) if legs else 1
+    tot_lots = sum(float(l.get("lots", 0) or 0) for l in legs) if legs else 0.0
+    avg_entry = 0.0
+    if legs and tot_lots > 0:
+        avg_entry = sum(float(l["price"]) * float(l.get("lots", 0) or 0) for l in legs) / tot_lots
+
+    span = f"{start_str} → {end_str}" if (start_str and end_str) else (end_str or start_str or "—")
+    wt = f"{wave_type} · " if wave_type else ""
+    lot_str = f" ({tot_lots:.2f}L)" if tot_lots > 0 else ""
+    meta = f"Wave: {wt}{span} | Legs: {n_legs}{lot_str}"
+    px_str = f"{avg_entry:.2f} → {exit_price:.2f}" if (avg_entry > 0 and exit_price > 0) else (
+        f"@ {exit_price:.2f}" if exit_price > 0 else "—"
+    )
+    return f"{head}\n{meta}\n{px_str} | {_format_exit_reason(reason)}"
+
+
 async def _report_trade_event(ev, trade_id: int, legs: list, *,
                                last_candles, screenshot_dir: Path,
                                db: SignalDb, telegram: TelegramClient | None,
-                               mirror, sr_cache: dict | None = None) -> None:
-    """Render/photo/P&L message for a trade event, OFF the response path.
-    Render/photo only for opens and FINAL closes -- 'add' legs are still
-    recorded (so the eventual close chart can draw their A-lines via
-    _basket_legs) but must not themselves trigger a render/Telegram photo,
-    and a non-final close (a single leg stopping out mid-basket) is
-    telemetry-only, not a basket-ending event worth a chart/P&L message.
+                               mirror, sr_cache: dict | None = None,
+                               wave_alerts: dict | None = None) -> None:
+    """Option A 1-message-per-wave trade reporting (OFF the response path):
+    - open: sends a simple text message (no chart) with wave type & START time.
+    - add: edits that same message in-place with '[2] pyramid added ...'.
+    - final close: renders the wave chart, sends 1 final photo+summary message,
+      and deletes the temporary in-progress text message.
     Fail-open: every failure is swallowed."""
+    sym = (getattr(ev, "symbol", "XAUUSD") or "XAUUSD").upper()
+    render_path = screenshot_dir / f"render_{trade_id}.png"
     should_render = ev.event == "open" or (ev.event == "close" and ev.final)
     if should_render and last_candles:
-        render_path = screenshot_dir / f"render_{trade_id}.png"
         try:
             trade_dict = ev.model_dump()
             trade_dict["legs"] = legs
@@ -188,20 +241,105 @@ async def _report_trade_event(ev, trade_id: int, legs: list, *,
                 # visual, and the extra "render:" photos were noise).
         except Exception:
             pass
-    # No open-time Telegram message here at all: the EA's own chart
-    # screenshot (POST /screenshot, caption "open BUY 0.09@4399.17 — signal
-    # BUY") already arrives with the EXIT button — that is the ONE chart the
-    # owner wants per entry (2026-08-17). Anything sent here would be a
-    # duplicate.
-    if ev.event == "close" and ev.final and telegram is not None:
-        sym = getattr(ev, "symbol", "XAUUSD")
-        total_profit = float(getattr(ev, "profit", 0.0) or 0.0) + _banked_nonfinal_profit(db, trade_id, sym)
-        text = _pl_message(total_profit, ev.direction, legs, ev.price, sym, getattr(ev, "reason", ""))
+
+    if telegram is None:
+        return
+
+    import datetime as _dt
+    ts_val = int(getattr(ev, "ts", 0) or 0)
+    hm_str = (_dt.datetime.fromtimestamp(ts_val).strftime("%H:%M")
+              if ts_val > 0 else _dt.datetime.now().strftime("%H:%M"))
+
+    if ev.event == "open":
+        wave_type = _wave_type_label(getattr(ev, "reason", ""))
+        text = _format_wave_text(
+            sym, ev.direction, float(ev.lots or 0.0), float(ev.price or 0.0),
+            wave_type, hm_str, [],
+        )
+        msg_id = None
         try:
-            await asyncio.to_thread(telegram.send_message, text)
+            res = await asyncio.to_thread(telegram.send_message, text)
+            msg_id = (res or {}).get("result", {}).get("message_id")
         except Exception:
             pass
-        await mirror(text=text)
+        if wave_alerts is not None:
+            wave_alerts[sym] = {
+                "message_id": msg_id,
+                "start_str": hm_str,
+                "wave_type": wave_type,
+                "direction": ev.direction,
+                "entry_price": float(ev.price or 0.0),
+                "total_lots": float(ev.lots or 0.0),
+                "updates": [],
+            }
+        return
+
+    if ev.event == "add":
+        st = wave_alerts.get(sym) if wave_alerts is not None else None
+        if st is None:
+            st = {
+                "message_id": None,
+                "start_str": hm_str,
+                "wave_type": "Flip",
+                "direction": ev.direction,
+                "entry_price": float(legs[0]["price"] if legs else (ev.price or 0.0)),
+                "total_lots": float(ev.lots or 0.0),
+                "updates": [],
+            }
+            if wave_alerts is not None:
+                wave_alerts[sym] = st
+        else:
+            st["total_lots"] = float(st.get("total_lots", 0.0)) + float(ev.lots or 0.0)
+        leg_num = len(st["updates"]) + 2
+        st["updates"].append(
+            f"[{leg_num}] pyramid added @ {float(ev.price or 0.0):.2f} (+{float(ev.lots or 0.0):.2f}L)"
+        )
+        text = _format_wave_text(
+            sym, st["direction"], st["total_lots"], st["entry_price"],
+            st["wave_type"], st["start_str"], st["updates"],
+        )
+        try:
+            if st.get("message_id") and hasattr(telegram, "edit_message"):
+                await asyncio.to_thread(telegram.edit_message, st["message_id"], text)
+            else:
+                res = await asyncio.to_thread(telegram.send_message, text)
+                st["message_id"] = (res or {}).get("result", {}).get("message_id")
+        except Exception:
+            pass
+        return
+
+    if ev.event == "close" and ev.final:
+        st = wave_alerts.pop(sym, None) if wave_alerts is not None else None
+        start_str = (st or {}).get("start_str", "")
+        wave_type = (st or {}).get("wave_type", "")
+        total_profit = float(getattr(ev, "profit", 0.0) or 0.0) + _banked_nonfinal_profit(db, trade_id, sym)
+        caption = _wave_end_caption(
+            total_profit, ev.direction, legs, float(ev.price or 0.0),
+            sym, getattr(ev, "reason", ""), start_str, hm_str, wave_type,
+        )
+        png_bytes = None
+        try:
+            if render_path.is_file():
+                png_bytes = await asyncio.to_thread(render_path.read_bytes)
+        except Exception:
+            png_bytes = None
+        try:
+            if png_bytes and hasattr(telegram, "send_photo"):
+                await asyncio.to_thread(telegram.send_photo, caption[:1024], png_bytes)
+            else:
+                await asyncio.to_thread(telegram.send_message, caption)
+        except Exception:
+            pass
+        old_id = (st or {}).get("message_id")
+        if old_id and hasattr(telegram, "delete_message"):
+            try:
+                await asyncio.to_thread(telegram.delete_message, old_id)
+            except Exception:
+                pass
+        if png_bytes:
+            await mirror(photo_bytes=png_bytes, caption=caption)
+        else:
+            await mirror(text=caption)
 
 
 def _format_exit_reason(reason: str) -> str:

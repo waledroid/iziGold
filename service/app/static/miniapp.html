@@ -855,7 +855,11 @@ body {
   </div>
 
   <div class="deals-feed-head">
-    <span class="feed-title" id="dealsMarketBadge">TRADES</span>
+    <div style="display:flex;gap:4px;align-items:center;">
+      <button type="button" class="export-btn active" id="dvBaskets" onclick="setDealsView('baskets')">Baskets</button>
+      <button type="button" class="export-btn" id="dvLog" onclick="setDealsView('log')">Log</button>
+      <button type="button" class="export-btn" id="dvAll" onclick="toggleDealsAll()">All</button>
+    </div>
     <div style="display:flex;gap:6px;">
       <button type="button" class="export-btn" id="repCopy" onclick="copyShareLink()">📋 Copy</button>
       <button type="button" class="export-btn" id="repCsv" onclick="exportDealsCsv()">⬇ CSV</button>
@@ -1311,6 +1315,7 @@ body {
     var valid = Array.isArray(positions) ? positions.filter(function (p) {
       return p && isNumeric(p.entry || p.open_price) && isNumeric(p.lots);
     }) : [];
+    _livePositions = valid;
 
     var posListEl = document.getElementById("posList");
     var closeAllBtn = document.getElementById("closeAllBtn");
@@ -1389,22 +1394,153 @@ body {
     renderRiskRewardTool();
   }
 
-  // ---- Deals & History Rendering (Formatted Cards) ----
-  function loadDeals(symbol) {
-    var sym = symbol || currentSymbol;
-    var badgeEl = document.getElementById("dealsMarketBadge");
-    if (badgeEl) badgeEl.textContent = "CLOSED DEALS · " + (sym === "BTCUSD" ? "₿ BTCUSD" : "🥇 XAUUSD");
+  // ---- Deals & History Rendering (Baskets + Raw Log + Open) ----
+  var _dealsView = "baskets";
+  var _dealsAllMarkets = false;
+  var _cachedEvents = [];
+  var _livePositions = [];
 
+  function setDealsView(v) {
+    _dealsView = v === "log" ? "log" : "baskets";
+    var b1 = document.getElementById("dvBaskets");
+    var b2 = document.getElementById("dvLog");
+    if (b1) b1.classList.toggle("active", _dealsView === "baskets");
+    if (b2) b2.classList.toggle("active", _dealsView === "log");
+    renderDealsFeed();
+  }
+
+  function toggleDealsAll() {
+    _dealsAllMarkets = !_dealsAllMarkets;
+    var b = document.getElementById("dvAll");
+    if (b) b.classList.toggle("active", _dealsAllMarkets);
+    loadDeals(currentSymbol);
+  }
+
+  function _localHm(tsSec) {
+    if (!isNumeric(tsSec) || tsSec <= 0) return "";
+    var d = new Date(tsSec * 1000);
+    var hh = String(d.getHours()).padStart(2, "0");
+    var mm = String(d.getMinutes()).padStart(2, "0");
+    return hh + ":" + mm;
+  }
+
+  function renderDealsFeed() {
+    var feed = document.getElementById("dealsFeed");
+    if (!feed) return;
+    feed.innerHTML = "";
+
+    // 1. Always show live open positions at top if any
+    if (Array.isArray(_livePositions) && _livePositions.length) {
+      _livePositions.forEach(function (p) {
+        var card = document.createElement("div");
+        card.className = "deal-card";
+        card.style.borderColor = "rgba(245, 197, 66, 0.45)";
+        var dir = String(p.direction || "").toUpperCase();
+        var dirCls = dir === "BUY" ? "buy" : "sell";
+        var pl = isNumeric(p.profit) ? p.profit : 0;
+        var plCls = pl >= 0 ? "profit-pos" : "profit-neg";
+        var entry = isNumeric(p.entry) ? p.entry : (p.open_price || 0);
+        card.innerHTML =
+          '<div class="deal-head">' +
+            '<div style="display:flex;align-items:center;">' +
+              '<span class="deal-dir-badge ' + dirCls + '">OPEN ' + dir + ' ' + Number(p.lots || 0).toFixed(2) + '</span>' +
+              '<span class="deal-time">' + currentSymbol + ' · ' + _localHm(p.open_time) + '</span>' +
+            '</div>' +
+            '<div class="deal-pl ' + plCls + '">' + fmtMoney(pl) + '</div>' +
+          '</div>' +
+          '<div class="deal-route">' +
+            '<span>Entry ' + Number(entry).toFixed(2) + '</span>' +
+            '<span class="deal-arrow">➔</span>' +
+            '<span>SL ' + (isNumeric(p.sl) && p.sl > 0 ? p.sl.toFixed(2) : "—") + '</span>' +
+          '</div>';
+        feed.appendChild(card);
+      });
+    }
+
+    if (_dealsView === "log") {
+      if (!_cachedEvents.length) {
+        if (!feed.children.length) feed.innerHTML = '<div class="flat-state" style="padding: 30px 0;">Empty</div>';
+        return;
+      }
+      _cachedEvents.forEach(function (ev) {
+        var card = document.createElement("div");
+        card.className = "deal-card";
+        var dir = (ev.direction || "").toUpperCase();
+        var dirCls = dir === "BUY" ? "buy" : "sell";
+        var pl = isNumeric(ev.profit) ? ev.profit : 0;
+        var plCls = pl >= 0 ? "profit-pos" : "profit-neg";
+        var timeStr = (ev.day ? ev.day.slice(5) : "") + " " + (ev.time || "") + " (" + _localHm(ev.ts) + ")";
+        card.innerHTML =
+          '<div class="deal-head">' +
+            '<div style="display:flex;align-items:center;">' +
+              '<span class="deal-dir-badge ' + dirCls + '">' + String(ev.event || "").toUpperCase() + ' ' + dir + ' ' + Number(ev.lots || 0).toFixed(2) + '</span>' +
+              '<span class="deal-time">' + timeStr + '</span>' +
+            '</div>' +
+            '<div class="deal-pl ' + plCls + '">' + (ev.event === "close" ? fmtMoney(pl) : "@" + Number(ev.price || 0).toFixed(2)) + '</div>' +
+          '</div>' +
+          '<div class="deal-meta">' +
+            (ev.symbol ? '<span class="deal-tag">' + ev.symbol + '</span>' : '') +
+            (ev.strategy_id ? '<span class="deal-tag">' + ev.strategy_id + '</span>' : '') +
+            (ev.reason ? '<span class="deal-tag">' + ev.reason + '</span>' : '') +
+          '</div>';
+        feed.appendChild(card);
+      });
+      return;
+    }
+
+    if (!_cachedDeals.length) {
+      if (!feed.children.length) feed.innerHTML = '<div class="flat-state" style="padding: 30px 0;">Empty</div>';
+      return;
+    }
+
+    _cachedDeals.forEach(function (d) {
+      var card = document.createElement("div");
+      card.className = "deal-card";
+      var dir = (d.direction || "").toUpperCase();
+      var dirCls = dir === "BUY" ? "buy" : "sell";
+      var pl = isNumeric(d.pl) ? d.pl : 0;
+      var plCls = pl >= 0 ? "profit-pos" : "profit-neg";
+      var spanSrv = (d.open_time ? (d.open_time + "→") : "") + (d.time || "");
+      var spanLoc = (d.open_ts ? (_localHm(d.open_ts) + "→") : "") + _localHm(d.close_ts);
+      var timeStr = (d.day ? d.day.slice(5) : "") + " " + spanSrv + (spanLoc ? " (" + spanLoc + ")" : "");
+
+      card.innerHTML =
+        '<div class="deal-head">' +
+          '<div style="display:flex;align-items:center;">' +
+            '<span class="deal-dir-badge ' + dirCls + '">' + (dir === "BUY" ? "▲ " : "▼ ") + dir + ' ' + (d.lots ? d.lots.toFixed(2) : "0.03") + '</span>' +
+            '<span class="deal-time">' + timeStr + '</span>' +
+          '</div>' +
+          '<div class="deal-pl ' + plCls + '">' + fmtMoney(pl) + '</div>' +
+        '</div>' +
+        '<div class="deal-route">' +
+          '<span>' + (isNumeric(d.entry) ? d.entry.toFixed(2) : "—") + '</span>' +
+          '<span class="deal-arrow">➔</span>' +
+          '<span>' + (isNumeric(d.exit) ? d.exit.toFixed(2) : "—") + '</span>' +
+        '</div>' +
+        '<div class="deal-meta">' +
+          (d.symbol ? '<span class="deal-tag">' + d.symbol + '</span>' : '') +
+          (d.session ? '<span class="deal-tag">' + d.session + '</span>' : '') +
+          (d.reason ? '<span class="deal-tag">' + d.reason + '</span>' : '') +
+          (d.strategy_id ? '<span class="deal-tag">' + d.strategy_id + '</span>' : '') +
+        '</div>';
+      feed.appendChild(card);
+    });
+  }
+
+  function loadDeals(symbol) {
+    var sym = _dealsAllMarkets ? "ALL" : (symbol || currentSymbol);
     fetch("/api/deals?symbol=" + encodeURIComponent(sym), { headers: initHeaders() })
       .then(function (r) {
         if (!r.ok) throw new Error("deals http " + r.status);
         return r.json();
       })
       .then(function (data) {
-        if (!data || data.symbol !== currentSymbol) return;
+        if (!data) return;
+        if (!_dealsAllMarkets && data.symbol !== currentSymbol) return;
         _cachedDeals = data.deals || [];
+        _cachedEvents = data.events || [];
 
-        // 1. Update 3-period summary row for this market
+        // 1. Update 3-period summary row
         var p = data.periods || {};
         var today = p.today || {};
         var week = p.week || {};
@@ -1416,7 +1552,7 @@ body {
           tPl.className = "sum-val " + (today.pl >= 0 ? "profit-pos" : "profit-neg");
         }
         var tSub = document.getElementById("sumTodaySub");
-        if (tSub) tSub.textContent = (today.trades || 0) + " trades · " + (isNumeric(today.win_pct) ? today.win_pct.toFixed(0) : 0) + "% W";
+        if (tSub) tSub.textContent = (today.trades || 0) + " · " + (isNumeric(today.win_pct) ? today.win_pct.toFixed(0) : 0) + "%";
 
         var wPl = document.getElementById("sumWeekPl");
         if (wPl) {
@@ -1424,7 +1560,7 @@ body {
           wPl.className = "sum-val " + (week.pl >= 0 ? "profit-pos" : "profit-neg");
         }
         var wSub = document.getElementById("sumWeekSub");
-        if (wSub) wSub.textContent = (week.trades || 0) + " trades · " + (isNumeric(week.win_pct) ? week.win_pct.toFixed(0) : 0) + "% W";
+        if (wSub) wSub.textContent = (week.trades || 0) + " · " + (isNumeric(week.win_pct) ? week.win_pct.toFixed(0) : 0) + "%";
 
         var mPl = document.getElementById("sumMonthPl");
         if (mPl) {
@@ -1432,47 +1568,9 @@ body {
           mPl.className = "sum-val " + (month.pl >= 0 ? "profit-pos" : "profit-neg");
         }
         var mSub = document.getElementById("sumMonthSub");
-        if (mSub) mSub.textContent = (month.trades || 0) + " trades · " + (isNumeric(month.win_pct) ? month.win_pct.toFixed(0) : 0) + "% W";
+        if (mSub) mSub.textContent = (month.trades || 0) + " · " + (isNumeric(month.win_pct) ? month.win_pct.toFixed(0) : 0) + "%";
 
-        // 2. Render Cards Feed
-        var feed = document.getElementById("dealsFeed");
-        if (!feed) return;
-        feed.innerHTML = "";
-
-        if (!_cachedDeals.length) {
-          feed.innerHTML = '<div class="flat-state" style="padding: 30px 0;">No closed ' + currentSymbol + ' trades recorded yet.</div>';
-          return;
-        }
-
-        _cachedDeals.forEach(function (d) {
-          var card = document.createElement("div");
-          card.className = "deal-card";
-          var dir = (d.direction || "").toUpperCase();
-          var dirCls = dir === "BUY" ? "buy" : "sell";
-          var pl = isNumeric(d.pl) ? d.pl : 0;
-          var plCls = pl >= 0 ? "profit-pos" : "profit-neg";
-          var timeStr = (d.day ? d.day.slice(5) : "") + " " + (d.time || "");
-
-          card.innerHTML =
-            '<div class="deal-head">' +
-              '<div style="display:flex;align-items:center;">' +
-                '<span class="deal-dir-badge ' + dirCls + '">' + (dir === "BUY" ? "▲ BUY" : "▼ SELL") + ' ' + (d.lots ? d.lots.toFixed(2) : "0.03") + 'L</span>' +
-                '<span class="deal-time">' + timeStr + '</span>' +
-              '</div>' +
-              '<div class="deal-pl ' + plCls + '">' + fmtMoney(pl) + '</div>' +
-            '</div>' +
-            '<div class="deal-route">' +
-              '<span>Entry ' + (isNumeric(d.entry) ? d.entry.toFixed(2) : "—") + '</span>' +
-              '<span class="deal-arrow">➔</span>' +
-              '<span>Exit ' + (isNumeric(d.exit) ? d.exit.toFixed(2) : "—") + '</span>' +
-            '</div>' +
-            '<div class="deal-meta">' +
-              (d.session ? '<span class="deal-tag">🕒 ' + d.session + '</span>' : '') +
-              (d.reason ? '<span class="deal-tag">' + d.reason + '</span>' : '') +
-              (d.strategy_id ? '<span class="deal-tag">' + d.strategy_id + '</span>' : '') +
-            '</div>';
-          feed.appendChild(card);
-        });
+        renderDealsFeed();
       })
       .catch(function () {});
   }
@@ -2033,6 +2131,7 @@ body {
     connectWs();
     setInterval(loadLive, 3000);
     setInterval(function () { loadHistory(currentTf, { keepZoom: true }); }, 15000);
+    setInterval(function () { if (currentTab === "trades") loadDeals(currentSymbol); }, 10000);
   }
 
   // Window exports for HTML inline handlers
@@ -2048,6 +2147,8 @@ body {
   window.toggleMenu = toggleMenu;
   window.selectMenuTab = selectMenuTab;
   window.saveMiniProfile = saveMiniProfile;
+  window.setDealsView = setDealsView;
+  window.toggleDealsAll = toggleDealsAll;
   window.exportDealsCsv = exportDealsCsv;
 
   if (document.readyState === "loading") {

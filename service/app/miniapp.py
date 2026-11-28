@@ -36,7 +36,7 @@ from app.config import settings
 from app.models import Candle
 from app.reports import (_empty_report, _fetch_closed_baskets, _group_baskets,
                           _report_day, _report_month, _server_date,
-                          _server_offset_s, _summarize_baskets)
+                          _server_hhmm, _server_offset_s, _summarize_baskets)
 from app.sr_zones import zone_dicts, zones_from_m5, zones_from_m15, zones_from_rings
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -491,24 +491,35 @@ DEALS_MAX = 60
 
 @app.get("/api/deals")
 def deals(symbol: str = "XAUUSD", _=Depends(require_viewer)):
-    """Closed baskets for ONE market (newest first) + Today/Week/Month
-    summary for that market. Fail-open: empty payload on any db error."""
+    """Closed baskets + raw trade events (newest first) + Today/Week/Month
+    summary. Supports XAUUSD, BTCUSD, or ALL. Fail-open: empty payload."""
     sym = str(symbol or "").upper()
-    if sym not in MARKETS:
+    if sym not in (*MARKETS, "ALL"):
         raise HTTPException(status_code=400, detail=f"unknown symbol {symbol}")
     empty_p = {"pl": 0.0, "trades": 0, "wins": 0, "losses": 0, "win_pct": 0.0}
-    out = {"symbol": sym, "deals": [],
+    out = {"symbol": sym, "deals": [], "events": [],
            "periods": {"today": dict(empty_p), "week": dict(empty_p), "month": dict(empty_p)}}
     try:
         now = int(time.time())
         conn = _open_trades_db_ro()
         try:
             baskets = _fetch_closed_baskets(conn, now - DEALS_LOOKBACK_DAYS * 86400, now + 3600)
+            raw_events = conn.execute(
+                "SELECT id, ts, event, symbol, strategy_id, direction, lots, price, profit, reason, ticket "
+                "FROM trades WHERE ts >= ? ORDER BY id DESC LIMIT 150",
+                (now - DEALS_LOOKBACK_DAYS * 86400,),
+            ).fetchall()
         finally:
             conn.close()
     except Exception:
         return out
-    mine = [b for b in baskets if ("BTC" in str(b.get("symbol") or "").upper()) == (sym == "BTCUSD")]
+
+    def _matches_sym(s_val: str) -> bool:
+        if sym == "ALL":
+            return True
+        return ("BTC" in str(s_val or "").upper()) == (sym == "BTCUSD")
+
+    mine = [b for b in baskets if _matches_sym(b.get("symbol") or "")]
     today = _server_date(now)
     monday = today - _dt.timedelta(days=today.weekday())
     def _period(pred):
@@ -519,10 +530,39 @@ def deals(symbol: str = "XAUUSD", _=Depends(require_viewer)):
         "week": _period(lambda d: d >= monday),
         "month": _period(lambda d: (d.year, d.month) == (today.year, today.month)),
     }
-    keep = ("open_ts", "close_ts", "day", "time", "direction", "entries", "lots",
+    keep = ("open_ts", "close_ts", "day", "time", "symbol", "direction", "entries", "lots",
             "entry", "exit", "reason", "pl", "session", "strategy_id")
-    out["deals"] = [{k: b.get(k) for k in keep}
-                    for b in sorted(mine, key=lambda b: b["close_ts"], reverse=True)[:DEALS_MAX]]
+    deals_out = []
+    for b in sorted(mine, key=lambda b: b["close_ts"], reverse=True)[:DEALS_MAX]:
+        row = {k: b.get(k) for k in keep}
+        ots = b.get("open_ts")
+        row["open_time"] = _server_hhmm(int(ots)) if ots else ""
+        deals_out.append(row)
+    out["deals"] = deals_out
+
+    ev_out = []
+    for r in raw_events:
+        if not _matches_sym(r[3]):
+            continue
+        ts_v = int(r[1] or 0)
+        ev_out.append({
+            "id": int(r[0]),
+            "ts": ts_v,
+            "day": _server_date(ts_v).isoformat(),
+            "time": _server_hhmm(ts_v),
+            "event": str(r[2] or ""),
+            "symbol": str(r[3] or ""),
+            "strategy_id": str(r[4] or ""),
+            "direction": str(r[5] or ""),
+            "lots": float(r[6] or 0.0),
+            "price": float(r[7] or 0.0),
+            "profit": float(r[8] or 0.0),
+            "reason": str(r[9] or ""),
+            "ticket": int(r[10] or 0),
+        })
+        if len(ev_out) >= 100:
+            break
+    out["events"] = ev_out
     return out
 
 

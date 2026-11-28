@@ -783,6 +783,8 @@ async def trade_event(ev: TradeEventRequest):
         legs = _basket_legs(app.state.db, trade_id)
     except Exception:
         legs = []
+    if not hasattr(app.state, "wave_alerts") or not isinstance(app.state.wave_alerts, dict):
+        app.state.wave_alerts = {}
     task = asyncio.create_task(_report_trade_event(
         ev, trade_id, legs,
         last_candles=app.state.last_candles,
@@ -790,7 +792,8 @@ async def trade_event(ev: TradeEventRequest):
         db=app.state.db,
         telegram=app.state.telegram,
         mirror=lambda **kw: _mirror(app, **kw),
-        sr_cache=getattr(app.state, "sr_cache", None)))
+        sr_cache=getattr(app.state, "sr_cache", None),
+        wave_alerts=app.state.wave_alerts))
     app.state.report_tasks.add(task)
     task.add_done_callback(app.state.report_tasks.discard)
     return {"id": trade_id}
@@ -805,54 +808,7 @@ async def screenshot(event: int, request: Request):
     await asyncio.to_thread(file_path.write_bytes, body)
     app.state.db.set_screenshot(event, str(file_path))
     await asyncio.to_thread(_prune_screenshots, dir_path)
-    if app.state.telegram is not None:
-        try:
-            row = app.state.db.conn.execute(
-                "SELECT event, direction, lots, price, reason, profit,"
-                " COALESCE(htf_agree, -1), COALESCE(ema200_agree, -1),"
-                " COALESCE(news_blackout, -1), COALESCE(rsi_agree, -1),"
-                " COALESCE(sr_agree, -1), COALESCE(sr_tier, ''),"
-                " COALESCE(symbol, 'XAUUSD'), COALESCE(strategy_id, ''),"
-                " COALESCE(sl, 0.0), COALESCE(tp, 0.0)"
-                " FROM trades WHERE id=?", (event,)).fetchone()
-            if row is not None and row[0] == "open":
-                import types as _types
-                from app.ticker import bind_entry_photo_ticker, format_ticker
-                base_caption = _trade_caption(*row)
-                sym = (row[12] or "XAUUSD").upper()
-                pending_map = getattr(app.state, "pending_open_trade", None)
-                if isinstance(pending_map, dict):
-                    pending_map.pop(sym, None)
-                latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
-                hb_tuple = latest_hbs.get(sym)
-                if hb_tuple is None and sym == "XAUUSD":
-                    hb_tuple = getattr(app.state, "latest_heartbeat", None)
-                hb_obj = hb_tuple[1] if hb_tuple is not None else None
-                pos_list = list(getattr(hb_obj, "positions", None) or [])
-                if not pos_list:
-                    pos_list = [_types.SimpleNamespace(
-                        ticket=0, direction=row[1], lots=row[2],
-                        open_price=row[3], sl=row[14], profit=0.0, symbol=sym,
-                    )]
-                hb_snap = _types.SimpleNamespace(
-                    symbol=sym,
-                    equity=float(getattr(hb_obj, "equity", 0.0) or 0.0),
-                    floating_pl=round(sum(float(getattr(p, "profit", 0.0) or 0.0) for p in pos_list), 2),
-                    positions=pos_list,
-                )
-                try:
-                    mode = app.state.db.exec_mode()
-                except Exception:
-                    mode = "auto"
-                ts_str = time.strftime("%H:%M:%S", time.localtime())
-                live_block = format_ticker(hb_snap, mode, ts_str)
-                full_caption = f"{base_caption}\n\n{live_block}"[:1024]
-                markup = EXIT_NOW_KB(event)
-                sent = await asyncio.to_thread(
-                    app.state.telegram.send_photo, full_caption, body, markup)
-                msg_id = (sent or {}).get("result", {}).get("message_id")
-                if msg_id is not None:
-                    bind_entry_photo_ticker(app, sym, int(msg_id), int(event), base_caption, full_caption)
-        except Exception:
-            pass
+    # Screenshots are kept on disk for the web dashboard; Telegram uses the
+    # 1-message-per-wave lifecycle in trade_report._report_trade_event (Option A:
+    # simple text on open -> edit on pyramid adds -> final chart on wave close).
     return {"saved": str(file_path)}

@@ -268,7 +268,7 @@ class _FakeTransport:
         return self.result
 
 
-def test_screenshot_upload_sends_photo_alert_with_caption(client):
+def test_screenshot_upload_saves_file_without_telegram_open_photo(client):
     from app import main
     ft = _FakeTransport()
     main.app.state.telegram = TelegramClient("tok", "555", transport=ft)
@@ -279,11 +279,51 @@ def test_screenshot_upload_sends_photo_alert_with_caption(client):
     r = client.post(f"/screenshot?event={trade_id}", content=b"\x89PNG fake")
     assert r.status_code == 200
 
+    # Option A: open uses a simple text alert; /screenshot saves for dashboard only.
     photo_calls = [c for c in ft.calls if c[0] == "sendPhoto"]
+    assert len(photo_calls) == 0
+
+
+def test_wave_one_message_option_a_lifecycle(client):
+    from app import main
+    ft = _FakeTransport(result={"ok": True, "result": {"message_id": 777}})
+    main.app.state.telegram = TelegramClient("tok", "555", transport=ft)
+    main.app.state.wave_alerts = {}
+
+    # Seed candles so final close renders a chart PNG to send on wave end
+    from app.models import Candle
+    candles = [
+        Candle(t=1794900000 + i * 900, o=3870.0 + i, h=3875.0 + i,
+               l=3868.0 + i, c=3872.0 + i, v=100.0)
+        for i in range(40)
+    ]
+    main.app.state.last_candles = candles
+
+    r1 = client.post("/trade-event", json=_trade(
+        event="open", direction="BUY", lots=0.03, price=3874.18,
+        reason="signal BUY", ticket=1001, ts=1794930000))
+    assert r1.status_code == 200
+    msg_calls = _wait_calls(ft, "sendMessage", 1)
+    assert len(msg_calls) == 1
+    assert "Wave: Flip · Start:" in msg_calls[0][1]["text"]
+
+    r2 = client.post("/trade-event", json=_trade(
+        event="add", direction="BUY", lots=0.10, price=3876.50,
+        reason="pyramid add #1", ticket=1002, ts=1794930300))
+    assert r2.status_code == 200
+    edit_calls = _wait_calls(ft, "editMessageText", 1)
+    assert len(edit_calls) == 1
+    assert "[2] pyramid added @ 3876.50 (+0.10L)" in edit_calls[0][1]["text"]
+
+    r3 = client.post("/trade-event", json=_trade(
+        event="close", direction="BUY", lots=0.13, price=3880.00,
+        reason="trailing stop", profit=25.50, ticket=1001, final=True, ts=1794930900))
+    assert r3.status_code == 200
+    photo_calls = _wait_calls(ft, "sendPhoto", 1)
+    del_calls = _wait_calls(ft, "deleteMessage", 1)
     assert len(photo_calls) == 1
-    method, payload, files = photo_calls[0]
-    assert "BUY" in payload["caption"]
-    assert files is not None
+    assert "Closed (+$25.50)" in photo_calls[0][1]["caption"]
+    assert len(del_calls) == 1
 
 
 def test_screenshot_upload_no_telegram_configured_does_not_crash(client):

@@ -139,17 +139,9 @@ def format_refused_signal(req, resp, refusal_reason: str) -> str:
 
     refusal_text = refusal_reason
     if "outside trading window" in refusal_reason.lower():
-        refusal_text = "Outside trading window (halting 22-04 server)"
+        refusal_text = "Outside trading window (22-04 server)"
 
-    head = f"⛔ Order REFUSED: {badge} [{sym} {tf}] {sig} ({strat})"
-    pairs = [
-        ("Reason", refusal_text),
-        ("Bar Close", f"{price:.2f}"),
-        ("AI Forecast", ai),
-        ("Regime", str(resp.regime)),
-        ("Session", market_session()),
-    ]
-    return f"{head}\n\n{format_kv_table(pairs, 'Property', 'Value')}"
+    return f"⛔ Order REFUSED: {badge} {sym} {tf} {sig} @ {price:.2f} — {refusal_text}"
 
 
 def format_proposal(kind, direction, price, resp, symbol: str = "XAUUSD") -> str:

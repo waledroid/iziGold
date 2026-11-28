@@ -320,6 +320,22 @@ private:
       return 0.0;
      }
 
+   double GetSafeEma21(int shift = 1)
+     {
+      double eb[];
+      if(m_ema21Handle == INVALID_HANDLE)
+         m_ema21Handle = iMA(_Symbol, m_tf, 21, 0, MODE_EMA, PRICE_CLOSE);
+      if(m_ema21Handle != INVALID_HANDLE)
+        {
+         if(CopyBuffer(m_ema21Handle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
+            return eb[0];
+         m_ema21Handle = iMA(_Symbol, m_tf, 21, 0, MODE_EMA, PRICE_CLOSE);
+         if(m_ema21Handle != INVALID_HANDLE && CopyBuffer(m_ema21Handle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
+            return eb[0];
+        }
+      return 0.0;
+     }
+
    void ProcessClosedBar(int shift)
      {
       double hi[], lo[], cl[];
@@ -815,7 +831,14 @@ public:
 
       // Confluence Gate Checks
       EvaluateHtfGate(wanted, m_confirmClose);
-      EvaluateEma200Gate(wanted);
+      bool ema200Ok = EvaluateEma200Gate(wanted);
+      if(!ema200Ok && Ema200Enforced())
+        {
+         m_lastRefusalReason = "EMA200 counter-trend";
+         PrintFormat("%s: [Module 1: FlipEntry] ⛔ %s BLOCKED by EMA200 (price %.2f vs EMA200 %.2f)",
+                     m_id, (wanted == SIGNAL_BUY ? "BUY" : "SELL"), m_confirmClose, m_confirmEma200);
+         return SIGNAL_NONE;
+        }
       EvaluateRsiGate(wanted);
       bool srGateOk = EvaluateSrGate(wanted, m_confirmClose);
 
@@ -854,7 +877,7 @@ public:
       ENUM_SIGNAL wanted = (m_trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
       double waveStopPx = StopPrice(wanted);
       return CReentryModule::CheckSameWaveReentry(
-         m_id, m_tf, m_trend, m_waveId, lastExitTime, waveStopPx, GetSafeEma(1),
+         m_id, m_tf, m_trend, m_waveId, lastExitTime, waveStopPx, GetSafeEma(1), GetSafeEma21(1),
          m_srZones, SrEnforced(), m_srRoomAtr, m_srTiers, GetSafeAtr(1), ReentryCountKey(),
          m_reentryCount, m_emaConfirmed, m_fired,
          m_lastRawSignal, m_lastRefusalReason, outSl);
@@ -894,7 +917,27 @@ public:
         }
       else
         {
-         ProcessClosedBar(1);
+         int tfSec = PeriodSeconds(m_tf);
+         int lastIdx = iBarShift(_Symbol, m_tf, m_lastProcessed, false);
+         // If bars were missed mid-session (e.g. internet outage / terminal freeze),
+         // replay the missed closed bars oldest -> newest and run CatchupOk() if
+         // a signal confirmed during the gap, matching OnInit() recovery.
+         if(tfSec > 0 && (long)(closed - m_lastProcessed) > (long)tfSec && lastIdx > 2)
+           {
+            int replayFrom = MathMin(lastIdx - 1, m_warmupBars);
+            for(int s = replayFrom; s >= 1; s--) ProcessClosedBar(s);
+            if(m_confirmShift != 0 && !m_fired)
+              {
+               if(!CatchupOk())
+                  m_fired = true;
+              }
+            else if(m_signalDead || m_barsSinceFlip >= m_confirm)
+               m_fired = true;
+           }
+         else
+           {
+            ProcessClosedBar(1);
+           }
          GlobalVariableSet(LastLiveKey(), (double)(long)closed);
         }
       m_lastProcessed = closed;

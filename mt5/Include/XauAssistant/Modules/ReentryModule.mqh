@@ -104,9 +104,9 @@ public:
       return (ENUM_SIGNAL)wanted;
      }
 
-   // 3. Single same-wave continuous re-entry (capped at 1 re-entry per wave).
+   // 3. Same-wave continuous re-entry (capped at 1 re-entry per wave, 3-bar cooldown).
    static ENUM_SIGNAL CheckSameWaveReentry(string id, ENUM_TIMEFRAMES tf, int trend, long waveId,
-                                           datetime lastExitTime, double slPx, double emaVal,
+                                           datetime lastExitTime, double slPx, double emaVal, double ema21Val,
                                            CSrZoneSet *srZones, bool srEnforced, double srRoomAtr,
                                            string srTiers, double atrVal, string reentryCountKey,
                                            int &reentryCount, bool &emaConfirmed, bool &outFired,
@@ -119,7 +119,7 @@ public:
          reentryCount = (int)GlobalVariableGet(reentryCountKey);
       if(reentryCount >= 1) return SIGNAL_NONE;
 
-      if(lastExitTime > 0 && TimeCurrent() - lastExitTime < PeriodSeconds(tf))
+      if(lastExitTime > 0 && TimeCurrent() - lastExitTime < 3 * PeriodSeconds(tf))
          return SIGNAL_NONE;
 
       int wanted = (trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
@@ -132,7 +132,10 @@ public:
 
       double c1 = iClose(_Symbol, tf, 1);
       double o1 = iOpen(_Symbol, tf, 1);
-      double o0 = iOpen(_Symbol, tf, 0);
+      double h1 = iHigh(_Symbol, tf, 1);
+      double l1 = iLow(_Symbol, tf, 1);
+      if(c1 <= 0.0 || o1 <= 0.0) return SIGNAL_NONE;
+
       if(emaVal > 0.0 && !emaConfirmed)
         {
          if((wanted == SIGNAL_BUY  && (c1 >= emaVal || currentPx >= emaVal)) ||
@@ -140,62 +143,62 @@ public:
             emaConfirmed = true;
         }
 
-      // Structural re-entry condition: only re-enter when the wave's established
-      // extreme (lowest low for SELL, highest high for BUY) is broken by 0.10 ATR.
-      int waveShift = iBarShift(_Symbol, tf, (datetime)waveId, false);
-      if(waveShift < 1) waveShift = 1;
-      if(waveShift > 500) waveShift = 500;
+      // Hold structural trend side of EMA55 on the closed bar.
+      if(emaVal > 0.0)
+        {
+         if(wanted == SIGNAL_BUY && c1 <= emaVal)
+           {
+            outLastRefusalReason = "Waiting EMA55 hold";
+            return SIGNAL_NONE;
+           }
+         if(wanted == SIGNAL_SELL && c1 >= emaVal)
+           {
+            outLastRefusalReason = "Waiting EMA55 hold";
+            return SIGNAL_NONE;
+           }
+        }
 
-      double waveExtreme = 0.0;
-      double reqPx = 0.0;
       double effAtr = (atrVal > 0.0) ? atrVal : (10 * _Point);
+      bool dirBar = (wanted == SIGNAL_BUY) ? (c1 > o1) : (c1 < o1);
+      bool ema21Side = (ema21Val <= 0.0) || ((wanted == SIGNAL_BUY) ? (c1 > ema21Val) : (c1 < ema21Val));
 
-      if(wanted == SIGNAL_SELL)
+      // Trigger A: EMA21 Pullback-Resumption (closed directional bar back across EMA21).
+      bool ema21Pullback = false;
+      if(ema21Val > 0.0 && dirBar && ema21Side)
         {
-         double lows[];
-         int copied = CopyLow(_Symbol, tf, 1, waveShift, lows);
-         if(copied > 0)
-           {
-            int minIdx = ArrayMinimum(lows);
-            waveExtreme = lows[minIdx];
-           }
+         if(wanted == SIGNAL_BUY)
+            ema21Pullback = (l1 <= ema21Val + 0.15 * effAtr);
          else
-           {
-            waveExtreme = iLow(_Symbol, tf, 1);
-           }
-         reqPx = NormalizeDouble(waveExtreme - 0.10 * effAtr, _Digits);
-         if(currentPx > reqPx && c1 > reqPx)
-           {
-            outLastRefusalReason = StringFormat("Waiting wave low break (< %.2f)", reqPx);
-            return SIGNAL_NONE;
-           }
+            ema21Pullback = (h1 >= ema21Val - 0.15 * effAtr);
         }
-      else if(wanted == SIGNAL_BUY)
+
+      // Trigger B: Aligned H1/H4 S/R Wall Rejection (ignore noisy M15 zones, require EMA21 side).
+      string alignedTier = "";
+      bool srBounce = false;
+      if(srZones != NULL && dirBar && ema21Side)
         {
-         double highs[];
-         int copied = CopyHigh(_Symbol, tf, 1, waveShift, highs);
-         if(copied > 0)
+         string strongTiers = "";
+         if(StringFind(srTiers, "H4") >= 0) strongTiers += "H4,";
+         if(StringFind(srTiers, "H1") >= 0) strongTiers += "H1";
+         if(StringLen(strongTiers) > 0)
            {
-            int maxIdx = ArrayMaximum(highs);
-            waveExtreme = highs[maxIdx];
-           }
-         else
-           {
-            waveExtreme = iHigh(_Symbol, tf, 1);
-           }
-         reqPx = NormalizeDouble(waveExtreme + 0.10 * effAtr, _Digits);
-         if(currentPx < reqPx && c1 < reqPx)
-           {
-            outLastRefusalReason = StringFormat("Waiting wave high break (> %.2f)", reqPx);
-            return SIGNAL_NONE;
+            int alignedRole = (wanted == SIGNAL_BUY) ? SR_ROLE_SUP : SR_ROLE_RES;
+            srBounce = srZones.TouchedAlignedZone(alignedRole, l1, h1, 0.15 * effAtr, strongTiers, alignedTier);
            }
         }
 
+      if(!ema21Pullback && !srBounce)
+        {
+         outLastRefusalReason = "Waiting EMA21 pullback or S/R bounce";
+         return SIGNAL_NONE;
+        }
+
+      // On same-wave re-entry, only major H4 walls block ahead (ignore M15/H1 swing pivots).
       string wallTier = "";
-      if(srZones != NULL && srEnforced)
+      if(srZones != NULL && srEnforced && StringFind(srTiers, "H4") >= 0)
         {
          double room = (srRoomAtr > 0 ? srRoomAtr : 0.3) * atrVal;
-         if(srZones.Verdict(wanted, currentPx, room, srTiers, wallTier) == 0)
+         if(srZones.Verdict(wanted, currentPx, room, "H4", wallTier) == 0)
            {
             outLastRefusalReason = StringFormat("Re-entry waiting — opposing %s wall ahead", wallTier);
             PrintFormat("%s: [Module 2: Reentry] Continuous re-entry waiting — opposing %s wall ahead", id, wallTier);
@@ -209,9 +212,11 @@ public:
       outSl = slPx;
       outLastRawSignal = (ENUM_SIGNAL)wanted;
       outLastRefusalReason = "";
-      PrintFormat("%s: [Module 2: Reentry] 🚀 SAME-WAVE RE-ENTRY #%d for %s on wave #%I64d at %.2f (Extreme=%.2f, req=%.2f, SL=%.2f)",
-                  id, reentryCount, (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
-                  waveId, currentPx, waveExtreme, reqPx, outSl);
+      string via = (ema21Pullback && srBounce) ? ("EMA21+" + alignedTier + " bounce")
+                 : (ema21Pullback ? "EMA21 pullback" : (alignedTier + " S/R bounce"));
+      PrintFormat("%s: [Module 2: Reentry] 🚀 SAME-WAVE RE-ENTRY #%d (%s) for %s on wave #%I64d at %.2f (SL=%.2f)",
+                  id, reentryCount, via, (wanted == SIGNAL_BUY ? "BUY" : "SELL"),
+                  waveId, currentPx, outSl);
       return (ENUM_SIGNAL)wanted;
      }
 
@@ -246,25 +251,25 @@ public:
 
       if(rDir == SIGNAL_BUY)
         {
-         if(currentPx > exitPx || c1 > exitPx)
+         if(c1 > exitPx)
            {
             GlobalVariableSet(srReentryArmedKey, 0);
             outSig = SIGNAL_BUY;
             outSl = NormalizeDouble(currentPx - 1.0 * initR, _Digits);
             outExitPx = exitPx;
-            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Price %.2f > exit price %.2f", currentPx, exitPx);
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Close %.2f > exit price %.2f", c1, exitPx);
             return true;
            }
         }
       else if(rDir == SIGNAL_SELL)
         {
-         if(currentPx < exitPx || c1 < exitPx)
+         if(c1 < exitPx)
            {
             GlobalVariableSet(srReentryArmedKey, 0);
             outSig = SIGNAL_SELL;
             outSl = NormalizeDouble(currentPx + 1.0 * initR, _Digits);
             outExitPx = exitPx;
-            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Price %.2f < exit price %.2f", currentPx, exitPx);
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Close %.2f < exit price %.2f", c1, exitPx);
             return true;
            }
         }

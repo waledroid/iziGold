@@ -71,10 +71,10 @@ input group "Trade Protection & Multi-Stage TP (1:1 Ratio)"
 input bool           SrPyramidGuard            = true; // lock out pyramid adds near opposing S/R walls
 input double         SrPyramidRoomAtr          = 1.0;  // block pyramid add if opposing S/R wall is within this ATR
 input bool           EnableMultiStageTp        = true; // enable 1:1 TP1 + TP2 + TP3 runner management
-input double         Tp1RatioR                 = 1.0;  // TP1 at 1:1 ratio (1.0R): bank 50% profit & move SL to BE
-input double         Tp1LotsPct                = 0.50; // 50% scale-out at TP1
-input double         Tp2RatioR                 = 2.0;  // TP2 at 2.0R: bank 50% of runner (25% total) & lock SL at +1.0R
-input double         Tp2LotsPct                = 0.50; // 50% scale-out of remaining runner
+input double         Tp1RatioR                 = 0.75; // TP1 at 0.75R: bank 33% profit & move SL to BE
+input double         Tp1LotsPct                = 0.33; // 33% scale-out at TP1 (0.01 of 0.03 lots)
+input double         Tp2RatioR                 = 0.0;  // TP2 disabled (0 = let 67% runner ride to HT flip)
+input double         Tp2LotsPct                = 0.0;  // TP2 scale-out disabled
 input double         Tp3RatioR                 = 0.0;  // TP3 full target in R (0 = let runner ride until HT flip)
 input double         Tp3LotsPct                = 0.0;
 input bool           EnableTwinOrders          = true; // Option 2 Twin Orders: Leg 1 Banker with Hard Broker TP + Leg 2 Trend Runner

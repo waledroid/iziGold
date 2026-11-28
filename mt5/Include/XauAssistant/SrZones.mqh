@@ -318,6 +318,29 @@ public:
       return 1;
      }
 
+   // True when a closed bar [barLow, barHigh] touched or dipped into an aligned
+   // zone (SR_ROLE_SUP for BUY, SR_ROLE_RES for SELL) within `pad`.
+   bool TouchedAlignedZone(int alignedRole, double barLow, double barHigh, double pad, string tiers, string &tierOut)
+     {
+      tierOut = "";
+      if(StringLen(tiers) == 0 || !Seeded()) return false;
+      for(int i = 2; i >= 0; i--)
+        {
+         if(StringFind(tiers, m_tiers[i].Name()) < 0) continue;
+         for(int k = 0; k < m_tiers[i].Count(); k++)
+           {
+            SrZone z; m_tiers[i].Get(k, z);
+            if(z.role != alignedRole) continue;
+            if(barHigh + pad >= z.lo && barLow - pad <= z.hi)
+              {
+               tierOut = m_tiers[i].Name();
+               return true;
+              }
+           }
+        }
+      return false;
+     }
+
    int VerdictWithEdge(int dir, double entry, double room, string tiers, string &tierOut, double &wallEdge, double &farEdge)
      {
       tierOut = "";
