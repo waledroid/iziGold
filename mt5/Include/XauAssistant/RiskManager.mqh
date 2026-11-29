@@ -302,6 +302,16 @@ public:
      }
    double MaxDailyLossPct() { return m_maxDailyLossPct; }
    double MaxDdPct()        { return m_maxDdPct; }
+   int    WinStartHour()    { return m_winStart; }
+   int    WinEndHour()      { return m_winEnd; }
+   double AdxThreshold()    { return m_adxThreshold; }
+   bool   ExposureSpent()   { return (m_maxExpoMin > 0 && GlobalVariableGet(ExpoKey()) >= m_maxExpoMin); }
+   long   EffectiveMaxSpread()
+     {
+      return (StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "ETH") >= 0)
+             ? (long)MathMax((double)m_maxSpread, 5000.0)
+             : (long)m_maxSpread;
+     }
    // Current drawdown from the equity high-water mark, in % (0 when no HWM).
    double DrawdownPct()
      {

@@ -57,6 +57,12 @@ private:
    // Fixed sizing state
    bool          m_useFixedLot;
    double        m_fixedLots;
+   // Plug-and-play Stage 5 pyramid pipeline flags
+   bool          m_plAllowAdd1;
+   bool          m_plAllowAdd2;
+   bool          m_plReqEma55;
+   bool          m_plUseSrGuard;
+   bool          m_plUseInternalSl;
    // Reversal exit & continuation re-entry state
    bool          m_reversalExitEnabled;
    double        m_reversalMinPeakAtr;
@@ -410,6 +416,11 @@ public:
       m_srExitRoomAtr = 0.3;
       m_srExitMinProfitR = 0.7;
       m_srExitOverride = "";
+      m_plAllowAdd1 = true;
+      m_plAllowAdd2 = true;
+      m_plReqEma55 = true;
+      m_plUseSrGuard = true;
+      m_plUseInternalSl = true;
      }
 
    void SetSrZones(CSrZoneSet *zones, string tiers = "H4,H1,M15", double roomAtr = 1.0, bool guard = true)
@@ -711,12 +722,23 @@ public:
    // explicit yes a second time ("blocked by risk checks"). Thread the
    // override through so the internal gate honours the same decision. AUTO
    // entries pass false, so their blackout behaviour is unchanged.
+   void SetPyramidPipelineFlags(bool allowAdd1, bool allowAdd2, bool reqEma55,
+                                bool useSrGuard, bool useInternalSl)
+     {
+      m_plAllowAdd1     = allowAdd1;
+      m_plAllowAdd2     = allowAdd2;
+      m_plReqEma55      = reqEma55;
+      m_plUseSrGuard    = useSrGuard;
+      m_plUseInternalSl = useInternalSl;
+     }
+
    bool OnSignal(ENUM_SIGNAL sig, double atr_value, double stopPrice = 0,
                 bool entryModeFixed = false, double fixedLots = 0.0,
                 bool newsOverride = false, int entryMode = -1,
                 double riskRatioMult = 1.0,
                 double probationLots = 0.0,
-                string customReason = "")
+                string customReason = "",
+                bool skipRiskGate = false)
      {
       if(sig == SIGNAL_EXIT) { CloseAll("strategy EXIT"); return false; }
       if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return false;
@@ -733,7 +755,7 @@ public:
          wasReversal = true;
         }
       string why;
-      if(!m_risk.CanEnter(why, newsOverride)) { Print("Entry blocked: ", why); return false; }
+      if(!skipRiskGate && !m_risk.CanEnter(why, newsOverride)) { Print("Entry blocked: ", why); return false; }
       double price = (sig == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                                          : SymbolInfoDouble(_Symbol, SYMBOL_BID);
       double sl;
@@ -1081,9 +1103,12 @@ public:
       //    - Add #2 (0.10) uses Add #1 entry (E1) as its internal SL
       //    - Add #1 (0.10) uses Initial 0.03 entry (E0 = oldestOpenPx) as its internal SL
       // =========================================================================
-      CPyramidModule::EnforceInternalStops(
-         m_trade, m_sink, m_magic, isBuy, currentPx, oldestTk, oldestOpenPx,
-         Add1TicketKey(), Add1EntryKey(), Add2TicketKey(), CurrentEntryModeStr());
+      if(m_plUseInternalSl)
+        {
+         CPyramidModule::EnforceInternalStops(
+            m_trade, m_sink, m_magic, isBuy, currentPx, oldestTk, oldestOpenPx,
+            Add1TicketKey(), Add1EntryKey(), Add2TicketKey(), CurrentEntryModeStr());
+        }
 
       // =========================================================================
       // Module 4 (Step 2): 0.50 ATR Pyramid TP Harvest + Lock 0.03 at Breakeven (CExitRideModule)
@@ -1099,14 +1124,18 @@ public:
       // Module 3 (Step 3): Pyramid Additions between 0 and 0.50 ATR (CPyramidModule)
       //    - Max 2 adds of 0.10 lots (+0.17 ATR Add #1, +0.33 ATR Add #2), EMA55 gated
       // =========================================================================
-      double addVol = ClampToVolume(0.10);
-      CPyramidModule::EvaluatePyramidAdds(
-         m_trade, m_sink, isBuy, currentPx, atr_value, totalAdv,
-         oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
-         m_srZones, m_srPyramidRoomAtr, m_srTiers, addVol,
-         Add1TicketKey(), Add1EntryKey(), Add1FiredKey(),
-         Add2TicketKey(), Add2EntryKey(), Add2FiredKey(),
-         LastEntryPriceKey(), m_lastEntryPrice);
+      if(m_plAllowAdd1 || m_plAllowAdd2)
+        {
+         double addVol = ClampToVolume(0.10);
+         CPyramidModule::EvaluatePyramidAdds(
+            m_trade, m_sink, isBuy, currentPx, atr_value, totalAdv,
+            oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
+            m_srZones, m_srPyramidRoomAtr, m_srTiers, addVol,
+            Add1TicketKey(), Add1EntryKey(), Add1FiredKey(),
+            Add2TicketKey(), Add2EntryKey(), Add2FiredKey(),
+            LastEntryPriceKey(), m_lastEntryPrice,
+            m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard);
+        }
 
       // =========================================================================
       // Module 4 (Step 4): 1.0 ATR Trailing Stop for 0.03 Trend Ride (CExitRideModule)

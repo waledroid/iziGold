@@ -1,0 +1,74 @@
+{
+  "stage1_preflight": {
+    "enabled": true,
+    "trading_chart": true,
+    "exec_mode": true,
+    "governor": true,
+    "allow_live_trading": true
+  },
+  "stage2_risk_gates": {
+    "enabled": true,
+    "kill_switch": true,
+    "weekend": true,
+    "trading_window": true,
+    "exposure_budget": true,
+    "daily_loss_brake": true,
+    "news_blackout": true,
+    "spread": true,
+    "adx": true
+  },
+  "stage3_primary_flip": {
+    "enabled": true,
+    "flip_detector": true,
+    "confluence": {
+      "enabled": true,
+      "htf_ema": false,
+      "ema200": false,
+      "rsi": false,
+      "sr_wall": true
+    },
+    "order_builder": true
+  },
+  "stage4_secondary_reentry": {
+    "enabled": true,
+    "sr_clearance": {
+      "enabled": true,
+      "wave_guard": true,
+      "stop_intact": true,
+      "sr_clear": true
+    },
+    "same_wave": {
+      "enabled": true,
+      "cap_limit": true,
+      "cooldown": true,
+      "ema55_hold": true,
+      "dir_ema21": true,
+      "triggers": {
+        "enabled": true,
+        "ema21_pullback": true,
+        "sr_bounce": true
+      },
+      "h4_wall": true
+    },
+    "sr_breakout": {
+      "enabled": true,
+      "armed": true,
+      "condition_valid": true,
+      "price_break": true
+    },
+    "catchup": {
+      "enabled": true,
+      "not_stopped": true,
+      "max_age": true,
+      "stop_intact": true
+    }
+  },
+  "stage5_pyramid_adds": {
+    "enabled": true,
+    "ema55_gate": true,
+    "sr_pyramid_guard": true,
+    "add1": true,
+    "add2": true,
+    "internal_sl_ladder": true
+  }
+}

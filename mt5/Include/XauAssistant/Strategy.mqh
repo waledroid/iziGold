@@ -124,5 +124,10 @@ public:
    virtual ENUM_SIGNAL CheckTrendContinuousReentry(datetime lastExitTime, double &outSl) { outSl = 0.0; return SIGNAL_NONE; }
    // Continuous trend following: check if an entry blocked by S/R wall has now cleared or broken through
    virtual ENUM_SIGNAL CheckBlockClearance(double currentPx, double atrVal, double &outSl) { outSl = 0.0; return SIGNAL_NONE; }
+   // Plug-and-play Stage 4 granular sub-module flags (default no-op for non-HalfTrend strategies)
+   virtual void SetSrClearanceFlags(bool waveGuard, bool stopIntact, bool srClear) {}
+   virtual void SetReentryFlags(bool capLimit, bool cooldown, bool ema55Hold, bool dirEma21,
+                                bool trigEma21Pullback, bool trigSrBounce, bool h4Wall) {}
+   virtual void SetCatchupFlags(bool enabled, bool notStopped, bool maxAge, bool stopIntact) {}
   };
 #endif

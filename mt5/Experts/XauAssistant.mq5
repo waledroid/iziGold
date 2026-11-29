@@ -21,6 +21,7 @@
 #include <XauAssistant/Reconciler.mqh>
 #include <XauAssistant/UiSink.mqh>
 #include <XauAssistant/VolumeProfile.mqh>
+#include <XauAssistant/EntryPipeline/EntryPipeline.mqh>
 
 enum ENUM_EXEC_MODE { EXEC_MANUAL, EXEC_AUTO };
 
@@ -204,6 +205,7 @@ CUiApi         g_ui;
 CTransport     g_transport;
 CSignalManager g_sm;
 CNewsGuard     g_news;
+CEntryPipeline g_entryPipeline;
 CRiskManager   g_risk;
 CTradeManager  g_trades;
 CTradeBoxes    g_tradeBoxes;
@@ -526,6 +528,7 @@ int OnInit()
    // (base URL/timeout) — safe to back-fill any offline closes now.
    g_recon.ReconcileOfflineCloses();
    g_news.Init(NewsGuardEnabled, NewsBlackoutMin);
+   g_entryPipeline.Init();
    g_risk.Init(RiskPerTradePct, MaxDrawdownPct, MaxSpreadPoints, AdxTrendThreshold,
                TradingWindowStartHour, TradingWindowEndHour, MaxDailyExposureMin,
                MaxDailyLossPct, effectiveMagic, TradeTimeframe, &g_news);
@@ -574,67 +577,121 @@ int OnInit()
    return INIT_SUCCEEDED;
   }
 
+void BuildEntryContext(SEntryContext &ctx, CStrategy *active, double atrVal, bool newsOverride = false)
+  {
+   ctx.ResetOutputs();
+   ctx.symbol           = _Symbol;
+   ctx.tf               = (active != NULL && active.TradeTf() != PERIOD_CURRENT) ? active.TradeTf() : TradeTimeframe;
+   ctx.isTradingChart   = g_isTradingChart;
+   ctx.isAutoMode       = (g_execMode == EXEC_AUTO);
+   ctx.agentPaused      = g_agentPaused;
+   ctx.allowLiveTrading = AllowLiveTrading;
+   ctx.newsOverride     = newsOverride;
+   ctx.openCount        = g_trades.OpenCount();
+   ctx.atrVal           = atrVal;
+   ctx.currentBid       = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   ctx.currentAsk       = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   ctx.entryMode        = (int)g_entryMode;
+   ctx.fixedLots        = FixedLots;
+   ctx.strategy         = active;
+   ctx.risk             = &g_risk;
+   ctx.srZones          = &g_srZones;
+   ctx.srTiers          = SrTiers;
+   ctx.srRoomAtr        = SrRoomAtr;
+  }
+
+void SyncPipelineToComponents()
+  {
+   bool hasOverrides = (g_ui.LastEntryModules() != "");
+   for(int i = 0; i < g_registry.Count(); i++)
+     {
+      CStrategy *st = g_registry.Get(i);
+      if(st == NULL) continue;
+      if(hasOverrides)
+         g_entryPipeline.m_stage3.SyncStrategyOverrides(st);
+      st.SetSrClearanceFlags(
+         g_entryPipeline.m_stage4.m_srClearance.m_waveGuard.IsEnabled(),
+         g_entryPipeline.m_stage4.m_srClearance.m_stopIntact.IsEnabled(),
+         g_entryPipeline.m_stage4.m_srClearance.m_srClear.IsEnabled());
+      st.SetCatchupFlags(
+         g_entryPipeline.m_stage4.IsEnabled() && g_entryPipeline.m_stage4.m_catchup.IsEnabled(),
+         g_entryPipeline.m_stage4.m_catchup.m_notStopped.IsEnabled(),
+         g_entryPipeline.m_stage4.m_catchup.m_maxAge.IsEnabled(),
+         g_entryPipeline.m_stage4.m_catchup.m_stopIntact.IsEnabled());
+     }
+   g_trades.SetPyramidPipelineFlags(
+      g_entryPipeline.m_stage5.AllowAdd1(),
+      g_entryPipeline.m_stage5.AllowAdd2(),
+      g_entryPipeline.m_stage5.RequireEma55(),
+      g_entryPipeline.m_stage5.UseSrGuard(),
+      g_entryPipeline.m_stage5.UseInternalSl());
+  }
+
 void CheckContinuousEntry()
   {
-   if(!g_isTradingChart || g_execMode != EXEC_AUTO || g_agentPaused || g_trades.OpenCount() > 0)
-      return;
+   if(g_trades.OpenCount() > 0) return;
    CStrategy *active = g_registry.Active();
    if(active == NULL) return;
-
-   string why = "";
-   if(!g_risk.CanEnter(why)) return;
+   if(!g_entryPipeline.m_stage4.IsEnabled()) return;
 
    double atrVal = GetSafeAtr();
    if(atrVal <= 0.0) return;
 
-   double currentPx = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-   if(currentPx <= 0.0) return;
+   SEntryContext ctx;
+   BuildEntryContext(ctx, active, atrVal, false);
+   if(ctx.currentBid <= 0.0) return;
 
-   double sl = 0.0;
-   // 1. Continuous trend following: check if an S/R block from flip has cleared / broken through
-   ENUM_SIGNAL sig = active.CheckBlockClearance(currentPx, atrVal, sl);
+   string why = "";
+   if(!g_entryPipeline.CheckPreEntryGates(ctx, why)) return;
+
+   // Stage 4.1: S/R block clearance
+   ENUM_SIGNAL sig = g_entryPipeline.m_stage4.m_srClearance.TrySignal(ctx);
    if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
      {
-      bool opened = g_trades.OnSignal(sig, atrVal, sl, true, FixedLots);
+      bool opened = g_trades.OnSignal(sig, atrVal, ctx.stopPrice, true, FixedLots,
+                                      false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true);
       if(opened)
         {
          g_trades.SetActiveWave(active.WaveId());
-         PrintFormat("iziBot: ⚡ Opened %s %.2f on S/R clearance / breakout (wave #%I64d) at %.2f",
-                     SignalToString(sig), FixedLots, active.WaveId(), currentPx);
+         PrintFormat("XauAssistant: ⚡ Opened %s %.2f on S/R clearance / breakout (wave #%I64d) at %.2f",
+                     SignalToString(sig), FixedLots, active.WaveId(), ctx.currentBid);
          return;
         }
      }
 
-   // 2. Check S/R breakout re-entry (if a previous trade exited at the S/R wall and price broke out)
-   ENUM_SIGNAL reSig = SIGNAL_NONE;
-   double reSl = 0.0, exitPx = 0.0;
-   ENUM_SIGNAL bDir = active.TrendDirection();
-   if(g_trades.CheckSrBreakoutReentry(atrVal, active.ConditionStillTrue(bDir), reSig, reSl, exitPx))
+   // Stage 4.3: S/R breakout re-entry
+   if(g_entryPipeline.m_stage4.m_srBreakout.EnabledForExecution())
      {
-      bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl, true, FixedLots);
-      if(reOpened)
+      ENUM_SIGNAL reSig = SIGNAL_NONE;
+      double reSl = 0.0, exitPx = 0.0;
+      ENUM_SIGNAL bDir = active.TrendDirection();
+      bool condOk = (!g_entryPipeline.m_stage4.m_srBreakout.m_conditionValid.IsEnabled())
+                    || active.ConditionStillTrue(bDir);
+      if(g_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx))
         {
-         g_trades.SetActiveWave(active.WaveId());
-         PrintFormat("iziBot: ⚡ Opened S/R Breakout Re-Entry %s %.2f at %.2f (wave #%I64d)",
-                     SignalToString(reSig), FixedLots, currentPx, active.WaveId());
-         return;
+         bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl, true, FixedLots,
+                                           false, (int)g_entryMode, 1.0, 0.0, "S/R breakout re-entry", true);
+         if(reOpened)
+           {
+            g_trades.SetActiveWave(active.WaveId());
+            PrintFormat("XauAssistant: ⚡ Opened S/R Breakout Re-Entry %s %.2f at %.2f (wave #%I64d)",
+                        SignalToString(reSig), FixedLots, ctx.currentBid, active.WaveId());
+            return;
+           }
         }
      }
 
-   // 3. Always-on continuous trend re-entry after stoppage, network issues, or prior exit
-   double trendSl = 0.0;
-   ENUM_SIGNAL trendSig = active.CheckTrendContinuousReentry(g_trades.LastExitTime(), trendSl);
+   // Stage 4.2: Same-wave continuous re-entry
+   ENUM_SIGNAL trendSig = g_entryPipeline.m_stage4.m_sameWave.TrySameWave(ctx, g_trades.LastExitTime());
    if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)
      {
-      string waveTime = TimeToString((datetime)active.WaveId(), TIME_MINUTES);
-      string reReason = StringFormat("same %s wave of %s re-entry", SignalToString(trendSig), waveTime);
-      bool trendOpened = g_trades.OnSignal(trendSig, atrVal, trendSl, (g_entryMode == ENTRY_FIXED), FixedLots,
-                                           false, (int)g_entryMode, 1.0, 0.0, reReason);
+      bool trendOpened = g_trades.OnSignal(trendSig, atrVal, ctx.stopPrice, (g_entryMode == ENTRY_FIXED), FixedLots,
+                                           false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true);
       if(trendOpened)
         {
          g_trades.SetActiveWave(active.WaveId());
-         PrintFormat("iziBot: 🚀 ALWAYS-ON CONTINUOUS RE-ENTRY: Opened %s %.2f on wave #%I64d (%s) at %.2f (SL=%.2f)",
-                     SignalToString(trendSig), FixedLots, active.WaveId(), waveTime, currentPx, trendSl);
+         PrintFormat("XauAssistant: 🚀 SAME-WAVE RE-ENTRY: Opened %s %.2f on wave #%I64d at %.2f (SL=%.2f)",
+                     SignalToString(trendSig), FixedLots, active.WaveId(), ctx.currentBid, ctx.stopPrice);
          return;
         }
       else
@@ -1062,6 +1119,10 @@ void OnTimer()
         }
       g_trades.SetSrExitOverride(srEnforce);
      }
+   // Plug-and-play 5-Stage Entry Pipeline overrides from server entry_pipeline.json
+   if(g_ui.LastEntryModules() != "")
+      g_entryPipeline.ApplyOverridesCsv(g_ui.LastEntryModules());
+   SyncPipelineToComponents();
    if(sw != "") g_pendingSwitch = sw;
 
    // Brake & kill-switch awareness (2026-08-18): once-per-crossing Telegram
@@ -1434,99 +1495,52 @@ void ProcessBar()
            }
         }
 
-      // Supervisory-agent governor: a paused agent refuses NEW entries only.
-      // The strategy is told the entry was rejected (same contract as a risk
-      // refusal) so it cannot hold a phantom position; Manage() below still
-      // runs, so an open basket keeps its target/lock/stop management.
+      // Modular 5-Stage Entry Pipeline (Stages 1 -> 2 -> 3 -> 4)
+      SEntryContext ctx;
+      BuildEntryContext(ctx, active, atrVal, false);
+      string gateWhy = "";
+      bool preGatesOk = g_entryPipeline.CheckPreEntryGates(ctx, gateWhy);
+
       bool opened = false;
-      if(!g_agentPaused)
+      if(preGatesOk)
         {
-         opened = g_trades.OnSignal(sig, atrVal, active.StopPrice(sig),
-                                    (g_entryMode == ENTRY_FIXED), FixedLots,
-                                    false, (int)g_entryMode,
-                                    active.RiskRatioMultiplier(),
-                                    active.ProbationLotSize());
-         if(opened && active != NULL)
-            g_trades.SetActiveWave(active.WaveId());
+         ENUM_SIGNAL flipSig = g_entryPipeline.m_stage3.EvaluateFlip(ctx, sig);
+         if(flipSig == SIGNAL_BUY || flipSig == SIGNAL_SELL)
+           {
+            opened = g_trades.OnSignal(flipSig, atrVal, ctx.stopPrice,
+                                       ctx.useFixedLots, FixedLots,
+                                       false, (int)g_entryMode,
+                                       active.RiskRatioMultiplier(),
+                                       ctx.lotsOverride, ctx.entryReason, true);
+            if(opened && active != NULL)
+               g_trades.SetActiveWave(active.WaveId());
+           }
+         else if(ctx.refusalReason != "" && (sig == SIGNAL_BUY || sig == SIGNAL_SELL))
+           {
+            refusalReason = ctx.refusalReason;
+           }
         }
       else if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
         {
          active.OnEntryRejected(sig);
-         refusalReason = "auto-entries PAUSED by supervisory agent";
-         string symLabel = (StringFind(_Symbol, "BTC") >= 0 ? "₿ BTC" : "🥇 Gold");
-         PrintFormat("iziBot: %s %s signal skipped — %s auto-entries are currently PAUSED (tap [%s: ▶️ PLAY] in Telegram to resume)",
-                     _Symbol, SignalToString(sig), _Symbol, symLabel);
+         refusalReason = gateWhy;
         }
-      // A same-direction signal into an already-open basket is a legitimate
-      // early return (false) — not a rejection, since the strategy's
-      // virtual position is still validly tracking that basket (basket
-      // direction == sig). Two failure shapes ARE a rejection, both
-      // captured by "basket direction != sig": (a) nothing opened at all
-      // (BasketDirection() == SIGNAL_NONE, which never equals a BUY/SELL
-      // sig); (b) reversal-abort — CloseAll left the OLD-direction basket
-      // partly open and no new position opened, so the real basket is
-      // still the opposite direction of sig. Either way the strategy needs
-      // to drop its virtual position rather than believe it holds sig.
-      if(!g_agentPaused && !opened && (sig == SIGNAL_BUY || sig == SIGNAL_SELL) && g_trades.BasketDirection() != sig)
+      if(preGatesOk && !opened && (sig == SIGNAL_BUY || sig == SIGNAL_SELL) && g_trades.BasketDirection() != sig && refusalReason == "")
         {
          active.OnEntryRejected(sig);
-         string why = "";
-         if(!g_risk.CanEnter(why)) { /* why set */ }
-         else why = "order send failed (check Algo Trading button / broker)";
-         refusalReason = why;
+         refusalReason = "order send failed (check Algo Trading button / broker)";
         }
       ENUM_SIGNAL basketDir = g_trades.BasketDirection();
-      // The active lane decides whether pyramid adds are allowed this bar
-      // (2026-09-07: the M15 lane rides without adds by default).
-      g_trades.SetAddsAllowed(active.AllowsAdds());
+      // Stage 5 + open-basket management (exits always run even if entry stages are stopped)
+      g_trades.SetAddsAllowed(active.AllowsAdds() && g_entryPipeline.m_stage5.IsEnabled());
       g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
       g_trades.Manage(atrVal, active.ConditionStillTrue(basketDir == SIGNAL_NONE ? sig : basketDir), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()));
 
-      // Check same-wave continuous re-entry if flat after SL hit
-      string reWhy = "";
-      if(g_trades.OpenCount() == 0 && !g_agentPaused && active != NULL && g_risk.CanEnter(reWhy))
+      // Stage 4: Secondary Re-Entry paths when flat
+      if(g_trades.OpenCount() == 0 && preGatesOk && active != NULL && g_entryPipeline.m_stage4.IsEnabled())
         {
-         double reSl = 0.0;
-         ENUM_SIGNAL reSig = active.CheckWaveReentry(g_trades.LastStoppedWave(), g_trades.LastSlTime(), reSl);
-         if(reSig == SIGNAL_BUY || reSig == SIGNAL_SELL)
-           {
-            string waveTime = TimeToString((datetime)active.WaveId(), TIME_MINUTES);
-            string reReason = StringFormat("same %s wave of %s re-entry", SignalToString(reSig), waveTime);
-            bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl, true, 0.03,
-                                              false, (int)g_entryMode, 1.0, 0.0, reReason);
-            if(reOpened)
-              {
-               g_trades.SetActiveWave(active.WaveId());
-              }
-            else
-              {
-               active.OnEntryRejected(reSig);
-              }
-           }
+         CheckContinuousEntry();
         }
-
-      // Check S/R wall breakout re-entry (when candle closes beyond previous S/R exit price)
-      if(g_trades.OpenCount() == 0 && !g_agentPaused && active != NULL)
-        {
-         ENUM_SIGNAL srSig = SIGNAL_NONE;
-         double srSl = 0.0, prevExit = 0.0;
-         ENUM_SIGNAL bdir = (ENUM_SIGNAL)GlobalVariableGet(g_trades.SrReentryDirKeyPub());
-         bool stillValid = active.ConditionStillTrue(bdir == SIGNAL_NONE ? sig : bdir);
-         if(g_trades.CheckSrBreakoutReentry(atrVal, stillValid, srSig, srSl, prevExit))
-           {
-            bool reOpened = g_trades.OnSignal(srSig, atrVal, srSl, true, 0.03);
-            if(reOpened)
-              {
-               g_trades.SetActiveWave(active.WaveId());
-               g_ui.PostNotify(StringFormat("🚀 S/R Breakout Re-Entry: %s (closed beyond exit %.2f)",
-                                            SignalToString(srSig), prevExit));
-              }
-           }
-        }
-       if(g_trades.OpenCount() == 0 && !g_agentPaused)
-         {
-          CheckContinuousEntry();
-         }
      }
    // MANUAL-mode baskets (opened via a Telegram-approved "execute" command
    // in OnTimer) never pass through the AUTO branch above, so without this

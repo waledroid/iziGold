@@ -11,6 +11,8 @@ operate, extend, and debug the system safely.
 
 # 1. Architecture (two halves over HTTP)
 
+> **Plug-and-Play 5-Stage Entry Pipeline:** `mt5/Include/XauAssistant/EntryPipeline/` organizes Stages 1–5 (`stage1_preflight`, `stage2_risk_gates`, `stage3_primary_flip`, `stage4_secondary_reentry`, `stage5_pyramid_adds`) into composable `CEntryNode`/`CEntryGate`/`CEntryTrigger`/`CEntryPath` classes driven by server-side `config/entry_pipeline.json`, delivered on every 1s heartbeat via `HeartbeatResponse.entry_modules`, and password-editable (`PIPELINE_PASSWORD` in `service/.env`) at `GET /pipeline` (`GET/PUT /api/entry-pipeline`) and Telegram `/pipeline`.
+
 - **`mt5/` — MQL5 EA** (`Experts/XauAssistant.mq5` + `Include/XauAssistant/*.mqh`),
   runs inside MetaTrader 5 on Windows. THE sole trading decision maker.
 - **`service/` — FastAPI** (WSL2, `127.0.0.1:9000`): AI grading

@@ -94,9 +94,11 @@ public:
                                    double addLots,
                                    string add1TkKey, string add1PxKey, string add1FiredKey,
                                    string add2TkKey, string add2PxKey, string add2FiredKey,
-                                   string lastEntryPxKey, double &lastEntryPrice)
+                                   string lastEntryPxKey, double &lastEntryPrice,
+                                   bool allowAdd1 = true, bool allowAdd2 = true,
+                                   bool requireEma55Gate = true, bool useSrGuard = true)
      {
-      if(bankerDone || !emaConfirmed || atr_value <= 0.0 || totalAdv >= 0.50 * atr_value)
+      if(bankerDone || (requireEma55Gate && !emaConfirmed) || atr_value <= 0.0 || totalAdv >= 0.50 * atr_value)
          return;
 
       bool add1Fired = (GlobalVariableGet(add1FiredKey) >= 0.5);
@@ -105,13 +107,13 @@ public:
       double triggerAtr = 0.0;
       double internalSl = 0.0;
 
-      if(!add1Fired && totalAdv >= (0.50 / 3.0) * atr_value)
+      if(allowAdd1 && !add1Fired && totalAdv >= (0.50 / 3.0) * atr_value)
         {
          wantSlot   = 1;
          triggerAtr = 0.50 / 3.0;
          internalSl = oldestOpenPx;
         }
-      else if(add1Fired && !add2Fired && (ulong)(long)GlobalVariableGet(add1TkKey) > 0 &&
+      else if(allowAdd2 && add1Fired && !add2Fired && (ulong)(long)GlobalVariableGet(add1TkKey) > 0 &&
               totalAdv >= (1.00 / 3.0) * atr_value)
         {
          double e1 = GlobalVariableGet(add1PxKey);
@@ -127,7 +129,7 @@ public:
       if(wantSlot <= 0) return;
 
       // S/R Wall Impact Guard
-      if(srZones != NULL && atr_value > 0.0)
+      if(useSrGuard && srZones != NULL && atr_value > 0.0)
         {
          string wallTier = "";
          ENUM_SIGNAL pdir = isBuy ? SIGNAL_BUY : SIGNAL_SELL;

@@ -39,6 +39,7 @@ private:
    long     m_magic;
    ENUM_TIMEFRAMES m_tf;
    datetime m_lastWarn;
+   string   m_lastEntryModules;
 
    string ExtractString(string body, string key)
      {
@@ -123,9 +124,11 @@ public:
       m_magic   = magic;
       m_tf      = tf;
       m_lastWarn = 0;
+      m_lastEntryModules = "";
      }
 
    void SetTimeframe(ENUM_TIMEFRAMES tf) { m_tf = tf; }
+   string LastEntryModules() const { return m_lastEntryModules; }
 
    // Returns the requested strategy id to switch to, or "" if none/failed.
    // outputs: runtime execution mode ("auto"/"manual"/"" when absent),
@@ -240,6 +243,7 @@ public:
        winStart_out      = (int)ExtractNumber(body, "window_start_hour");
        winEnd_out        = (int)ExtractNumber(body, "window_end_hour");
        maxExpoMin_out    = (int)ExtractNumber(body, "max_daily_exposure_min");
+       m_lastEntryModules = ExtractString(body, "entry_modules");
       cmd = ""; cmdId = 0; cmdDir = "";
       int cpos = StringFind(body, "\"command\":{");
       if(cpos >= 0)
