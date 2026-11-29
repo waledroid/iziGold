@@ -629,7 +629,11 @@ void SyncPipelineToComponents()
       g_entryPipeline.m_stage6.UseSrWallWatcher(),
       g_entryPipeline.m_stage6.UseHalfAtrHarvest(),
       g_entryPipeline.m_stage6.UseHalfAtrBreakeven(),
-      g_entryPipeline.m_stage6.UseOneAtrTrail());
+      g_entryPipeline.m_stage6.UseTrendTrail(),
+      g_entryPipeline.m_stage6.SrWallAddsOnly(),
+      g_entryPipeline.m_stage6.SrWallH4Only(),
+      g_entryPipeline.m_stage6.TrendTrailBarCloseOnly(),
+      g_entryPipeline.m_stage6.TrendTrailWide15Atr());
   }
 
 void CheckContinuousEntry()

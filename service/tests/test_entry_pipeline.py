@@ -11,8 +11,11 @@ from fastapi.testclient import TestClient
 from app.entry_pipeline import (
     ALL_NODE_IDS,
     DEFAULT_PIPELINE,
+    PIPELINE_PRESETS,
     SAFETY_LOCKED_IDS,
     PipelineValidationError,
+    apply_preset,
+    detect_preset,
     flatten_nodes,
     load_pipeline,
     save_pipeline,
@@ -55,7 +58,7 @@ def test_mql5_node_ids_match_python_schema_exact_parity():
     mql_ids = set()
     for mqh in sorted(PIPELINE_DIR.glob("Stage*.mqh")):
         mql_ids.update(id_re.findall(mqh.read_text(encoding="utf-8")))
-    assert len(mql_ids) == 56
+    assert len(mql_ids) == 60
     assert mql_ids == set(ALL_NODE_IDS), (
         f"MQL5 vs Python pipeline drift: "
         f"only_mql={sorted(mql_ids - set(ALL_NODE_IDS))}, "
@@ -105,15 +108,20 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     updated = copy.deepcopy(body["pipeline"])
     updated["stage4_secondary_reentry"]["same_wave"]["triggers"]["sr_bounce"] = False
     updated["stage5_pyramid_adds"]["add2"] = False
-    updated["stage6_exit_ride"]["sr_wall_watcher"] = False
-    updated["stage6_exit_ride"]["one_atr_trail"] = False
+    updated["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] = False
+    updated["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] = False
+    updated["stage6_exit_ride"]["trend_trail"]["enabled"] = False
+    updated["stage6_exit_ride"]["trend_trail"]["wide_1_5_atr"] = False
     r2 = client.put("/api/entry-pipeline", json={"pipeline": updated}, headers=hdrs)
     assert r2.status_code == 200
+    assert r2.json()["active_preset"] == "custom"
     csv = r2.json()["entry_modules"]
     assert "stage4_secondary_reentry.same_wave.triggers.sr_bounce=0" in csv
     assert "stage5_pyramid_adds.add2=0" in csv
     assert "stage6_exit_ride.sr_wall_watcher=0" in csv
-    assert "stage6_exit_ride.one_atr_trail=0" in csv
+    assert "stage6_exit_ride.sr_wall_watcher.adds_only=0" in csv
+    assert "stage6_exit_ride.trend_trail=0" in csv
+    assert "stage6_exit_ride.trend_trail.wide_1_5_atr=0" in csv
 
     # Heartbeat carries the updated entry_modules CSV immediately
     hb = client.post("/heartbeat", json={"equity": 1000.0, "balance": 1000.0, "floating_pl": 0.0})
@@ -121,7 +129,27 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert "stage4_secondary_reentry.same_wave.triggers.sr_bounce=0" in hb.json()["entry_modules"]
     assert "stage5_pyramid_adds.add2=0" in hb.json()["entry_modules"]
     assert "stage6_exit_ride.sr_wall_watcher=0" in hb.json()["entry_modules"]
-    assert "stage6_exit_ride.one_atr_trail=0" in hb.json()["entry_modules"]
+    assert "stage6_exit_ride.trend_trail=0" in hb.json()["entry_modules"]
+
+    # Named presets via API preserve Stage 1..4 custom toggles
+    r_wr = client.put("/api/entry-pipeline", json={"preset": "wave_rider"}, headers=hdrs)
+    assert r_wr.status_code == 200
+    assert r_wr.json()["active_preset"] == "wave_rider"
+    assert r_wr.json()["pipeline"]["stage5_pyramid_adds"]["enabled"] is False
+    assert r_wr.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
+    assert r_wr.json()["pipeline"]["stage4_secondary_reentry"]["same_wave"]["triggers"]["sr_bounce"] is False
+
+    r_cd = client.put("/api/entry-pipeline", json={"preset": "chop_defense"}, headers=hdrs)
+    assert r_cd.status_code == 200
+    assert r_cd.json()["active_preset"] == "chop_defense"
+    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
+    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
+    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is True
+    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["bar_close_only"] is False
+    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["wide_1_5_atr"] is False
+
+    # Unknown preset rejected with 400
+    assert client.put("/api/entry-pipeline", json={"preset": "bogus"}, headers=hdrs).status_code == 400
 
     # Safety-locked node rejected with 400
     r3 = client.put(
@@ -131,10 +159,14 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     )
     assert r3.status_code == 400
 
-    # Reset restores defaults
+    # Reset restores defaults (hybrid_runner)
     r4 = client.put("/api/entry-pipeline", json={"reset": True}, headers=hdrs)
     assert r4.status_code == 200
+    assert r4.json()["active_preset"] == "hybrid_runner"
     assert r4.json()["pipeline"]["stage5_pyramid_adds"]["add2"] is True
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is True
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["wide_1_5_atr"] is True
 
 
 def test_blank_password_fails_closed(tmp_path, monkeypatch):
@@ -179,7 +211,17 @@ def test_telegram_pipeline_command_and_no_channel_mirror(client):
     )
     assert "Validation failed" in refused
 
+    # Presets in Telegram
+    plist = handle_command("/pipeline test_secret_pw preset", client.app)
+    assert "wave_rider" in plist and "hybrid_runner" in plist and "chop_defense" in plist
+
+    papply = handle_command("/pipeline test_secret_pw preset wave_rider", client.app)
+    assert "Applied preset 'wave_rider'" in papply
+    assert detect_preset(load_pipeline()) == "wave_rider"
+    assert load_pipeline()["stage2_risk_gates"]["adx"] is False  # Stage 1..4 preserved
+
     # Reset in Telegram
     res = handle_command("/pipeline test_secret_pw reset", client.app)
     assert "reset" in res.lower()
+    assert detect_preset(load_pipeline()) == "hybrid_runner"
     assert load_pipeline()["stage2_risk_gates"]["adx"] is True

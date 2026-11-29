@@ -336,7 +336,10 @@ def _cmd_pipeline(app, parts, redacted):
     import json as _json
     from app.entry_pipeline import (
         DEFAULT_PIPELINE,
+        PIPELINE_PRESETS,
         PipelineValidationError,
+        apply_preset,
+        detect_preset,
         load_pipeline,
         save_pipeline,
         set_dotted_flag,
@@ -346,6 +349,8 @@ def _cmd_pipeline(app, parts, redacted):
         return (
             "🔒 /pipeline requires password:\n"
             "/pipeline <password> — view JSON\n"
+            "/pipeline <password> preset — list exit presets\n"
+            "/pipeline <password> preset <wave_rider|hybrid_runner|chop_defense>\n"
             "/pipeline <password> set <node.id>=true|false\n"
             "/pipeline <password> json {...}\n"
             "/pipeline <password> reset"
@@ -353,15 +358,35 @@ def _cmd_pipeline(app, parts, redacted):
     if not verify_password(parts[1]):
         return "⛔ Invalid pipeline password."
 
-    # /pipeline <password> -> show current JSON
+    # /pipeline <password> -> show current JSON + active preset
     if len(parts) == 2:
         data = load_pipeline()
-        return f"🧩 config/entry_pipeline.json\n\n{_json.dumps(data, indent=2)}"
+        active = detect_preset(data)
+        return f"🧩 config/entry_pipeline.json (preset: {active})\n\n{_json.dumps(data, indent=2)}"
 
     sub = parts[2].lower()
     if sub == "reset":
         save_pipeline(DEFAULT_PIPELINE)
-        return "✅ Entry pipeline reset to defaults and pushed to EA."
+        return "✅ Entry pipeline reset to defaults (hybrid_runner) and pushed to EA."
+
+    if sub == "preset":
+        data = load_pipeline()
+        if len(parts) < 4:
+            active = detect_preset(data)
+            lines = [f"🎚️ Active Exit Preset: {active}", ""]
+            for key, meta in PIPELINE_PRESETS.items():
+                mark = " ✅" if key == active else ""
+                lines.append(f"• {key}{mark} — {meta['label']}: {meta['description']}")
+            lines.append("\nSwitch: /pipeline <password> preset <wave_rider|hybrid_runner|chop_defense>")
+            return "\n".join(lines)
+        preset_name = parts[3].strip().lower()
+        try:
+            updated = apply_preset(data, preset_name)
+            save_pipeline(updated)
+        except PipelineValidationError as exc:
+            return f"⛔ Invalid preset: {exc}"
+        meta = PIPELINE_PRESETS[preset_name]
+        return f"✅ Applied preset '{preset_name}' ({meta['label']}) and pushed to EA.\n{meta['description']}"
 
     if sub == "set":
         if len(parts) < 4:
@@ -398,7 +423,7 @@ def _cmd_pipeline(app, parts, redacted):
             return f"⛔ Invalid pipeline JSON: {exc}"
         return "✅ Saved full entry_pipeline.json and pushed to EA."
 
-    return "Unknown /pipeline action. Use: view, set, json, or reset."
+    return "Unknown /pipeline action. Use: view, preset, set, json, or reset."
 
 
 class CommandSpec:

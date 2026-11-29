@@ -15,20 +15,22 @@ class CExitRideModule
   {
 public:
    // 1. S/R Wall Watcher & Quick Reversal Exit (0.30 ATR proximity -> 0.30-0.35 ATR rejection).
-   //    Returns true if the basket should be closed immediately to bank profit.
+   //    Returns true if a rejection exit should fire (adds-only or full basket per caller).
    static bool EvaluateSrWallWatcherExit(CSrZoneSet *srZones, string srTiers,
                                          bool isBuy, double currentPx, double atr_value, double basketProfit,
                                          string srWatcherArmedKey, string srWatcherPeakKey, string srWatcherFarKey,
                                          string srExitPriceKey, string srReentryArmedKey, string srReentryDirKey,
-                                         string &outExitReason)
+                                         string &outExitReason,
+                                         bool h4Only = false, bool addsOnly = false)
      {
       outExitReason = "";
       if(srZones == NULL || atr_value <= 0.0) return false;
 
+      string activeTiers = h4Only ? "H4" : srTiers;
       ENUM_SIGNAL pdir = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
       string wallTier = "";
       double wallEdge = 0.0, farEdge = 0.0;
-      int srVerdict = srZones.VerdictWithEdge(pdir, currentPx, 0.30 * atr_value, srTiers, wallTier, wallEdge, farEdge);
+      int srVerdict = srZones.VerdictWithEdge(pdir, currentPx, 0.30 * atr_value, activeTiers, wallTier, wallEdge, farEdge);
 
       // Arm or update watcher when price approaches within 0.30 ATR or enters wall
       if(srVerdict == 0)
@@ -39,8 +41,8 @@ public:
             GlobalVariableSet(srWatcherArmedKey, 1.0);
             GlobalVariableSet(srWatcherPeakKey, currentPx);
             GlobalVariableSet(srWatcherFarKey, farEdge);
-            PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ S/R Watcher ARMED at %s wall (edge=%.2f, price=%.2f within 0.30 ATR)",
-                        wallTier, wallEdge, currentPx);
+            PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ S/R Watcher ARMED at %s wall (edge=%.2f, price=%.2f within 0.30 ATR, scope=%s)",
+                        wallTier, wallEdge, currentPx, addsOnly ? "adds-only" : "full-basket");
            }
          else
            {
@@ -84,15 +86,20 @@ public:
 
             if(triggerReversal && basketProfit > 0)
               {
-               GlobalVariableSet(srExitPriceKey, currentPx);
-               GlobalVariableSet(srReentryArmedKey, 1.0);
-               GlobalVariableSet(srReentryDirKey, (double)pdir);
                GlobalVariableSet(srWatcherArmedKey, 0);
+               if(!addsOnly)
+                 {
+                  GlobalVariableSet(srExitPriceKey, currentPx);
+                  GlobalVariableSet(srReentryArmedKey, 1.0);
+                  GlobalVariableSet(srReentryDirKey, (double)pdir);
+                 }
 
-               outExitReason = StringFormat("S/R wall (%s) reversal exit: retraced %.2f ATR from peak %.2f",
-                                            wallTier, retrace / atr_value, peakPx);
-               PrintFormat("TradeManager: [Module 4: ExitRide] 🛑 %s — closing positions to bank profit | Re-entry armed at %.2f",
-                           outExitReason, currentPx);
+               outExitReason = StringFormat("S/R wall (%s) reversal exit (%s): retraced %.2f ATR from peak %.2f",
+                                            wallTier, addsOnly ? "adds-only" : "full", retrace / atr_value, peakPx);
+               PrintFormat("TradeManager: [Module 4: ExitRide] 🛑 %s — %s",
+                           outExitReason,
+                           addsOnly ? "closing pyramid adds only, keeping 0.03 base runner"
+                                    : StringFormat("closing basket | Re-entry armed at %.2f", currentPx));
                return true;
               }
            }
@@ -163,34 +170,50 @@ public:
       bankerDone = true;
      }
 
-   // 3. 1.0 ATR Trailing Stop when 0.03 continues trend ride.
+   // 3. Trend-Ride Trailing Stop (1.0 ATR tight or 1.5 ATR wide; tick-level or bar-close-only).
    static void UpdateTrendRideTrailingStop(CTrade &trade, long magic,
                                            bool isBuy, double currentPx, double oldestOpenPx,
-                                           double atr_value, string peakKey)
+                                           double atr_value, string peakKey,
+                                           bool barCloseOnly = false, bool wide15Atr = false,
+                                           string lastTrailBarKey = "")
      {
       if(atr_value <= 0.0) return;
+
+      double trailMult = wide15Atr ? 1.5 : 1.0;
+      double evalPx    = currentPx;
+      if(barCloseOnly)
+        {
+         datetime bar1Time = iTime(_Symbol, _Period, 1);
+         if(bar1Time <= 0) return;
+         if(lastTrailBarKey != "" && (datetime)(long)GlobalVariableGet(lastTrailBarKey) == bar1Time)
+            return;
+         evalPx = iClose(_Symbol, _Period, 1);
+         if(evalPx <= 0.0) return;
+         if(lastTrailBarKey != "")
+            GlobalVariableSet(lastTrailBarKey, (double)bar1Time);
+        }
 
       double peakPx = GlobalVariableGet(peakKey);
       if(peakPx <= 0.0)
         {
-         peakPx = currentPx;
+         peakPx = evalPx;
          GlobalVariableSet(peakKey, peakPx);
         }
-      else if(isBuy && currentPx > peakPx)
+      else if(isBuy && evalPx > peakPx)
         {
-         peakPx = currentPx;
+         peakPx = evalPx;
          GlobalVariableSet(peakKey, peakPx);
         }
-      else if(!isBuy && currentPx < peakPx)
+      else if(!isBuy && evalPx < peakPx)
         {
-         peakPx = currentPx;
+         peakPx = evalPx;
          GlobalVariableSet(peakKey, peakPx);
         }
 
       double peakAdv = isBuy ? (peakPx - oldestOpenPx) : (oldestOpenPx - peakPx);
-      if(peakAdv >= 1.0 * atr_value)
+      if(peakAdv >= trailMult * atr_value)
         {
-         double trailSl = isBuy ? (peakPx - 1.0 * atr_value) : (peakPx + 1.0 * atr_value);
+         double trailSl = isBuy ? (peakPx - trailMult * atr_value) : (peakPx + trailMult * atr_value);
          trailSl = NormalizeDouble(trailSl, _Digits);
 
          for(int i = PositionsTotal() - 1; i >= 0; i--)
@@ -205,8 +228,8 @@ public:
                if(tightens)
                  {
                   trade.PositionModify(tk, trailSl, 0.0);
-                  PrintFormat("TradeManager: [Module 4: ExitRide] 🛡️ 1.0 ATR Trailing Stop ratcheted to %.2f (peak=%.2f, ATR=%.2f) on ticket #%I64u",
-                              trailSl, peakPx, atr_value, tk);
+                  PrintFormat("TradeManager: [Module 4: ExitRide] 🛡️ %.1f ATR Trailing Stop (%s) ratcheted to %.2f (peak=%.2f, ATR=%.2f) on ticket #%I64u",
+                              trailMult, barCloseOnly ? "bar-close" : "tick", trailSl, peakPx, atr_value, tk);
                  }
               }
            }
