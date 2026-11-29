@@ -1,10 +1,14 @@
 // Stage6ExitRide.mqh — Stage 6 of 6: Exit & Wave-Ride Controls.
 //   stage6_exit_ride
-//     ├── stage6_exit_ride.sr_wall_watcher     (0.30-0.35 ATR S/R wall quick-reversal exit)
-//     ├── stage6_exit_ride.half_atr_harvest    (+0.50 ATR pyramid adds TP harvest)
-//     ├── stage6_exit_ride.half_atr_breakeven  (+0.50 ATR lock base 0.03 leg to breakeven)
-//     ├── stage6_exit_ride.one_atr_trail       (1.0 ATR tick-level trailing stop behind peak)
-//     └── stage6_exit_ride.ht_flip_exit        (close opposing basket on HalfTrend flip)
+//     ├── stage6_exit_ride.sr_wall_watcher
+//     │     ├── stage6_exit_ride.sr_wall_watcher.adds_only   (close only 0.10 adds, spare 0.03 runner)
+//     │     └── stage6_exit_ride.sr_wall_watcher.h4_only     (react only to major H4 walls)
+//     ├── stage6_exit_ride.half_atr_harvest                  (+0.50 ATR pyramid adds TP harvest)
+//     ├── stage6_exit_ride.half_atr_breakeven                (+0.50 ATR lock base 0.03 leg to breakeven)
+//     ├── stage6_exit_ride.trend_trail
+//     │     ├── stage6_exit_ride.trend_trail.bar_close_only  (ratchet on closed bar[1], ignore wicks)
+//     │     └── stage6_exit_ride.trend_trail.wide_1_5_atr    (1.5 ATR wide trail vs 1.0 ATR tight trail)
+//     └── stage6_exit_ride.ht_flip_exit                      (close opposing basket on HalfTrend flip)
 //
 // Note: Hard broker Stop Loss (1.75 ATR Gold / 2.00 ATR BTC) and account kill switch
 // always remain active regardless of Stage 6 toggles.
@@ -13,28 +17,54 @@
 
 #include <XauAssistant/EntryPipeline/EntryNode.mqh>
 
-class CSrWallWatcherExitNode : public CEntryNode { public: CSrWallWatcherExitNode() : CEntryNode("stage6_exit_ride.sr_wall_watcher",    true) {} };
-class CHalfAtrHarvestNode    : public CEntryNode { public: CHalfAtrHarvestNode()    : CEntryNode("stage6_exit_ride.half_atr_harvest",   true) {} };
-class CHalfAtrBreakevenNode  : public CEntryNode { public: CHalfAtrBreakevenNode()  : CEntryNode("stage6_exit_ride.half_atr_breakeven", true) {} };
-class COneAtrTrailNode       : public CEntryNode { public: COneAtrTrailNode()       : CEntryNode("stage6_exit_ride.one_atr_trail",      true) {} };
-class CHtFlipExitNode        : public CEntryNode { public: CHtFlipExitNode()        : CEntryNode("stage6_exit_ride.ht_flip_exit",       true) {} };
+class CSrWallAddsOnlyNode : public CEntryNode { public: CSrWallAddsOnlyNode() : CEntryNode("stage6_exit_ride.sr_wall_watcher.adds_only", true) {} };
+class CSrWallH4OnlyNode   : public CEntryNode { public: CSrWallH4OnlyNode()   : CEntryNode("stage6_exit_ride.sr_wall_watcher.h4_only",   true) {} };
+
+class CSrWallWatcherGroup : public CEntryNode
+  {
+public:
+   CSrWallAddsOnlyNode m_addsOnly;
+   CSrWallH4OnlyNode   m_h4Only;
+
+   CSrWallWatcherGroup() : CEntryNode("stage6_exit_ride.sr_wall_watcher", true) {}
+  };
+
+class CTrailBarCloseNode : public CEntryNode { public: CTrailBarCloseNode() : CEntryNode("stage6_exit_ride.trend_trail.bar_close_only", true) {} };
+class CTrailWide15Node   : public CEntryNode { public: CTrailWide15Node()   : CEntryNode("stage6_exit_ride.trend_trail.wide_1_5_atr",   true) {} };
+
+class CTrendTrailGroup : public CEntryNode
+  {
+public:
+   CTrailBarCloseNode m_barCloseOnly;
+   CTrailWide15Node   m_wide15Atr;
+
+   CTrendTrailGroup() : CEntryNode("stage6_exit_ride.trend_trail", true) {}
+  };
+
+class CHalfAtrHarvestNode   : public CEntryNode { public: CHalfAtrHarvestNode()   : CEntryNode("stage6_exit_ride.half_atr_harvest",   true) {} };
+class CHalfAtrBreakevenNode : public CEntryNode { public: CHalfAtrBreakevenNode() : CEntryNode("stage6_exit_ride.half_atr_breakeven", false) {} };
+class CHtFlipExitNode       : public CEntryNode { public: CHtFlipExitNode()       : CEntryNode("stage6_exit_ride.ht_flip_exit",       true) {} };
 
 class CStage6ExitRide : public CEntryNode
   {
 public:
-   CSrWallWatcherExitNode m_srWallWatcher;
-   CHalfAtrHarvestNode    m_halfAtrHarvest;
-   CHalfAtrBreakevenNode  m_halfAtrBreakeven;
-   COneAtrTrailNode       m_oneAtrTrail;
-   CHtFlipExitNode        m_htFlipExit;
+   CSrWallWatcherGroup   m_srWallWatcher;
+   CHalfAtrHarvestNode   m_halfAtrHarvest;
+   CHalfAtrBreakevenNode m_halfAtrBreakeven;
+   CTrendTrailGroup      m_trendTrail;
+   CHtFlipExitNode       m_htFlipExit;
 
    CStage6ExitRide() : CEntryNode("stage6_exit_ride", true, false) {}
 
-   bool UseSrWallWatcher() const   { return m_enabled && m_srWallWatcher.IsEnabled(); }
-   bool UseHalfAtrHarvest() const  { return m_enabled && m_halfAtrHarvest.IsEnabled(); }
-   bool UseHalfAtrBreakeven() const{ return m_enabled && m_halfAtrBreakeven.IsEnabled(); }
-   bool UseOneAtrTrail() const     { return m_enabled && m_oneAtrTrail.IsEnabled(); }
-   bool UseHtFlipExit() const      { return m_enabled && m_htFlipExit.IsEnabled(); }
+   bool UseSrWallWatcher() const       { return m_enabled && m_srWallWatcher.IsEnabled(); }
+   bool SrWallAddsOnly() const         { return m_srWallWatcher.m_addsOnly.IsEnabled(); }
+   bool SrWallH4Only() const           { return m_srWallWatcher.m_h4Only.IsEnabled(); }
+   bool UseHalfAtrHarvest() const      { return m_enabled && m_halfAtrHarvest.IsEnabled(); }
+   bool UseHalfAtrBreakeven() const    { return m_enabled && m_halfAtrBreakeven.IsEnabled(); }
+   bool UseTrendTrail() const          { return m_enabled && m_trendTrail.IsEnabled(); }
+   bool TrendTrailBarCloseOnly() const { return m_trendTrail.m_barCloseOnly.IsEnabled(); }
+   bool TrendTrailWide15Atr() const    { return m_trendTrail.m_wide15Atr.IsEnabled(); }
+   bool UseHtFlipExit() const          { return m_enabled && m_htFlipExit.IsEnabled(); }
   };
 
 #endif

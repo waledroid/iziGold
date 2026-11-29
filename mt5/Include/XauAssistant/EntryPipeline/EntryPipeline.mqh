@@ -1,11 +1,11 @@
-// EntryPipeline.mqh — Master Plug-and-Play 5-Stage Entry Pipeline Orchestrator.
+// EntryPipeline.mqh — Master Plug-and-Play 6-Stage Entry & Exit Pipeline Orchestrator.
 //
-// Owns Stages 1-5 and registers every Stage, Path, Gate, Trigger, and Sub-Item
+// Owns Stages 1-6 and registers every Stage, Path, Gate, Trigger, and Sub-Item
 // under a flat lookup table keyed by its canonical dotted ID matching
 // config/entry_pipeline.json.
 //
 // Runtime hot-toggling:
-//   ApplyOverridesCsv("stage2_risk_gates.adx=0,stage4_secondary_reentry.same_wave.triggers.sr_bounce=0")
+//   ApplyOverridesCsv("stage2_risk_gates.adx=0,stage6_exit_ride.trend_trail.wide_1_5_atr=1")
 //   is idempotent and logs only when a node actually transitions ON <-> OFF.
 #ifndef XAU_ENTRY_PIPELINE_MQH
 #define XAU_ENTRY_PIPELINE_MQH
@@ -21,13 +21,13 @@
 class CEntryPipeline
   {
 private:
-   CEntryNode *m_nodes[64];
+   CEntryNode *m_nodes[96];
    int         m_nodeCount;
    string      m_lastCsv;
 
    void Register(CEntryNode *node)
      {
-      if(node == NULL || m_nodeCount >= 64) return;
+      if(node == NULL || m_nodeCount >= 96) return;
       m_nodes[m_nodeCount++] = node;
      }
 
@@ -41,7 +41,7 @@ public:
 
    CEntryPipeline() : m_nodeCount(0), m_lastCsv("")
      {
-      for(int i = 0; i < 64; i++) m_nodes[i] = NULL;
+      for(int i = 0; i < 96; i++) m_nodes[i] = NULL;
      }
 
    void Init()
@@ -119,9 +119,13 @@ public:
       // Stage 6
       Register(GetPointer(m_stage6));
       Register(GetPointer(m_stage6.m_srWallWatcher));
+      Register(GetPointer(m_stage6.m_srWallWatcher.m_addsOnly));
+      Register(GetPointer(m_stage6.m_srWallWatcher.m_h4Only));
       Register(GetPointer(m_stage6.m_halfAtrHarvest));
       Register(GetPointer(m_stage6.m_halfAtrBreakeven));
-      Register(GetPointer(m_stage6.m_oneAtrTrail));
+      Register(GetPointer(m_stage6.m_trendTrail));
+      Register(GetPointer(m_stage6.m_trendTrail.m_barCloseOnly));
+      Register(GetPointer(m_stage6.m_trendTrail.m_wide15Atr));
       Register(GetPointer(m_stage6.m_htFlipExit));
      }
 

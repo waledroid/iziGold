@@ -142,7 +142,9 @@ def api_entry_pipeline_get(request: Request = None):
     _require_pipeline_password(request)
     from app.entry_pipeline import (
         SAFETY_LOCKED_IDS,
+        detect_preset,
         flatten_nodes,
+        list_presets,
         load_pipeline,
         pipeline_path,
         serialize_overrides_csv,
@@ -153,6 +155,8 @@ def api_entry_pipeline_get(request: Request = None):
         "path": str(pipeline_path()),
         "node_count": len(flatten_nodes(data)),
         "safety_locked": sorted(SAFETY_LOCKED_IDS),
+        "active_preset": detect_preset(data),
+        "presets": list_presets(),
         "entry_modules": serialize_overrides_csv(data),
     }
 
@@ -163,7 +167,10 @@ def api_entry_pipeline_put(body: dict, request: Request = None):
     from app.entry_pipeline import (
         DEFAULT_PIPELINE,
         PipelineValidationError,
+        apply_preset,
+        detect_preset,
         flatten_nodes,
+        list_presets,
         load_pipeline,
         save_pipeline,
         serialize_overrides_csv,
@@ -174,6 +181,8 @@ def api_entry_pipeline_put(body: dict, request: Request = None):
     try:
         if body.get("reset") is True:
             saved = save_pipeline(DEFAULT_PIPELINE)
+        elif "preset" in body:
+            saved = save_pipeline(apply_preset(load_pipeline(), str(body["preset"])))
         elif "id" in body and "enabled" in body:
             if not isinstance(body["enabled"], bool):
                 raise PipelineValidationError("enabled must be a boolean")
@@ -188,6 +197,8 @@ def api_entry_pipeline_put(body: dict, request: Request = None):
         "ok": True,
         "pipeline": saved,
         "node_count": len(flatten_nodes(saved)),
+        "active_preset": detect_preset(saved),
+        "presets": list_presets(),
         "entry_modules": serialize_overrides_csv(saved),
     }
 

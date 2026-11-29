@@ -44,7 +44,18 @@
       background: #1b2333; color: var(--text); font-weight: 600; cursor: pointer;
     }
     button.primary { background: var(--gold); color: #111; border-color: var(--gold); }
+    button.preset-active { border-color: var(--gold); color: var(--gold); background: rgba(245,197,66,0.12); }
     button:hover { opacity: 0.92; }
+    .presets {
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+    }
+    .presets .label { color: var(--muted); font-size: 0.82rem; font-weight: 600; margin-right: 4px; }
+    .badge {
+      font-size: 0.78rem; padding: 3px 8px; border-radius: 999px;
+      border: 1px solid var(--border); color: var(--gold); background: #0d111a;
+      margin-left: auto;
+    }
     textarea {
       width: 100%; min-height: 540px; margin-top: 14px; padding: 14px;
       border-radius: 10px; border: 1px solid var(--border);
@@ -83,6 +94,13 @@
         <button onclick="resetDefaults()">Reset Defaults</button>
         <button style="margin-left:auto" onclick="lock()">Lock</button>
       </div>
+      <div class="presets">
+        <span class="label">Exit Preset:</span>
+        <button id="preset_wave_rider" onclick="applyPreset('wave_rider')" title="Ride full HalfTrend wave flip-to-flip on 0.03 base">Pure Wave-Rider</button>
+        <button id="preset_hybrid_runner" onclick="applyPreset('hybrid_runner')" title="Bank adds at +0.50 ATR or H4 wall (adds-only), spare 0.03 base from BE, trail 1.5 ATR bar-close">Hybrid Runner ★</button>
+        <button id="preset_chop_defense" onclick="applyPreset('chop_defense')" title="No pyramid adds, full-basket S/R wall exit, +0.50 ATR BE lock, 1.0 ATR tick trail">Chop / Defense</button>
+        <span id="presetBadge" class="badge">preset: —</span>
+      </div>
       <div id="edMsg" class="msg"></div>
       <textarea id="jsonArea" spellcheck="false"></textarea>
       <div class="hint">
@@ -104,6 +122,15 @@
       el.className = "msg " + (cls || "");
     }
 
+    function updatePresetBadge(active) {
+      const badge = document.getElementById("presetBadge");
+      badge.textContent = "preset: " + (active || "custom");
+      for (const name of ["wave_rider", "hybrid_runner", "chop_defense"]) {
+        const btn = document.getElementById("preset_" + name);
+        if (btn) btn.classList.toggle("preset-active", active === name);
+      }
+    }
+
     document.getElementById("pwInput").addEventListener("keydown", (e) => {
       if (e.key === "Enter") unlock();
     });
@@ -123,9 +150,10 @@
         }
         pipelinePassword = pw;
         document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
+        updatePresetBadge(data.active_preset);
         document.getElementById("lockCard").classList.add("hidden");
         document.getElementById("editorCard").classList.remove("hidden");
-        setMsg("edMsg", "Loaded " + (data.path || "config/entry_pipeline.json"), "ok");
+        setMsg("edMsg", "Loaded " + (data.path || "config/entry_pipeline.json") + " (" + data.node_count + " nodes)", "ok");
       } catch (err) {
         setMsg("lockMsg", "Request failed: " + err.message, "err");
       }
@@ -157,7 +185,27 @@
       const data = await res.json();
       if (!res.ok) { setMsg("edMsg", data.detail || "Reload failed", "err"); return; }
       document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
+      updatePresetBadge(data.active_preset);
       setMsg("edMsg", "Reloaded from disk.", "ok");
+    }
+
+    async function applyPreset(name) {
+      const res = await fetch("/api/entry-pipeline", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pipeline-Password": pipelinePassword
+        },
+        body: JSON.stringify({ preset: name })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMsg("edMsg", "Preset failed: " + (data.detail || res.status), "err");
+        return;
+      }
+      document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
+      updatePresetBadge(data.active_preset);
+      setMsg("edMsg", "Applied preset '" + name + "' and pushed to EA (" + data.node_count + " modules).", "ok");
     }
 
     async function saveJson() {
@@ -182,11 +230,12 @@
         return;
       }
       document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
+      updatePresetBadge(data.active_preset);
       setMsg("edMsg", "Saved! Live heartbeat updated (" + data.node_count + " modules).", "ok");
     }
 
     async function resetDefaults() {
-      if (!confirm("Reset config/entry_pipeline.json to default values?")) return;
+      if (!confirm("Reset config/entry_pipeline.json to default values (Hybrid Runner)?")) return;
       const res = await fetch("/api/entry-pipeline", {
         method: "PUT",
         headers: {
@@ -198,7 +247,8 @@
       const data = await res.json();
       if (!res.ok) { setMsg("edMsg", data.detail || "Reset failed", "err"); return; }
       document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
-      setMsg("edMsg", "Reset to defaults and pushed to EA.", "ok");
+      updatePresetBadge(data.active_preset);
+      setMsg("edMsg", "Reset to defaults (Hybrid Runner) and pushed to EA.", "ok");
     }
   </script>
 </body>

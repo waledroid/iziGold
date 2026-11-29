@@ -102,11 +102,80 @@ DEFAULT_PIPELINE: dict[str, Any] = {
     },
     "stage6_exit_ride": {
         "enabled": True,
-        "sr_wall_watcher": True,
+        "sr_wall_watcher": {
+            "enabled": True,
+            "adds_only": True,
+            "h4_only": True,
+        },
         "half_atr_harvest": True,
-        "half_atr_breakeven": True,
-        "one_atr_trail": True,
+        "half_atr_breakeven": False,
+        "trend_trail": {
+            "enabled": True,
+            "bar_close_only": True,
+            "wide_1_5_atr": True,
+        },
         "ht_flip_exit": True,
+    },
+}
+
+# Named exit/ride presets (applied non-destructively over Stage 5 & Stage 6 only,
+# preserving any custom Stage 1..4 entry/risk toggles).
+PIPELINE_PRESETS: dict[str, dict[str, Any]] = {
+    "wave_rider": {
+        "label": "Pure Wave-Rider",
+        "description": "Ride full HalfTrend waves from flip to flip on 0.03 base (no pyramid adds, no S/R wall exit, no BE scratch, no trail).",
+        "overrides": {
+            "stage5_pyramid_adds": False,
+            "stage6_exit_ride": True,
+            "stage6_exit_ride.sr_wall_watcher": False,
+            "stage6_exit_ride.sr_wall_watcher.adds_only": True,
+            "stage6_exit_ride.sr_wall_watcher.h4_only": True,
+            "stage6_exit_ride.half_atr_harvest": False,
+            "stage6_exit_ride.half_atr_breakeven": False,
+            "stage6_exit_ride.trend_trail": False,
+            "stage6_exit_ride.trend_trail.bar_close_only": True,
+            "stage6_exit_ride.trend_trail.wide_1_5_atr": True,
+            "stage6_exit_ride.ht_flip_exit": True,
+        },
+    },
+    "hybrid_runner": {
+        "label": "Hybrid Runner (Recommended)",
+        "description": "Bank 0.10+0.10 adds at +0.50 ATR or H4 wall rejection (adds-only), spare 0.03 base from BE scratch, trail 1.5 ATR on bar close.",
+        "overrides": {
+            "stage5_pyramid_adds": True,
+            "stage5_pyramid_adds.ema55_gate": True,
+            "stage5_pyramid_adds.sr_pyramid_guard": True,
+            "stage5_pyramid_adds.add1": True,
+            "stage5_pyramid_adds.add2": True,
+            "stage5_pyramid_adds.internal_sl_ladder": True,
+            "stage6_exit_ride": True,
+            "stage6_exit_ride.sr_wall_watcher": True,
+            "stage6_exit_ride.sr_wall_watcher.adds_only": True,
+            "stage6_exit_ride.sr_wall_watcher.h4_only": True,
+            "stage6_exit_ride.half_atr_harvest": True,
+            "stage6_exit_ride.half_atr_breakeven": False,
+            "stage6_exit_ride.trend_trail": True,
+            "stage6_exit_ride.trend_trail.bar_close_only": True,
+            "stage6_exit_ride.trend_trail.wide_1_5_atr": True,
+            "stage6_exit_ride.ht_flip_exit": True,
+        },
+    },
+    "chop_defense": {
+        "label": "Chop / Defense Mode",
+        "description": "Capital-preservation mode for sideways markets: no pyramid stacking, full-basket H4/H1/M15 S/R wall exit, +0.50 ATR BE lock, 1.0 ATR tick trail.",
+        "overrides": {
+            "stage5_pyramid_adds": False,
+            "stage6_exit_ride": True,
+            "stage6_exit_ride.sr_wall_watcher": True,
+            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
+            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
+            "stage6_exit_ride.half_atr_harvest": True,
+            "stage6_exit_ride.half_atr_breakeven": True,
+            "stage6_exit_ride.trend_trail": True,
+            "stage6_exit_ride.trend_trail.bar_close_only": False,
+            "stage6_exit_ride.trend_trail.wide_1_5_atr": False,
+            "stage6_exit_ride.ht_flip_exit": True,
+        },
     },
 }
 
@@ -256,3 +325,32 @@ def serialize_overrides_csv(data: dict[str, Any] | None = None) -> str:
     tree = data if data is not None else load_pipeline()
     flat = flatten_nodes(tree)
     return ",".join(f"{k}={'1' if flat[k] else '0'}" for k in sorted(flat.keys()))
+
+
+def list_presets() -> list[dict[str, str]]:
+    """Return metadata for all named Stage 5/6 exit presets."""
+    return [
+        {"name": key, "label": meta["label"], "description": meta["description"]}
+        for key, meta in PIPELINE_PRESETS.items()
+    ]
+
+
+def apply_preset(data: dict[str, Any], preset_name: str) -> dict[str, Any]:
+    """Apply a named Stage 5/6 exit preset non-destructively (Stages 1..4 preserved)."""
+    key = (preset_name or "").strip().lower()
+    if key not in PIPELINE_PRESETS:
+        valid = ", ".join(PIPELINE_PRESETS.keys())
+        raise PipelineValidationError(f"unknown preset {preset_name!r} (valid: {valid})")
+    updated = copy.deepcopy(data)
+    for dotted_id, flag in PIPELINE_PRESETS[key]["overrides"].items():
+        updated = set_dotted_flag(updated, dotted_id, bool(flag))
+    return validate_pipeline(updated)
+
+
+def detect_preset(data: dict[str, Any]) -> str:
+    """Identify which named preset matches the Stage 5/6 flags, or 'custom'."""
+    flat = flatten_nodes(data)
+    for key, meta in PIPELINE_PRESETS.items():
+        if all(flat.get(node_id) is bool(val) for node_id, val in meta["overrides"].items()):
+            return key
+    return "custom"

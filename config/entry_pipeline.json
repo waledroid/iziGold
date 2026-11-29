@@ -73,10 +73,18 @@
   },
   "stage6_exit_ride": {
     "enabled": true,
-    "sr_wall_watcher": true,
+    "sr_wall_watcher": {
+      "enabled": true,
+      "adds_only": true,
+      "h4_only": true
+    },
     "half_atr_harvest": true,
-    "half_atr_breakeven": true,
-    "one_atr_trail": true,
+    "half_atr_breakeven": false,
+    "trend_trail": {
+      "enabled": true,
+      "bar_close_only": true,
+      "wide_1_5_atr": true
+    },
     "ht_flip_exit": true
   }
 }

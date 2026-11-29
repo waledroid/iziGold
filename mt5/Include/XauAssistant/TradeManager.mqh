@@ -65,9 +65,13 @@ private:
    bool          m_plUseInternalSl;
    // Plug-and-play Stage 6 exit-ride pipeline flags
    bool          m_plExitSrWatcher;
+   bool          m_plExitSrAddsOnly;
+   bool          m_plExitSrH4Only;
    bool          m_plExitHalfHarvest;
    bool          m_plExitHalfBe;
-   bool          m_plExitOneAtrTrail;
+   bool          m_plExitTrendTrail;
+   bool          m_plExitTrailBarClose;
+   bool          m_plExitTrailWide15;
    // Reversal exit & continuation re-entry state
    bool          m_reversalExitEnabled;
    double        m_reversalMinPeakAtr;
@@ -82,6 +86,7 @@ private:
 
    string CycleKey() { return "XAU_CYCLE_BAL_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string PeakKey() { return "XAU_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string TrailBarKey() { return "XAU_TRAIL_BAR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    // Sticky per-basket entry mode (0=ADR, 1=FIXED). Written once at basket
    // open (OnSignal), read by Manage() every bar so a mid-trade restart
    // cannot turn a FIXED ride into ADR management or vice versa. Meaningful
@@ -427,9 +432,13 @@ public:
       m_plUseSrGuard = true;
       m_plUseInternalSl = true;
       m_plExitSrWatcher = true;
+      m_plExitSrAddsOnly = true;
+      m_plExitSrH4Only = true;
       m_plExitHalfHarvest = true;
-      m_plExitHalfBe = true;
-      m_plExitOneAtrTrail = true;
+      m_plExitHalfBe = false;
+      m_plExitTrendTrail = true;
+      m_plExitTrailBarClose = true;
+      m_plExitTrailWide15 = true;
      }
 
    void SetSrZones(CSrZoneSet *zones, string tiers = "H4,H1,M15", double roomAtr = 1.0, bool guard = true)
@@ -686,6 +695,7 @@ public:
             m_trade.PositionClose(tk);
         }
       GlobalVariableSet(PeakKey(), 0);
+      GlobalVariableSet(TrailBarKey(), 0);
       GlobalVariableSet(PeakAdvanceKey(), 0);
       GlobalVariableSet(LastEntryPriceKey(), 0);
       GlobalVariableSet(BreakevenLockedKey(), 0);
@@ -741,12 +751,54 @@ public:
       m_plUseInternalSl = useInternalSl;
      }
 
-   void SetExitRidePipelineFlags(bool srWatcher, bool halfHarvest, bool halfBe, bool oneAtrTrail)
+   int CloseAddsOnly(ulong oldestTk, string reason)
      {
-      m_plExitSrWatcher   = srWatcher;
-      m_plExitHalfHarvest = halfHarvest;
-      m_plExitHalfBe      = halfBe;
-      m_plExitOneAtrTrail = oneAtrTrail;
+      int closed = 0;
+      long ptype = OwnType();
+      string dir = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+      double px = (ptype == POSITION_TYPE_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                               : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      string entryModeStr = CurrentEntryModeStr();
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+        {
+         ulong tk = PositionGetTicket(i);
+         if(tk > 0 && tk != oldestTk &&
+            PositionGetInteger(POSITION_MAGIC) == m_magic &&
+            PositionGetString(POSITION_SYMBOL) == _Symbol)
+           {
+            double v = PositionGetDouble(POSITION_VOLUME);
+            double legPl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+            if(m_trade.PositionClose(tk))
+              {
+               closed++;
+               if(m_sink != NULL)
+                  m_sink.OnTradeEvent("close", dir, v, px, 0.0, reason, (long)tk, legPl, 0.0,
+                                      false, entryModeStr);
+              }
+           }
+        }
+      if(closed > 0)
+        {
+         GlobalVariableSet(Add1TicketKey(), 0);
+         GlobalVariableSet(Add2TicketKey(), 0);
+         PrintFormat("TradeManager: closed %d pyramid add leg(s) only (%s) — base #%I64u kept open",
+                     closed, reason, oldestTk);
+        }
+      return closed;
+     }
+
+   void SetExitRidePipelineFlags(bool srWatcher, bool halfHarvest, bool halfBe, bool trendTrail,
+                                 bool srAddsOnly = true, bool srH4Only = true,
+                                 bool trailBarClose = true, bool trailWide15 = true)
+     {
+      m_plExitSrWatcher     = srWatcher;
+      m_plExitSrAddsOnly    = srAddsOnly;
+      m_plExitSrH4Only      = srH4Only;
+      m_plExitHalfHarvest   = halfHarvest;
+      m_plExitHalfBe        = halfBe;
+      m_plExitTrendTrail    = trendTrail;
+      m_plExitTrailBarClose = trailBarClose;
+      m_plExitTrailWide15   = trailWide15;
      }
 
    bool OnSignal(ENUM_SIGNAL sig, double atr_value, double stopPrice = 0,
@@ -860,6 +912,7 @@ public:
          GlobalVariableSet(ReentrySrWallKey(), 0);
          GlobalVariableSet(SrRakedKey(), 0);
          GlobalVariableSet(SrWatcherArmedKey(), 0);
+         GlobalVariableSet(TrailBarKey(), 0);
          GlobalVariableSet(SrWatcherPeakKey(), 0);
          GlobalVariableSet(SrWatcherFarKey(), 0);
          GlobalVariableSet(SrReentryArmedKey(), 0);
@@ -1103,18 +1156,25 @@ public:
 
       // =========================================================================
       // Module 4 (Step 0): S/R Wall Watcher & Quick Reversal Exit (CExitRideModule)
+      //   - When adds_only=true, only runs while pyramid adds exist (n > 1) and
+      //     closes only the 0.10 adds, sparing the 0.03 base runner.
       // =========================================================================
-      if(m_plExitSrWatcher)
+      if(m_plExitSrWatcher && (!m_plExitSrAddsOnly || n > 1))
         {
          string srExitReason = "";
          if(CExitRideModule::EvaluateSrWallWatcherExit(
                m_srZones, m_srTiers, isBuy, currentPx, atr_value, BasketProfit(),
                SrWatcherArmedKey(), SrWatcherPeakKey(), SrWatcherFarKey(),
                SrExitPriceKey(), SrReentryArmedKey(), SrReentryDirKey(),
-               srExitReason))
+               srExitReason, m_plExitSrH4Only, m_plExitSrAddsOnly))
            {
-            CloseAll(srExitReason);
-            return;
+            if(m_plExitSrAddsOnly)
+               CloseAddsOnly(oldestTk, srExitReason);
+            else
+              {
+               CloseAll(srExitReason);
+               return;
+              }
            }
         }
 
@@ -1162,12 +1222,13 @@ public:
         }
 
       // =========================================================================
-      // Module 4 (Step 4): 1.0 ATR Trailing Stop for 0.03 Trend Ride (CExitRideModule)
+      // Module 4 (Step 4): Trend-Ride Trailing Stop (1.0 or 1.5 ATR, tick or bar-close)
       // =========================================================================
-      if(m_plExitOneAtrTrail)
+      if(m_plExitTrendTrail)
         {
          CExitRideModule::UpdateTrendRideTrailingStop(
-            m_trade, m_magic, isBuy, currentPx, oldestOpenPx, atr_value, PeakKey());
+            m_trade, m_magic, isBuy, currentPx, oldestOpenPx, atr_value, PeakKey(),
+            m_plExitTrailBarClose, m_plExitTrailWide15, TrailBarKey());
         }
      }
   };
