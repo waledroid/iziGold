@@ -109,6 +109,11 @@ class Settings(BaseSettings):
     # Empty string = no PIN required (fail-open for local development).
     dashboard_pin: str = ""
 
+    # Password required to read/edit server-side config/entry_pipeline.json
+    # via /pipeline UI or Telegram /pipeline command (fail-closed when blank).
+    pipeline_password: str = ""
+    entry_pipeline_path: str = ""
+
 
 settings = Settings()
 

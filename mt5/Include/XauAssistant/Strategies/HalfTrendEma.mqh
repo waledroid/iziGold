@@ -140,6 +140,12 @@ private:
    bool     m_emaConfirmed;
    int      m_reentryCount;
 
+   // Plug-and-play Stage 4 granular sub-module flags
+   bool     m_plSrWaveGuard, m_plSrStopIntact, m_plSrClear;
+   bool     m_plReCap, m_plReCooldown, m_plReEma55Hold, m_plReDirEma21;
+   bool     m_plReTrigEma21, m_plReTrigSrBounce, m_plReH4Wall;
+   bool     m_plCatchupEnabled, m_plCatchupNotStopped, m_plCatchupMaxAge, m_plCatchupStopIntact;
+
    // Immediate 0.02 Flip Entry + FMAV (Flip-Midpoint + Asymmetric Exit Verifier)
    bool        m_inProbation;
    int         m_probationBars;
@@ -439,8 +445,9 @@ private:
       ENUM_SIGNAL wanted = (m_trend == 1) ? SIGNAL_SELL : SIGNAL_BUY;
       double slPx = StopPrice(wanted);
       return CReentryModule::CheckDowntimeCatchup(
-         m_id, m_catchupEnabled, m_confirmShift, m_confirmClose, m_waveId,
-         m_catchupMaxAge, GetSafeAtr(1), m_trend, slPx, LastStoppedWaveKey());
+         m_id, (m_catchupEnabled && m_plCatchupEnabled), m_confirmShift, m_confirmClose, m_waveId,
+         m_catchupMaxAge, GetSafeAtr(1), m_trend, slPx, LastStoppedWaveKey(),
+         m_plCatchupNotStopped, m_plCatchupMaxAge, m_plCatchupStopIntact);
      }
 
 public:
@@ -477,7 +484,11 @@ public:
         m_pastDirCount(0), m_flipMid(0.0),
         m_mandatoryFlipExit(false), m_probationLots(0.0), m_adxHandle(INVALID_HANDLE),
         m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
-        m_prevEma9(0), m_prevEma21(0), m_prevEma200(0)
+        m_prevEma9(0), m_prevEma21(0), m_prevEma200(0),
+        m_plSrWaveGuard(true), m_plSrStopIntact(true), m_plSrClear(true),
+        m_plReCap(true), m_plReCooldown(true), m_plReEma55Hold(true), m_plReDirEma21(true),
+        m_plReTrigEma21(true), m_plReTrigSrBounce(true), m_plReH4Wall(true),
+        m_plCatchupEnabled(true), m_plCatchupNotStopped(true), m_plCatchupMaxAge(true), m_plCatchupStopIntact(true)
      {
       m_tf = tf;   // must be set before the handle-creating calls below
       m_emaHandle    = iMA(_Symbol, m_tf, m_emaLen, 0, MODE_EMA, PRICE_CLOSE);
@@ -856,6 +867,33 @@ public:
      }
    virtual long WaveId() const override { return m_waveId; }
 
+   virtual void SetSrClearanceFlags(bool waveGuard, bool stopIntact, bool srClear) override
+     {
+      m_plSrWaveGuard  = waveGuard;
+      m_plSrStopIntact = stopIntact;
+      m_plSrClear      = srClear;
+     }
+
+   virtual void SetReentryFlags(bool capLimit, bool cooldown, bool ema55Hold, bool dirEma21,
+                                bool trigEma21Pullback, bool trigSrBounce, bool h4Wall) override
+     {
+      m_plReCap          = capLimit;
+      m_plReCooldown     = cooldown;
+      m_plReEma55Hold    = ema55Hold;
+      m_plReDirEma21     = dirEma21;
+      m_plReTrigEma21    = trigEma21Pullback;
+      m_plReTrigSrBounce = trigSrBounce;
+      m_plReH4Wall       = h4Wall;
+     }
+
+   virtual void SetCatchupFlags(bool enabled, bool notStopped, bool maxAge, bool stopIntact) override
+     {
+      m_plCatchupEnabled    = enabled;
+      m_plCatchupNotStopped = notStopped;
+      m_plCatchupMaxAge     = maxAge;
+      m_plCatchupStopIntact = stopIntact;
+     }
+
    // Module 2: Continuous Same-Wave & S/R Re-Entry (CReentryModule)
    virtual ENUM_SIGNAL CheckBlockClearance(double currentPx, double atrVal, double &outSl) override
      {
@@ -868,7 +906,8 @@ public:
          m_srZones, SrEnforced(), m_srRoomAtr, m_srTiers,
          ActiveWaveKey(), LastStoppedWaveKey(), SrReentryArmedKey(), SrBlockedKey(),
          m_srBlocked, m_srBlockedDir, m_srBlockedWave,
-         m_fired, m_lastRawSignal, m_lastRefusalReason, outSl);
+         m_fired, m_lastRawSignal, m_lastRefusalReason, outSl,
+         m_plSrWaveGuard, m_plSrStopIntact, m_plSrClear);
      }
 
    virtual ENUM_SIGNAL CheckTrendContinuousReentry(datetime lastExitTime, double &outSl) override
@@ -880,7 +919,9 @@ public:
          m_id, m_tf, m_trend, m_waveId, lastExitTime, waveStopPx, GetSafeEma(1), GetSafeEma21(1),
          m_srZones, SrEnforced(), m_srRoomAtr, m_srTiers, GetSafeAtr(1), ReentryCountKey(),
          m_reentryCount, m_emaConfirmed, m_fired,
-         m_lastRawSignal, m_lastRefusalReason, outSl);
+         m_lastRawSignal, m_lastRefusalReason, outSl,
+         m_plReCap, m_plReCooldown, m_plReEma55Hold, m_plReDirEma21,
+         m_plReTrigEma21, m_plReTrigSrBounce, m_plReH4Wall);
      }
 
    virtual ENUM_SIGNAL CheckWaveReentry(long lastStoppedWave, datetime lastSlTime, double &outSl) override

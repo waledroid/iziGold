@@ -16,21 +16,25 @@ public:
    // 1. Missed-entry catch-up guards after downtime/restart.
    static bool CheckDowntimeCatchup(string id, bool catchupEnabled, int confirmShift,
                                     double confirmClose, long waveId, int catchupMaxAge,
-                                    double atrVal, int trend, double slPx, string lastStoppedWaveKey)
+                                    double atrVal, int trend, double slPx, string lastStoppedWaveKey,
+                                    bool checkNotStopped = true, bool checkMaxAge = true, bool checkStopIntact = true)
      {
       if(!catchupEnabled)
         { Print(id + ": [Module 2: Reentry] catch-up disabled — stale entry suppressed"); return false; }
       if(confirmShift == 0 || confirmClose <= 0)
         { Print(id + ": [Module 2: Reentry] catch-up — no confirm bar recorded, suppressed"); return false; }
-      long stoppedWave = (long)GlobalVariableGet(lastStoppedWaveKey);
-      if(waveId > 0 && waveId == stoppedWave)
+      if(checkNotStopped)
         {
-         PrintFormat("%s: [Module 2: Reentry] catch-up rejected — wave #%I64d already stopped out (managed by continuous re-entry)",
-                     id, waveId);
-         return false;
+         long stoppedWave = (long)GlobalVariableGet(lastStoppedWaveKey);
+         if(waveId > 0 && waveId == stoppedWave)
+           {
+            PrintFormat("%s: [Module 2: Reentry] catch-up rejected — wave #%I64d already stopped out (managed by continuous re-entry)",
+                        id, waveId);
+            return false;
+           }
         }
       int ageBars = confirmShift - 1;
-      if(ageBars > catchupMaxAge)
+      if(checkMaxAge && ageBars > catchupMaxAge)
         {
          PrintFormat("%s: [Module 2: Reentry] catch-up rejected — signal %d bars old (max %d)",
                      id, ageBars, catchupMaxAge);
@@ -38,16 +42,19 @@ public:
         }
       if(atrVal <= 0.0)
         { Print(id + ": [Module 2: Reentry] catch-up — ATR unavailable, suppressed"); return false; }
-      double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-      if(trend == 1)
+      if(checkStopIntact)
         {
-         if(slPx > 0.0 && bid >= slPx)
-           { Print(id + ": [Module 2: Reentry] catch-up rejected — price above wave stop, thesis gone"); return false; }
-        }
-      else
-        {
-         if(slPx > 0.0 && bid <= slPx)
-           { Print(id + ": [Module 2: Reentry] catch-up rejected — price below wave stop, thesis gone"); return false; }
+         double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+         if(trend == 1)
+           {
+            if(slPx > 0.0 && bid >= slPx)
+              { Print(id + ": [Module 2: Reentry] catch-up rejected — price above wave stop, thesis gone"); return false; }
+           }
+         else
+           {
+            if(slPx > 0.0 && bid <= slPx)
+              { Print(id + ": [Module 2: Reentry] catch-up rejected — price below wave stop, thesis gone"); return false; }
+           }
         }
       PrintFormat("%s: [Module 2: Reentry] catch-up entry — %s confirmed %d bars ago during downtime, guards passed",
                   id, trend == 1 ? "SELL" : "BUY", ageBars);
@@ -62,24 +69,31 @@ public:
                                             string srReentryArmedKey, string srBlockedKey,
                                             bool &outSrBlocked, int &outSrBlockedDir, long &outSrBlockedWave,
                                             bool &outFired, ENUM_SIGNAL &outLastRawSignal,
-                                            string &outLastRefusalReason, double &outSl)
+                                            string &outLastRefusalReason, double &outSl,
+                                            bool checkWaveGuard = true, bool checkStopIntact = true, bool checkSrClear = true)
      {
       outSl = 0.0;
       if(trend != 0 && trend != 1) return SIGNAL_NONE;
 
-      long activeWave = (long)GlobalVariableGet(activeWaveKey);
-      if(waveId > 0 && waveId == activeWave) return SIGNAL_NONE;
+      if(checkWaveGuard)
+        {
+         long activeWave = (long)GlobalVariableGet(activeWaveKey);
+         if(waveId > 0 && waveId == activeWave) return SIGNAL_NONE;
 
-      long stoppedWave = (long)GlobalVariableGet(lastStoppedWaveKey);
-      if(waveId > 0 && waveId == stoppedWave) return SIGNAL_NONE;
+         long stoppedWave = (long)GlobalVariableGet(lastStoppedWaveKey);
+         if(waveId > 0 && waveId == stoppedWave) return SIGNAL_NONE;
 
-      if(GlobalVariableGet(srReentryArmedKey) > 0.5) return SIGNAL_NONE;
+         if(GlobalVariableGet(srReentryArmedKey) > 0.5) return SIGNAL_NONE;
+        }
 
       int wanted = (trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
-      if(wanted == SIGNAL_BUY  && slPx > 0.0 && currentPx <= slPx) return SIGNAL_NONE;
-      if(wanted == SIGNAL_SELL && slPx > 0.0 && currentPx >= slPx) return SIGNAL_NONE;
+      if(checkStopIntact)
+        {
+         if(wanted == SIGNAL_BUY  && slPx > 0.0 && currentPx <= slPx) return SIGNAL_NONE;
+         if(wanted == SIGNAL_SELL && slPx > 0.0 && currentPx >= slPx) return SIGNAL_NONE;
+        }
 
-      if(srZones != NULL && srEnforced)
+      if(checkSrClear && srZones != NULL && srEnforced)
         {
          double room = (srRoomAtr > 0 ? srRoomAtr : 0.3) * effAtr;
          string tierOut = "";
@@ -111,15 +125,19 @@ public:
                                            string srTiers, double atrVal, string reentryCountKey,
                                            int &reentryCount, bool &emaConfirmed, bool &outFired,
                                            ENUM_SIGNAL &outLastRawSignal, string &outLastRefusalReason,
-                                           double &outSl)
+                                           double &outSl,
+                                           bool checkCapLimit = true, bool checkCooldown = true,
+                                           bool checkEma55Hold = true, bool checkDirEma21 = true,
+                                           bool enableEma21Pullback = true, bool enableSrBounce = true,
+                                           bool checkH4Wall = true)
      {
       outSl = 0.0;
       if(waveId <= 0 || (trend != 0 && trend != 1)) return SIGNAL_NONE;
       if(reentryCount == 0 && GlobalVariableCheck(reentryCountKey))
          reentryCount = (int)GlobalVariableGet(reentryCountKey);
-      if(reentryCount >= 1) return SIGNAL_NONE;
+      if(checkCapLimit && reentryCount >= 1) return SIGNAL_NONE;
 
-      if(lastExitTime > 0 && TimeCurrent() - lastExitTime < 3 * PeriodSeconds(tf))
+      if(checkCooldown && lastExitTime > 0 && TimeCurrent() - lastExitTime < 3 * PeriodSeconds(tf))
          return SIGNAL_NONE;
 
       int wanted = (trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
@@ -144,7 +162,7 @@ public:
         }
 
       // Hold structural trend side of EMA55 on the closed bar.
-      if(emaVal > 0.0)
+      if(checkEma55Hold && emaVal > 0.0)
         {
          if(wanted == SIGNAL_BUY && c1 <= emaVal)
            {
@@ -159,12 +177,12 @@ public:
         }
 
       double effAtr = (atrVal > 0.0) ? atrVal : (10 * _Point);
-      bool dirBar = (wanted == SIGNAL_BUY) ? (c1 > o1) : (c1 < o1);
-      bool ema21Side = (ema21Val <= 0.0) || ((wanted == SIGNAL_BUY) ? (c1 > ema21Val) : (c1 < ema21Val));
+      bool dirBar = (!checkDirEma21) || ((wanted == SIGNAL_BUY) ? (c1 > o1) : (c1 < o1));
+      bool ema21Side = (!checkDirEma21) || (ema21Val <= 0.0) || ((wanted == SIGNAL_BUY) ? (c1 > ema21Val) : (c1 < ema21Val));
 
       // Trigger A: EMA21 Pullback-Resumption (closed directional bar back across EMA21).
       bool ema21Pullback = false;
-      if(ema21Val > 0.0 && dirBar && ema21Side)
+      if(enableEma21Pullback && ema21Val > 0.0 && dirBar && ema21Side)
         {
          if(wanted == SIGNAL_BUY)
             ema21Pullback = (l1 <= ema21Val + 0.15 * effAtr);
@@ -175,7 +193,7 @@ public:
       // Trigger B: Aligned H1/H4 S/R Wall Rejection (ignore noisy M15 zones, require EMA21 side).
       string alignedTier = "";
       bool srBounce = false;
-      if(srZones != NULL && dirBar && ema21Side)
+      if(enableSrBounce && srZones != NULL && dirBar && ema21Side)
         {
          string strongTiers = "";
          if(StringFind(srTiers, "H4") >= 0) strongTiers += "H4,";
@@ -195,7 +213,7 @@ public:
 
       // On same-wave re-entry, only major H4 walls block ahead (ignore M15/H1 swing pivots).
       string wallTier = "";
-      if(srZones != NULL && srEnforced && StringFind(srTiers, "H4") >= 0)
+      if(checkH4Wall && srZones != NULL && srEnforced && StringFind(srTiers, "H4") >= 0)
         {
          double room = (srRoomAtr > 0 ? srRoomAtr : 0.3) * atrVal;
          if(srZones.Verdict(wanted, currentPx, room, "H4", wallTier) == 0)

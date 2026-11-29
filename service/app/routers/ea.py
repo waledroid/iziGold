@@ -543,6 +543,7 @@ async def heartbeat(hb: HeartbeatRequest):
         "bar_c": hb.bar_c,
         "age_s": 0.0
     })
+    from app.entry_pipeline import serialize_overrides_csv
     return HeartbeatResponse(
         switch_to=app.state.pending_switch,
         target_symbol=target_symbol,
@@ -561,6 +562,7 @@ async def heartbeat(hb: HeartbeatRequest):
         window_end_hour=runtime["window_end_hour"],
         max_daily_exposure_min=runtime["max_daily_exposure_min"],
         heartbeat_sec=max(1, min(int(settings.heartbeat_sec), 60)),
+        entry_modules=serialize_overrides_csv(),
         command=command
     )
 

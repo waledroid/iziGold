@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>iziGold — Entry Pipeline JSON</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #121722;
+      --border: #232b3b;
+      --text: #e6ecf5;
+      --muted: #8b97ab;
+      --gold: #f5c542;
+      --ok: #22c55e;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      background: var(--bg); color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    .top {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.25rem; color: var(--gold); }
+    a.back { color: var(--muted); text-decoration: none; font-size: 0.9rem; }
+    a.back:hover { color: var(--text); }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px;
+    }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    input[type="password"] {
+      flex: 1; min-width: 220px; padding: 10px 12px;
+      border-radius: 8px; border: 1px solid var(--border);
+      background: #0d111a; color: var(--text); font-size: 0.95rem;
+    }
+    button {
+      padding: 9px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: #1b2333; color: var(--text); font-weight: 600; cursor: pointer;
+    }
+    button.primary { background: var(--gold); color: #111; border-color: var(--gold); }
+    button:hover { opacity: 0.92; }
+    textarea {
+      width: 100%; min-height: 540px; margin-top: 14px; padding: 14px;
+      border-radius: 10px; border: 1px solid var(--border);
+      background: #0a0d13; color: #dbeafe;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px; line-height: 1.45; resize: vertical;
+    }
+    .msg { margin-top: 10px; font-size: 0.9rem; min-height: 1.2em; }
+    .msg.ok { color: var(--ok); }
+    .msg.err { color: var(--err); }
+    .hint { color: var(--muted); font-size: 0.82rem; margin-top: 8px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <h1>Entry Pipeline JSON (Stages 1–5)</h1>
+      <a class="back" href="/">← Back to Dashboard</a>
+    </div>
+
+    <div id="lockCard" class="card">
+      <div class="row">
+        <input id="pwInput" type="password" placeholder="Enter pipeline password" autocomplete="current-password">
+        <button class="primary" onclick="unlock()">Unlock</button>
+      </div>
+      <div id="lockMsg" class="msg"></div>
+      <div class="hint">Server-side file: <code>config/entry_pipeline.json</code>. Password required to view or save changes.</div>
+    </div>
+
+    <div id="editorCard" class="card hidden">
+      <div class="row">
+        <button class="primary" onclick="saveJson()">Save & Push to EA</button>
+        <button onclick="formatJson()">Format JSON</button>
+        <button onclick="reloadJson()">Reload</button>
+        <button onclick="resetDefaults()">Reset Defaults</button>
+        <button style="margin-left:auto" onclick="lock()">Lock</button>
+      </div>
+      <div id="edMsg" class="msg"></div>
+      <textarea id="jsonArea" spellcheck="false"></textarea>
+      <div class="hint">
+        Safety-locked rails (cannot be set to <code>false</code>):
+        <code>stage1_preflight.trading_chart</code>,
+        <code>stage1_preflight.allow_live_trading</code>,
+        <code>stage2_risk_gates.kill_switch</code>.
+        Saved changes propagate to <code>XauAssistant</code> on the next 1-second heartbeat.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let pipelinePassword = "";
+
+    function setMsg(id, text, cls) {
+      const el = document.getElementById(id);
+      el.textContent = text || "";
+      el.className = "msg " + (cls || "");
+    }
+
+    document.getElementById("pwInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") unlock();
+    });
+
+    async function unlock() {
+      const pw = document.getElementById("pwInput").value;
+      if (!pw) { setMsg("lockMsg", "Password required.", "err"); return; }
+      setMsg("lockMsg", "Checking...", "");
+      try {
+        const res = await fetch("/api/entry-pipeline", {
+          headers: { "X-Pipeline-Password": pw }
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("lockMsg", data.detail || "Invalid password.", "err");
+          return;
+        }
+        pipelinePassword = pw;
+        document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
+        document.getElementById("lockCard").classList.add("hidden");
+        document.getElementById("editorCard").classList.remove("hidden");
+        setMsg("edMsg", "Loaded " + (data.path || "config/entry_pipeline.json"), "ok");
+      } catch (err) {
+        setMsg("lockMsg", "Request failed: " + err.message, "err");
+      }
+    }
+
+    function lock() {
+      pipelinePassword = "";
+      document.getElementById("pwInput").value = "";
+      document.getElementById("jsonArea").value = "";
+      document.getElementById("editorCard").classList.add("hidden");
+      document.getElementById("lockCard").classList.remove("hidden");
+      setMsg("lockMsg", "Locked.", "");
+    }
+
+    function formatJson() {
+      try {
+        const parsed = JSON.parse(document.getElementById("jsonArea").value);
+        document.getElementById("jsonArea").value = JSON.stringify(parsed, null, 2);
+        setMsg("edMsg", "Formatted.", "ok");
+      } catch (err) {
+        setMsg("edMsg", "JSON syntax error: " + err.message, "err");
+      }
+    }
+
+    async function reloadJson() {
+      const res = await fetch("/api/entry-pipeline", {
+        headers: { "X-Pipeline-Password": pipelinePassword }
+      });
+      const data = await res.json();
+      if (!res.ok) { setMsg("edMsg", data.detail || "Reload failed", "err"); return; }
+      document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
+      setMsg("edMsg", "Reloaded from disk.", "ok");
+    }
+
+    async function saveJson() {
+      let parsed;
+      try {
+        parsed = JSON.parse(document.getElementById("jsonArea").value);
+      } catch (err) {
+        setMsg("edMsg", "Invalid JSON: " + err.message, "err");
+        return;
+      }
+      const res = await fetch("/api/entry-pipeline", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pipeline-Password": pipelinePassword
+        },
+        body: JSON.stringify({ pipeline: parsed })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMsg("edMsg", "Save rejected: " + (data.detail || res.status), "err");
+        return;
+      }
+      document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
+      setMsg("edMsg", "Saved! Live heartbeat updated (" + data.node_count + " modules).", "ok");
+    }
+
+    async function resetDefaults() {
+      if (!confirm("Reset config/entry_pipeline.json to default values?")) return;
+      const res = await fetch("/api/entry-pipeline", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pipeline-Password": pipelinePassword
+        },
+        body: JSON.stringify({ reset: true })
+      });
+      const data = await res.json();
+      if (!res.ok) { setMsg("edMsg", data.detail || "Reset failed", "err"); return; }
+      document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
+      setMsg("edMsg", "Reset to defaults and pushed to EA.", "ok");
+    }
+  </script>
+</body>
+</html>

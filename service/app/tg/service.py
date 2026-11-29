@@ -23,8 +23,8 @@ _CHART_HB_FRESH_S = 60
 def mirror_command_text(text: str, app) -> str | None:
     """Channel rendition of an owner command: '👤 /cmd' + the redacted
     reply. None when the command is unknown or owner-only."""
-    if text.split()[0].lower() == "/channel":
-        return None  # link management is owner-only housekeeping
+    if text.split()[0].lower() in ("/channel", "/pipeline"):
+        return None  # owner-only housekeeping / password-protected command
     reply = handle_command(text, app, redacted=True)
     if reply is None:
         return None

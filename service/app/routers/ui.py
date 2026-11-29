@@ -122,6 +122,76 @@ def ui_vocabs():
                         media_type="text/html")
 
 
+@router.get("/pipeline")
+def ui_pipeline_page():
+    return FileResponse(Path(__file__).parent.parent / "static" / "pipeline.html",
+                        media_type="text/html")
+
+
+def _require_pipeline_password(request: Request | None) -> None:
+    from app.entry_pipeline import verify_password
+    pw = ""
+    if request is not None:
+        pw = request.headers.get("X-Pipeline-Password") or ""
+    if not verify_password(pw):
+        raise HTTPException(status_code=403, detail="invalid or missing pipeline password")
+
+
+@router.get("/api/entry-pipeline")
+def api_entry_pipeline_get(request: Request = None):
+    _require_pipeline_password(request)
+    from app.entry_pipeline import (
+        SAFETY_LOCKED_IDS,
+        flatten_nodes,
+        load_pipeline,
+        pipeline_path,
+        serialize_overrides_csv,
+    )
+    data = load_pipeline()
+    return {
+        "pipeline": data,
+        "path": str(pipeline_path()),
+        "node_count": len(flatten_nodes(data)),
+        "safety_locked": sorted(SAFETY_LOCKED_IDS),
+        "entry_modules": serialize_overrides_csv(data),
+    }
+
+
+@router.put("/api/entry-pipeline")
+def api_entry_pipeline_put(body: dict, request: Request = None):
+    _require_pipeline_password(request)
+    from app.entry_pipeline import (
+        DEFAULT_PIPELINE,
+        PipelineValidationError,
+        flatten_nodes,
+        load_pipeline,
+        save_pipeline,
+        serialize_overrides_csv,
+        set_dotted_flag,
+    )
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="request body must be a JSON object")
+    try:
+        if body.get("reset") is True:
+            saved = save_pipeline(DEFAULT_PIPELINE)
+        elif "id" in body and "enabled" in body:
+            if not isinstance(body["enabled"], bool):
+                raise PipelineValidationError("enabled must be a boolean")
+            saved = save_pipeline(set_dotted_flag(load_pipeline(), str(body["id"]), body["enabled"]))
+        elif "pipeline" in body:
+            saved = save_pipeline(body["pipeline"])
+        else:
+            saved = save_pipeline(body)
+    except PipelineValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "ok": True,
+        "pipeline": saved,
+        "node_count": len(flatten_nodes(saved)),
+        "entry_modules": serialize_overrides_csv(saved),
+    }
+
+
 @router.get("/reports")
 def ui_reports():
     return FileResponse(Path(__file__).parent.parent / "static" / "reports.html",

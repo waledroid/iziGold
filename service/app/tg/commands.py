@@ -330,6 +330,77 @@ def _cmd_alert(app, parts: list[str], redacted: bool = False) -> tuple[str, dict
     return _format_trade_alert(app)
 
 
+def _cmd_pipeline(app, parts, redacted):
+    if redacted:
+        return None
+    import json as _json
+    from app.entry_pipeline import (
+        DEFAULT_PIPELINE,
+        PipelineValidationError,
+        load_pipeline,
+        save_pipeline,
+        set_dotted_flag,
+        verify_password,
+    )
+    if len(parts) < 2:
+        return (
+            "🔒 /pipeline requires password:\n"
+            "/pipeline <password> — view JSON\n"
+            "/pipeline <password> set <node.id>=true|false\n"
+            "/pipeline <password> json {...}\n"
+            "/pipeline <password> reset"
+        )
+    if not verify_password(parts[1]):
+        return "⛔ Invalid pipeline password."
+
+    # /pipeline <password> -> show current JSON
+    if len(parts) == 2:
+        data = load_pipeline()
+        return f"🧩 config/entry_pipeline.json\n\n{_json.dumps(data, indent=2)}"
+
+    sub = parts[2].lower()
+    if sub == "reset":
+        save_pipeline(DEFAULT_PIPELINE)
+        return "✅ Entry pipeline reset to defaults and pushed to EA."
+
+    if sub == "set":
+        if len(parts) < 4:
+            return "Usage: /pipeline <password> set <dotted.key>=true|false ..."
+        data = load_pipeline()
+        changed = []
+        try:
+            for item in parts[3:]:
+                if "=" not in item:
+                    raise PipelineValidationError(f"expected key=true|false, got {item!r}")
+                k, v = item.split("=", 1)
+                vl = v.strip().lower()
+                if vl in ("true", "1", "on", "start"):
+                    val = True
+                elif vl in ("false", "0", "off", "stop"):
+                    val = False
+                else:
+                    raise PipelineValidationError(f"invalid boolean for {k}: {v!r}")
+                data = set_dotted_flag(data, k.strip(), val)
+                changed.append(f"{k.strip()}={'ON' if val else 'OFF'}")
+            save_pipeline(data)
+        except PipelineValidationError as exc:
+            return f"⛔ Validation failed: {exc}"
+        return "✅ Saved entry_pipeline.json:\n" + "\n".join(f"• {c}" for c in changed)
+
+    if sub == "json":
+        if len(parts) < 4:
+            return "Usage: /pipeline <password> json { ... }"
+        raw_json = " ".join(parts[3:])
+        try:
+            parsed = _json.loads(raw_json)
+            save_pipeline(parsed)
+        except Exception as exc:
+            return f"⛔ Invalid pipeline JSON: {exc}"
+        return "✅ Saved full entry_pipeline.json and pushed to EA."
+
+    return "Unknown /pipeline action. Use: view, set, json, or reset."
+
+
 class CommandSpec:
     """handler(app, parts, redacted) -> reply; arg_hint/help build the pinned
     help line as f"/{cmd}{arg_hint} — {help}"."""
@@ -354,6 +425,7 @@ COMMANDS: dict[str, CommandSpec] = {
     "/ai": CommandSpec(_cmd_ai, "toggle supervisory AI (on/off) or view status"),
     "/trade": CommandSpec(_cmd_trade, "manual entry — tap 🔵 BUY or 🔴 SELL"),
     "/config": CommandSpec(_cmd_config, "current settings"),
+    "/pipeline": CommandSpec(_cmd_pipeline, "password-gated entry_pipeline.json view/edit"),
     "/news": CommandSpec(_cmd_news, "upcoming high-impact USD events (blackout windows)"),
     "/report": CommandSpec(_cmd_report, "daily, weekly & monthly P/L breakdown (Gold & Bitcoin)"),
     "/stats": CommandSpec(_cmd_stats, "per-strategy signal hit-rates"),
