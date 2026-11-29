@@ -1,4 +1,4 @@
-"""Unit, API, Telegram, and MQL5-parity tests for the 5-Stage Entry Pipeline."""
+"""Unit, API, Telegram, and MQL5-parity tests for the 6-Stage Entry & Exit Pipeline."""
 import copy
 import importlib
 import json
@@ -51,10 +51,11 @@ def test_config_file_matches_default_schema():
 def test_mql5_node_ids_match_python_schema_exact_parity():
     """Every CEntryNode/Gate/Trigger/Path ID declared in EntryPipeline/*.mqh must
     match ALL_NODE_IDS in config/entry_pipeline.json with zero drift."""
-    id_re = re.compile(r'"((?:stage[1-5]_[a-z0-9_]+)(?:\.[a-z0-9_]+)*)"')
+    id_re = re.compile(r'"((?:stage[1-6]_[a-z0-9_]+)(?:\.[a-z0-9_]+)*)"')
     mql_ids = set()
     for mqh in sorted(PIPELINE_DIR.glob("Stage*.mqh")):
         mql_ids.update(id_re.findall(mqh.read_text(encoding="utf-8")))
+    assert len(mql_ids) == 56
     assert mql_ids == set(ALL_NODE_IDS), (
         f"MQL5 vs Python pipeline drift: "
         f"only_mql={sorted(mql_ids - set(ALL_NODE_IDS))}, "
@@ -104,17 +105,23 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     updated = copy.deepcopy(body["pipeline"])
     updated["stage4_secondary_reentry"]["same_wave"]["triggers"]["sr_bounce"] = False
     updated["stage5_pyramid_adds"]["add2"] = False
+    updated["stage6_exit_ride"]["sr_wall_watcher"] = False
+    updated["stage6_exit_ride"]["one_atr_trail"] = False
     r2 = client.put("/api/entry-pipeline", json={"pipeline": updated}, headers=hdrs)
     assert r2.status_code == 200
     csv = r2.json()["entry_modules"]
     assert "stage4_secondary_reentry.same_wave.triggers.sr_bounce=0" in csv
     assert "stage5_pyramid_adds.add2=0" in csv
+    assert "stage6_exit_ride.sr_wall_watcher=0" in csv
+    assert "stage6_exit_ride.one_atr_trail=0" in csv
 
     # Heartbeat carries the updated entry_modules CSV immediately
     hb = client.post("/heartbeat", json={"equity": 1000.0, "balance": 1000.0, "floating_pl": 0.0})
     assert hb.status_code == 200
     assert "stage4_secondary_reentry.same_wave.triggers.sr_bounce=0" in hb.json()["entry_modules"]
     assert "stage5_pyramid_adds.add2=0" in hb.json()["entry_modules"]
+    assert "stage6_exit_ride.sr_wall_watcher=0" in hb.json()["entry_modules"]
+    assert "stage6_exit_ride.one_atr_trail=0" in hb.json()["entry_modules"]
 
     # Safety-locked node rejected with 400
     r3 = client.put(

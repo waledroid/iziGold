@@ -1,7 +1,7 @@
-"""Server-side Plug-and-Play 5-Stage Entry Pipeline configuration & password gate.
+"""Server-side Plug-and-Play 6-Stage Entry & Exit Pipeline configuration & password gate.
 
 Single source of truth for `config/entry_pipeline.json` (nested JSON grouped by
-Stage 1..5 mother classes and their child sub-modules). Changes are validated
+Stage 1..6 mother classes and their child sub-modules). Changes are validated
 strictly against the canonical schema, atomically saved to disk, and flattened
 into a compact CSV string delivered to `XauAssistant` on every 1s heartbeat.
 """
@@ -99,6 +99,14 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         "add1": True,
         "add2": True,
         "internal_sl_ladder": True,
+    },
+    "stage6_exit_ride": {
+        "enabled": True,
+        "sr_wall_watcher": True,
+        "half_atr_harvest": True,
+        "half_atr_breakeven": True,
+        "one_atr_trail": True,
+        "ht_flip_exit": True,
     },
 }
 

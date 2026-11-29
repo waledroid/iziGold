@@ -625,6 +625,11 @@ void SyncPipelineToComponents()
       g_entryPipeline.m_stage5.RequireEma55(),
       g_entryPipeline.m_stage5.UseSrGuard(),
       g_entryPipeline.m_stage5.UseInternalSl());
+   g_trades.SetExitRidePipelineFlags(
+      g_entryPipeline.m_stage6.UseSrWallWatcher(),
+      g_entryPipeline.m_stage6.UseHalfAtrHarvest(),
+      g_entryPipeline.m_stage6.UseHalfAtrBreakeven(),
+      g_entryPipeline.m_stage6.UseOneAtrTrail());
   }
 
 void CheckContinuousEntry()
@@ -1478,12 +1483,14 @@ void ProcessBar()
    // AUTO mode executes FIRST — the AI is never in the trade path (spec 2.2)
    if(g_execMode == EXEC_AUTO && atrVal > 0)
      {
-      // Trend reversal exit guard: if the active wave flipped opposite to our open basket,
+      // Trend reversal exit guard (Stage 6: stage6_exit_ride.ht_flip_exit):
+      // if the active wave flipped opposite to our open basket,
       // but the new entry was refused (sig == SIGNAL_NONE) or auto-entries are paused,
       // close the opposing basket immediately to go flat rather than holding a losing position.
       ENUM_SIGNAL currentBasketDir = g_trades.BasketDirection();
       ENUM_SIGNAL trendDir = (active != NULL) ? active.TrendDirection() : SIGNAL_NONE;
-      if(currentBasketDir != SIGNAL_NONE && trendDir != SIGNAL_NONE && currentBasketDir != trendDir)
+      if(g_entryPipeline.m_stage6.UseHtFlipExit() &&
+         currentBasketDir != SIGNAL_NONE && trendDir != SIGNAL_NONE && currentBasketDir != trendDir)
         {
          if(sig == SIGNAL_NONE || g_agentPaused)
            {
@@ -1495,7 +1502,7 @@ void ProcessBar()
            }
         }
 
-      // Modular 5-Stage Entry Pipeline (Stages 1 -> 2 -> 3 -> 4)
+      // Modular 6-Stage Entry & Exit Pipeline (Stages 1 -> 2 -> 3 -> 4; Stage 5/6 in Manage())
       SEntryContext ctx;
       BuildEntryContext(ctx, active, atrVal, false);
       string gateWhy = "";

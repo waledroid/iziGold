@@ -16,6 +16,7 @@
 #include <XauAssistant/EntryPipeline/Stage3PrimaryFlip.mqh>
 #include <XauAssistant/EntryPipeline/Stage4SecondaryReentry.mqh>
 #include <XauAssistant/EntryPipeline/Stage5PyramidAdds.mqh>
+#include <XauAssistant/EntryPipeline/Stage6ExitRide.mqh>
 
 class CEntryPipeline
   {
@@ -36,6 +37,7 @@ public:
    CStage3PrimaryFlip      m_stage3;
    CStage4SecondaryReentry m_stage4;
    CStage5PyramidAdds      m_stage5;
+   CStage6ExitRide         m_stage6;
 
    CEntryPipeline() : m_nodeCount(0), m_lastCsv("")
      {
@@ -113,6 +115,14 @@ public:
       Register(GetPointer(m_stage5.m_add1));
       Register(GetPointer(m_stage5.m_add2));
       Register(GetPointer(m_stage5.m_internalSlLadder));
+
+      // Stage 6
+      Register(GetPointer(m_stage6));
+      Register(GetPointer(m_stage6.m_srWallWatcher));
+      Register(GetPointer(m_stage6.m_halfAtrHarvest));
+      Register(GetPointer(m_stage6.m_halfAtrBreakeven));
+      Register(GetPointer(m_stage6.m_oneAtrTrail));
+      Register(GetPointer(m_stage6.m_htFlipExit));
      }
 
    CEntryNode *FindNode(string id)

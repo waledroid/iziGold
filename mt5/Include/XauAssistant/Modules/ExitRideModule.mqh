@@ -105,39 +105,42 @@ public:
                                             bool isBuy, double currentPx, double atr_value, double totalAdv,
                                             ulong oldestTk, double oldestOpenPx, bool &bankerDone,
                                             string bankerHarvestedKey, string breakevenLockedKey, string ratchetStepKey,
-                                            string add1TkKey, string add2TkKey, string entryModeStr)
+                                            string add1TkKey, string add2TkKey, string entryModeStr,
+                                            bool closeAdds = true, bool lockBreakeven = true)
      {
-      if(bankerDone || atr_value <= 0.0 || totalAdv < 0.50 * atr_value)
+      if((!closeAdds && !lockBreakeven) || bankerDone || atr_value <= 0.0 || totalAdv < 0.50 * atr_value)
          return;
 
       int bankedAdds = 0;
       double bankedVol = 0.0;
-      for(int i = PositionsTotal() - 1; i >= 0; i--)
+      if(closeAdds)
         {
-         ulong tk = PositionGetTicket(i);
-         if(tk > 0 && tk != oldestTk &&
-            PositionGetInteger(POSITION_MAGIC) == magic &&
-            PositionGetString(POSITION_SYMBOL) == _Symbol)
+         for(int i = PositionsTotal() - 1; i >= 0; i--)
            {
-            double v = PositionGetDouble(POSITION_VOLUME);
-            double legPl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-            if(trade.PositionClose(tk))
+            ulong tk = PositionGetTicket(i);
+            if(tk > 0 && tk != oldestTk &&
+               PositionGetInteger(POSITION_MAGIC) == magic &&
+               PositionGetString(POSITION_SYMBOL) == _Symbol)
               {
-               bankedAdds++;
-               bankedVol += v;
-               if(sink != NULL)
-                  sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", v, currentPx, 0.0,
-                                    "0.5 ATR pyramid TP", (long)tk, legPl, 0.0,
-                                    false, entryModeStr);
+               double v = PositionGetDouble(POSITION_VOLUME);
+               double legPl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+               if(trade.PositionClose(tk))
+                 {
+                  bankedAdds++;
+                  bankedVol += v;
+                  if(sink != NULL)
+                     sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", v, currentPx, 0.0,
+                                       "0.5 ATR pyramid TP", (long)tk, legPl, 0.0,
+                                       false, entryModeStr);
+                 }
               }
            }
+         GlobalVariableSet(add1TkKey, 0);
+         GlobalVariableSet(add2TkKey, 0);
         }
 
-      GlobalVariableSet(add1TkKey, 0);
-      GlobalVariableSet(add2TkKey, 0);
-
       // Lock base 0.03 position Stop Loss to Breakeven (+2 points buffer) for trend ride
-      if(PositionSelectByTicket(oldestTk))
+      if(lockBreakeven && PositionSelectByTicket(oldestTk))
         {
          double bePrice = isBuy ? oldestOpenPx + 2 * _Point : oldestOpenPx - 2 * _Point;
          bePrice = NormalizeDouble(bePrice, _Digits);
@@ -145,12 +148,17 @@ public:
          bool shouldMove = isBuy ? (curSl < bePrice) : (curSl <= 0.0 || curSl > bePrice);
          if(shouldMove)
             trade.PositionModify(oldestTk, bePrice, 0.0);
+         GlobalVariableSet(breakevenLockedKey, 1.0);
          PrintFormat("TradeManager: [Module 4: ExitRide] 💰 0.50 ATR PYRAMID TP HARVESTED! Closed %d pyramid adds (%.2f lots banked), 0.03 runner #%I64u retained & locked at Breakeven (%.2f)",
                      bankedAdds, bankedVol, oldestTk, bePrice);
         }
+      else if(closeAdds)
+        {
+         PrintFormat("TradeManager: [Module 4: ExitRide] 💰 0.50 ATR PYRAMID TP HARVESTED! Closed %d pyramid adds (%.2f lots banked), base leg SL kept wide (BE disabled)",
+                     bankedAdds, bankedVol);
+        }
 
       GlobalVariableSet(bankerHarvestedKey, 1.0);
-      GlobalVariableSet(breakevenLockedKey, 1.0);
       GlobalVariableSet(ratchetStepKey, 0.5);
       bankerDone = true;
      }
