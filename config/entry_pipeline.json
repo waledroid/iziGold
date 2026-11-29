@@ -70,5 +70,13 @@
     "add1": true,
     "add2": true,
     "internal_sl_ladder": true
+  },
+  "stage6_exit_ride": {
+    "enabled": true,
+    "sr_wall_watcher": true,
+    "half_atr_harvest": true,
+    "half_atr_breakeven": true,
+    "one_atr_trail": true,
+    "ht_flip_exit": true
   }
 }

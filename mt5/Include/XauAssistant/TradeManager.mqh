@@ -63,6 +63,11 @@ private:
    bool          m_plReqEma55;
    bool          m_plUseSrGuard;
    bool          m_plUseInternalSl;
+   // Plug-and-play Stage 6 exit-ride pipeline flags
+   bool          m_plExitSrWatcher;
+   bool          m_plExitHalfHarvest;
+   bool          m_plExitHalfBe;
+   bool          m_plExitOneAtrTrail;
    // Reversal exit & continuation re-entry state
    bool          m_reversalExitEnabled;
    double        m_reversalMinPeakAtr;
@@ -421,6 +426,10 @@ public:
       m_plReqEma55 = true;
       m_plUseSrGuard = true;
       m_plUseInternalSl = true;
+      m_plExitSrWatcher = true;
+      m_plExitHalfHarvest = true;
+      m_plExitHalfBe = true;
+      m_plExitOneAtrTrail = true;
      }
 
    void SetSrZones(CSrZoneSet *zones, string tiers = "H4,H1,M15", double roomAtr = 1.0, bool guard = true)
@@ -730,6 +739,14 @@ public:
       m_plReqEma55      = reqEma55;
       m_plUseSrGuard    = useSrGuard;
       m_plUseInternalSl = useInternalSl;
+     }
+
+   void SetExitRidePipelineFlags(bool srWatcher, bool halfHarvest, bool halfBe, bool oneAtrTrail)
+     {
+      m_plExitSrWatcher   = srWatcher;
+      m_plExitHalfHarvest = halfHarvest;
+      m_plExitHalfBe      = halfBe;
+      m_plExitOneAtrTrail = oneAtrTrail;
      }
 
    bool OnSignal(ENUM_SIGNAL sig, double atr_value, double stopPrice = 0,
@@ -1087,15 +1104,18 @@ public:
       // =========================================================================
       // Module 4 (Step 0): S/R Wall Watcher & Quick Reversal Exit (CExitRideModule)
       // =========================================================================
-      string srExitReason = "";
-      if(CExitRideModule::EvaluateSrWallWatcherExit(
-            m_srZones, m_srTiers, isBuy, currentPx, atr_value, BasketProfit(),
-            SrWatcherArmedKey(), SrWatcherPeakKey(), SrWatcherFarKey(),
-            SrExitPriceKey(), SrReentryArmedKey(), SrReentryDirKey(),
-            srExitReason))
+      if(m_plExitSrWatcher)
         {
-         CloseAll(srExitReason);
-         return;
+         string srExitReason = "";
+         if(CExitRideModule::EvaluateSrWallWatcherExit(
+               m_srZones, m_srTiers, isBuy, currentPx, atr_value, BasketProfit(),
+               SrWatcherArmedKey(), SrWatcherPeakKey(), SrWatcherFarKey(),
+               SrExitPriceKey(), SrReentryArmedKey(), SrReentryDirKey(),
+               srExitReason))
+           {
+            CloseAll(srExitReason);
+            return;
+           }
         }
 
       // =========================================================================
@@ -1114,11 +1134,15 @@ public:
       // Module 4 (Step 2): 0.50 ATR Pyramid TP Harvest + Lock 0.03 at Breakeven (CExitRideModule)
       // =========================================================================
       bool bankerDone = (GlobalVariableGet(BankerHarvestedKey()) >= 0.5);
-      CExitRideModule::CheckPyramidHarvestAtHalfAtr(
-         m_trade, m_sink, m_magic, isBuy, currentPx, atr_value, totalAdv,
-         oldestTk, oldestOpenPx, bankerDone,
-         BankerHarvestedKey(), BreakevenLockedKey(), RatchetStepKey(),
-         Add1TicketKey(), Add2TicketKey(), CurrentEntryModeStr());
+      if(m_plExitHalfHarvest || m_plExitHalfBe)
+        {
+         CExitRideModule::CheckPyramidHarvestAtHalfAtr(
+            m_trade, m_sink, m_magic, isBuy, currentPx, atr_value, totalAdv,
+            oldestTk, oldestOpenPx, bankerDone,
+            BankerHarvestedKey(), BreakevenLockedKey(), RatchetStepKey(),
+            Add1TicketKey(), Add2TicketKey(), CurrentEntryModeStr(),
+            m_plExitHalfHarvest, m_plExitHalfBe);
+        }
 
       // =========================================================================
       // Module 3 (Step 3): Pyramid Additions between 0 and 0.50 ATR (CPyramidModule)
@@ -1140,8 +1164,11 @@ public:
       // =========================================================================
       // Module 4 (Step 4): 1.0 ATR Trailing Stop for 0.03 Trend Ride (CExitRideModule)
       // =========================================================================
-      CExitRideModule::UpdateTrendRideTrailingStop(
-         m_trade, m_magic, isBuy, currentPx, oldestOpenPx, atr_value, PeakKey());
+      if(m_plExitOneAtrTrail)
+        {
+         CExitRideModule::UpdateTrendRideTrailingStop(
+            m_trade, m_magic, isBuy, currentPx, oldestOpenPx, atr_value, PeakKey());
+        }
      }
   };
 #endif
