@@ -85,7 +85,10 @@ public:
         }
      }
 
-   // 2. EMA55-gated 0.10-lot pyramid additions between 0 and 0.50 ATR (max 2 adds).
+   // 2. Wide Banker EMA55-gated 0.05-lot pyramid additions:
+   //    - Add #1 (0.05 lots at +0.50 ATR) -> internal SL = E0 (0.50 ATR breathing room)
+   //    - Add #2 (0.05 lots at +1.00 ATR) -> internal SL = E1 (0.50 ATR breathing room)
+   //    - Harvested at +1.75 ATR (2-add) or +1.50 ATR (1-add) for positive 2:1 / 2.5:1 R:R
    static void EvaluatePyramidAdds(CTrade &trade, CTradeEventSink *sink,
                                    bool isBuy, double currentPx, double atr_value, double totalAdv,
                                    double oldestOpenPx, double oldestSl,
@@ -96,9 +99,11 @@ public:
                                    string add2TkKey, string add2PxKey, string add2FiredKey,
                                    string lastEntryPxKey, double &lastEntryPrice,
                                    bool allowAdd1 = true, bool allowAdd2 = true,
-                                   bool requireEma55Gate = true, bool useSrGuard = true)
+                                   bool requireEma55Gate = true, bool useSrGuard = true,
+                                   double harvestAtr = 1.75)
      {
-      if(bankerDone || (requireEma55Gate && !emaConfirmed) || atr_value <= 0.0 || totalAdv >= 0.50 * atr_value)
+      double capAtr = (harvestAtr > 0.0) ? harvestAtr : (allowAdd2 ? 1.75 : 1.50);
+      if(bankerDone || (requireEma55Gate && !emaConfirmed) || atr_value <= 0.0 || totalAdv >= capAtr * atr_value)
          return;
 
       bool add1Fired = (GlobalVariableGet(add1FiredKey) >= 0.5);
@@ -107,21 +112,21 @@ public:
       double triggerAtr = 0.0;
       double internalSl = 0.0;
 
-      if(allowAdd1 && !add1Fired && totalAdv >= (0.50 / 3.0) * atr_value)
+      if(allowAdd1 && !add1Fired && totalAdv >= 0.50 * atr_value)
         {
          wantSlot   = 1;
-         triggerAtr = 0.50 / 3.0;
+         triggerAtr = 0.50;
          internalSl = oldestOpenPx;
         }
       else if(allowAdd2 && add1Fired && !add2Fired && (ulong)(long)GlobalVariableGet(add1TkKey) > 0 &&
-              totalAdv >= (1.00 / 3.0) * atr_value)
+              totalAdv >= 1.00 * atr_value)
         {
          double e1 = GlobalVariableGet(add1PxKey);
          bool pastAdd1 = (e1 > 0.0) && (isBuy ? (currentPx > e1) : (currentPx < e1));
          if(pastAdd1)
            {
             wantSlot   = 2;
-            triggerAtr = 1.00 / 3.0;
+            triggerAtr = 1.00;
             internalSl = e1;
            }
         }

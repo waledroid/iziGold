@@ -78,12 +78,17 @@
       "adds_only": true,
       "h4_only": true
     },
-    "half_atr_harvest": true,
+    "banker_harvest": true,
     "half_atr_breakeven": false,
     "trend_trail": {
-      "enabled": true,
+      "enabled": false,
       "bar_close_only": true,
       "wide_1_5_atr": true
+    },
+    "wave_retracement": {
+      "enabled": true,
+      "ema21_reversal": true,
+      "atr_reversal_cap": true
     },
     "ht_flip_exit": true
   }

@@ -72,6 +72,12 @@ private:
    bool          m_plExitTrendTrail;
    bool          m_plExitTrailBarClose;
    bool          m_plExitTrailWide15;
+   bool          m_plExitWaveEma21;
+   bool          m_plExitWaveAtrCap;
+   double        m_waveEmaArmAtr;
+   double        m_waveEmaRetAtr;
+   double        m_waveCapArmAtr;
+   double        m_waveCapRetAtr;
    // Reversal exit & continuation re-entry state
    bool          m_reversalExitEnabled;
    double        m_reversalMinPeakAtr;
@@ -87,6 +93,8 @@ private:
    string CycleKey() { return "XAU_CYCLE_BAL_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string PeakKey() { return "XAU_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string TrailBarKey() { return "XAU_TRAIL_BAR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string BarPeakKey() { return "XAU_BAR_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string RetraceBarKey() { return "XAU_RETRACE_BAR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    // Sticky per-basket entry mode (0=ADR, 1=FIXED). Written once at basket
    // open (OnSignal), read by Manage() every bar so a mid-trade restart
    // cannot turn a FIXED ride into ADR management or vice versa. Meaningful
@@ -436,9 +444,15 @@ public:
       m_plExitSrH4Only = true;
       m_plExitHalfHarvest = true;
       m_plExitHalfBe = false;
-      m_plExitTrendTrail = true;
+      m_plExitTrendTrail = false;
       m_plExitTrailBarClose = true;
       m_plExitTrailWide15 = true;
+      m_plExitWaveEma21 = true;
+      m_plExitWaveAtrCap = true;
+      m_waveEmaArmAtr = 3.0;
+      m_waveEmaRetAtr = 1.0;
+      m_waveCapArmAtr = 5.0;
+      m_waveCapRetAtr = 2.5;
      }
 
    void SetSrZones(CSrZoneSet *zones, string tiers = "H4,H1,M15", double roomAtr = 1.0, bool guard = true)
@@ -696,6 +710,8 @@ public:
         }
       GlobalVariableSet(PeakKey(), 0);
       GlobalVariableSet(TrailBarKey(), 0);
+      GlobalVariableSet(BarPeakKey(), 0);
+      GlobalVariableSet(RetraceBarKey(), 0);
       GlobalVariableSet(PeakAdvanceKey(), 0);
       GlobalVariableSet(LastEntryPriceKey(), 0);
       GlobalVariableSet(BreakevenLockedKey(), 0);
@@ -787,18 +803,30 @@ public:
       return closed;
      }
 
-   void SetExitRidePipelineFlags(bool srWatcher, bool halfHarvest, bool halfBe, bool trendTrail,
+   void SetWaveRetracementParams(double emaArmAtr, double emaRetAtr,
+                                 double capArmAtr, double capRetAtr)
+     {
+      if(emaArmAtr > 0.0) m_waveEmaArmAtr = emaArmAtr;
+      if(emaRetAtr > 0.0) m_waveEmaRetAtr = emaRetAtr;
+      if(capArmAtr > 0.0) m_waveCapArmAtr = capArmAtr;
+      if(capRetAtr > 0.0) m_waveCapRetAtr = capRetAtr;
+     }
+
+   void SetExitRidePipelineFlags(bool srWatcher, bool bankerHarvest, bool halfBe, bool trendTrail,
                                  bool srAddsOnly = true, bool srH4Only = true,
-                                 bool trailBarClose = true, bool trailWide15 = true)
+                                 bool trailBarClose = true, bool trailWide15 = true,
+                                 bool waveEma21 = true, bool waveAtrCap = true)
      {
       m_plExitSrWatcher     = srWatcher;
       m_plExitSrAddsOnly    = srAddsOnly;
       m_plExitSrH4Only      = srH4Only;
-      m_plExitHalfHarvest   = halfHarvest;
+      m_plExitHalfHarvest   = bankerHarvest;
       m_plExitHalfBe        = halfBe;
       m_plExitTrendTrail    = trendTrail;
       m_plExitTrailBarClose = trailBarClose;
       m_plExitTrailWide15   = trailWide15;
+      m_plExitWaveEma21     = waveEma21;
+      m_plExitWaveAtrCap    = waveAtrCap;
      }
 
    bool OnSignal(ENUM_SIGNAL sig, double atr_value, double stopPrice = 0,
@@ -913,6 +941,8 @@ public:
          GlobalVariableSet(SrRakedKey(), 0);
          GlobalVariableSet(SrWatcherArmedKey(), 0);
          GlobalVariableSet(TrailBarKey(), 0);
+         GlobalVariableSet(BarPeakKey(), 0);
+         GlobalVariableSet(RetraceBarKey(), 0);
          GlobalVariableSet(SrWatcherPeakKey(), 0);
          GlobalVariableSet(SrWatcherFarKey(), 0);
          GlobalVariableSet(SrReentryArmedKey(), 0);
@@ -1110,7 +1140,7 @@ public:
       GlobalVariableSet(LastExitTimeKey(), (double)TimeCurrent());
      }
 
-   void Manage(double atr_value, bool conditionStillTrue, double adx_value = 0.0, bool emaConfirmed = false)
+   void Manage(double atr_value, bool conditionStillTrue, double adx_value = 0.0, bool emaConfirmed = false, double ema21_value = 0.0)
      {
       int n = CountOwn();
       if(n == 0) return;
@@ -1191,9 +1221,10 @@ public:
         }
 
       // =========================================================================
-      // Module 4 (Step 2): 0.50 ATR Pyramid TP Harvest + Lock 0.03 at Breakeven (CExitRideModule)
+      // Module 4 (Step 2): Wide Banker Pyramid TP Harvest (+1.75/+1.50 ATR) & +0.50 ATR BE Lock
       // =========================================================================
       bool bankerDone = (GlobalVariableGet(BankerHarvestedKey()) >= 0.5);
+      double bankerHarvestAtr = m_plAllowAdd2 ? 1.75 : 1.50;
       if(m_plExitHalfHarvest || m_plExitHalfBe)
         {
          CExitRideModule::CheckPyramidHarvestAtHalfAtr(
@@ -1201,16 +1232,16 @@ public:
             oldestTk, oldestOpenPx, bankerDone,
             BankerHarvestedKey(), BreakevenLockedKey(), RatchetStepKey(),
             Add1TicketKey(), Add2TicketKey(), CurrentEntryModeStr(),
-            m_plExitHalfHarvest, m_plExitHalfBe);
+            m_plExitHalfHarvest, m_plExitHalfBe, bankerHarvestAtr);
         }
 
       // =========================================================================
-      // Module 3 (Step 3): Pyramid Additions between 0 and 0.50 ATR (CPyramidModule)
-      //    - Max 2 adds of 0.10 lots (+0.17 ATR Add #1, +0.33 ATR Add #2), EMA55 gated
+      // Module 3 (Step 3): Wide Banker Pyramid Additions (CPyramidModule)
+      //    - Max 2 adds of 0.05 lots (+0.50 ATR Add #1 SL=E0, +1.00 ATR Add #2 SL=E1), EMA55 gated
       // =========================================================================
       if(m_plAllowAdd1 || m_plAllowAdd2)
         {
-         double addVol = ClampToVolume(0.10);
+         double addVol = ClampToVolume(0.05);
          CPyramidModule::EvaluatePyramidAdds(
             m_trade, m_sink, isBuy, currentPx, atr_value, totalAdv,
             oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
@@ -1218,7 +1249,7 @@ public:
             Add1TicketKey(), Add1EntryKey(), Add1FiredKey(),
             Add2TicketKey(), Add2EntryKey(), Add2FiredKey(),
             LastEntryPriceKey(), m_lastEntryPrice,
-            m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard);
+            m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr);
         }
 
       // =========================================================================
@@ -1229,6 +1260,26 @@ public:
          CExitRideModule::UpdateTrendRideTrailingStop(
             m_trade, m_magic, isBuy, currentPx, oldestOpenPx, atr_value, PeakKey(),
             m_plExitTrailBarClose, m_plExitTrailWide15, TrailBarKey());
+        }
+
+      // =========================================================================
+      // Module 4 (Step 5): Two-Tier Closed-Bar Wave Retracement Exit (Stage 6)
+      //    - Pairs with Stage 4 same_wave re-entry to bank Leg 1 and re-catch Leg 2
+      // =========================================================================
+      if(m_plExitWaveEma21 || m_plExitWaveAtrCap)
+        {
+         string waveRetReason = "";
+         if(CExitRideModule::EvaluateWaveRetracementExit(
+               isBuy, oldestOpenPx, atr_value, ema21_value, BasketProfit(),
+               BarPeakKey(), RetraceBarKey(),
+               m_plExitWaveEma21, m_plExitWaveAtrCap,
+               m_waveEmaArmAtr, m_waveEmaRetAtr,
+               m_waveCapArmAtr, m_waveCapRetAtr,
+               waveRetReason))
+           {
+            CloseAll(waveRetReason);
+            return;
+           }
         }
      }
   };
