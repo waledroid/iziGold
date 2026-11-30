@@ -78,6 +78,9 @@ private:
    double        m_waveEmaRetAtr;
    double        m_waveCapArmAtr;
    double        m_waveCapRetAtr;
+   // Adaptive equity sizing (Option A ladder) & spread-to-ATR efficiency guard
+   bool          m_adaptiveEquitySizing;
+   double        m_maxSpreadAtrRatio;
    // Reversal exit & continuation re-entry state
    bool          m_reversalExitEnabled;
    double        m_reversalMinPeakAtr;
@@ -185,6 +188,52 @@ private:
       if(equity <= 200.0) return 1;
       if(equity <= 500.0) return 2;
       return m_maxPos;
+     }
+
+   // Option A Adaptive Equity Sizing Ladder (base entry lots):
+   //   <= $100  -> 0.01
+   //   $101-499 -> 0.02
+   //   $500-3999 -> 0.03
+   //   >= $4000 -> smooth linear scaling (0.03 * equity / 4000, capped at 0.15)
+   double AdaptiveBaseLots(double equity)
+     {
+      double raw = 0.03;
+      if(equity <= 100.0)       raw = 0.01;
+      else if(equity < 500.0)   raw = 0.02;
+      else if(equity < 4000.0)  raw = 0.03;
+      else                      raw = MathMin(0.15, MathMax(0.03, 0.03 * (equity / 4000.0)));
+      return ClampToVolume(raw);
+     }
+
+   // Option A Adaptive Equity Sizing Ladder (Wide Banker pyramid add lots):
+   //   <= $100  -> 0.01
+   //   $101-499 -> 0.03
+   //   $500-3999 -> 0.05
+   //   >= $4000 -> smooth linear scaling (~1.67x base, capped at 0.25)
+   double AdaptivePyramidAddLots(double equity)
+     {
+      double raw = 0.05;
+      if(equity <= 100.0)       raw = 0.01;
+      else if(equity < 500.0)   raw = 0.03;
+      else if(equity < 4000.0)  raw = 0.05;
+      else                      raw = MathMin(0.25, MathMax(0.05, AdaptiveBaseLots(equity) * (5.0 / 3.0)));
+      return ClampToVolume(raw);
+     }
+
+   // Spread-to-ATR efficiency guard: blocks entries/adds when live spread eats too much of ATR(14).
+   bool SpreadWithinAtrBudget(double atr_value, string &why)
+     {
+      why = "";
+      if(m_maxSpreadAtrRatio <= 0.0 || atr_value <= 0.0) return true;
+      double spreadPx = MathMax((double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD), 0.0) * _Point;
+      double ratio = spreadPx / atr_value;
+      if(ratio > m_maxSpreadAtrRatio)
+        {
+         why = StringFormat("spread/ATR ratio %.2f > max %.2f (spread=%.2f, ATR=%.2f)",
+                            ratio, m_maxSpreadAtrRatio, spreadPx, atr_value);
+         return false;
+        }
+      return true;
      }
 
    int CountOwn()
@@ -453,6 +502,8 @@ public:
       m_waveEmaRetAtr = 1.0;
       m_waveCapArmAtr = 5.0;
       m_waveCapRetAtr = 2.5;
+      m_adaptiveEquitySizing = true;
+      m_maxSpreadAtrRatio = 0.15;
      }
 
    void SetSrZones(CSrZoneSet *zones, string tiers = "H4,H1,M15", double roomAtr = 1.0, bool guard = true)
@@ -803,6 +854,12 @@ public:
       return closed;
      }
 
+   void SetAdaptiveEquitySizing(bool enabled, double maxSpreadAtrRatio = 0.15)
+     {
+      m_adaptiveEquitySizing = enabled;
+      if(maxSpreadAtrRatio >= 0.0) m_maxSpreadAtrRatio = maxSpreadAtrRatio;
+     }
+
    void SetWaveRetracementParams(double emaArmAtr, double emaRetAtr,
                                  double capArmAtr, double capRetAtr)
      {
@@ -853,6 +910,11 @@ public:
         }
       string why;
       if(!skipRiskGate && !m_risk.CanEnter(why, newsOverride)) { Print("Entry blocked: ", why); return false; }
+      if(!newsOverride && !SpreadWithinAtrBudget(atr_value, why))
+        {
+         Print("TradeManager: Entry blocked — ", why);
+         return false;
+        }
       double price = (sig == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                                          : SymbolInfoDouble(_Symbol, SYMBOL_BID);
       double sl;
@@ -869,11 +931,14 @@ public:
          effectiveEntryMode = (entryModeFixed || m_useFixedLot) ? 1 : 0;
 
       double effectiveRatio = m_ratios[0] * MathMax(riskRatioMult, 0.1);
+      double equityNow = AccountInfoDouble(ACCOUNT_EQUITY);
       double lots = 0.0;
       if(effectiveEntryMode == 2)
         {
-         // Hybrid Sizing with 0.03 Base Flip Lot Standard
-         double targetLots = (m_fixedLots > 0.0) ? m_fixedLots : (fixedLots > 0.0 ? fixedLots : 0.03);
+         // Hybrid Sizing: Option A adaptive equity ladder when enabled, else FixedLots standard
+         double targetLots = m_adaptiveEquitySizing
+                             ? AdaptiveBaseLots(equityNow)
+                             : ((m_fixedLots > 0.0) ? m_fixedLots : (fixedLots > 0.0 ? fixedLots : 0.03));
          double minAllowed = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
          if(minAllowed <= 0) minAllowed = 0.01;
          lots = MathMax(targetLots, minAllowed);
@@ -881,14 +946,16 @@ public:
         }
       else if(effectiveEntryMode == 1)
         {
-         // Fixed Entry Mode: strict 0.03 lots on every flip
-         double baseTarget = (m_fixedLots > 0.0) ? m_fixedLots : (fixedLots > 0.0 ? fixedLots : 0.03);
+         // Fixed Entry Mode: Option A adaptive equity ladder when enabled, else strict FixedLots
+         double baseTarget = m_adaptiveEquitySizing
+                             ? AdaptiveBaseLots(equityNow)
+                             : ((m_fixedLots > 0.0) ? m_fixedLots : (fixedLots > 0.0 ? fixedLots : 0.03));
          lots = ClampToVolume(baseTarget);
         }
       else
         {
          lots = m_risk.CalcLots(sl_points, effectiveRatio);
-         if(lots <= 0.0) lots = (m_fixedLots > 0.0 ? m_fixedLots : 0.03);
+         if(lots <= 0.0) lots = m_adaptiveEquitySizing ? AdaptiveBaseLots(equityNow) : (m_fixedLots > 0.0 ? m_fixedLots : 0.03);
          lots = ClampToVolume(lots);
         }
       if(probationLots > 0.0)
@@ -1237,19 +1304,26 @@ public:
 
       // =========================================================================
       // Module 3 (Step 3): Wide Banker Pyramid Additions (CPyramidModule)
-      //    - Max 2 adds of 0.05 lots (+0.50 ATR Add #1 SL=E0, +1.00 ATR Add #2 SL=E1), EMA55 gated
+      //    - Option A adaptive add lots (<=100:0.01, 101-499:0.03, 500-3999:0.05, >=4k scales)
+      //    - Max 2 adds (+0.50 ATR Add #1 SL=E0, +1.00 ATR Add #2 SL=E1), EMA55 & spread/ATR gated
       // =========================================================================
       if(m_plAllowAdd1 || m_plAllowAdd2)
         {
-         double addVol = ClampToVolume(0.05);
-         CPyramidModule::EvaluatePyramidAdds(
-            m_trade, m_sink, isBuy, currentPx, atr_value, totalAdv,
-            oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
-            m_srZones, m_srPyramidRoomAtr, m_srTiers, addVol,
-            Add1TicketKey(), Add1EntryKey(), Add1FiredKey(),
-            Add2TicketKey(), Add2EntryKey(), Add2FiredKey(),
-            LastEntryPriceKey(), m_lastEntryPrice,
-            m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr);
+         string spWhy = "";
+         if(SpreadWithinAtrBudget(atr_value, spWhy))
+           {
+            double addVol = m_adaptiveEquitySizing
+                            ? AdaptivePyramidAddLots(AccountInfoDouble(ACCOUNT_EQUITY))
+                            : ClampToVolume(0.05);
+            CPyramidModule::EvaluatePyramidAdds(
+               m_trade, m_sink, isBuy, currentPx, atr_value, totalAdv,
+               oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
+               m_srZones, m_srPyramidRoomAtr, m_srTiers, addVol,
+               Add1TicketKey(), Add1EntryKey(), Add1FiredKey(),
+               Add2TicketKey(), Add2EntryKey(), Add2FiredKey(),
+               LastEntryPriceKey(), m_lastEntryPrice,
+               m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr);
+           }
         }
 
       // =========================================================================

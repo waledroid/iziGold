@@ -147,6 +147,10 @@ input double WaveRetraceEmaRetAtr = 1.0;  // Tier 1 minimum retracement from pea
 input double WaveRetraceCapArmAtr = 5.0;  // Tier 2 arm peak advance in ATR for parabolic snap-back cap
 input double WaveRetraceCapRetAtr = 2.5;  // Tier 2 minimum retracement from peak in ATR for parabolic snap-back cap
 
+input group "Adaptive Equity & Spread Sizing (Option A Ladder)"
+input bool   AdaptiveEquitySizing = true; // <=$100: 0.01/0.01 | $101-499: 0.02/0.03 | $500-3999: 0.03/0.05 | >=$4k scales
+input double MaxSpreadAtrRatio    = 0.15; // Block entries & adds if live spread exceeds this fraction of ATR(14) (0=off)
+
 input group "Multi-Asset Coexistence & Auto-Spawn"
 input bool            AutoSpawnBtcChart      = true;     // Auto-spawn BTC chart if not open (runs once on Gold instance)
 input string          BtcPreferredSymbol     = "BTCUSD"; // Preferred Bitcoin symbol name
@@ -546,6 +550,7 @@ int OnInit()
    g_trades.SetTwinOrders(EnableTwinOrders, BankerTpRatioR, BreakevenTriggerR);
    g_trades.SetWaveRetracementParams(WaveRetraceEmaArmAtr, WaveRetraceEmaRetAtr,
                                      WaveRetraceCapArmAtr, WaveRetraceCapRetAtr);
+   g_trades.SetAdaptiveEquitySizing(AdaptiveEquitySizing, MaxSpreadAtrRatio);
    g_trades.SetPartialScaleOut(EnableMultiStageTp, Tp1RatioR, Tp1LotsPct, Tp2RatioR, Tp2LotsPct, Tp3RatioR, Tp3LotsPct);
    g_trades.SetReversalExit(EnableReversalExit, ReversalMinPeakAtr, ReversalThresholdAtr, EnableContinuationReentry);
    g_trades.SetSrExit(EnableSrExit, SrExitRoomAtr, SrExitMinProfitR);

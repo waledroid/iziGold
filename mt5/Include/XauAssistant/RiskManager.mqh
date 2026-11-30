@@ -483,7 +483,10 @@ public:
       double tick_val  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
       double tick_size = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
       if(tick_size <= 0 || tick_val <= 0) return 0;
-      double loss_per_lot = sl_points * _Point / tick_size * tick_val;
+      // Spread-aware effective stop distance so wide spreads never silently over-leverage small accounts
+      double spread_pts   = MathMax((double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD), 0.0);
+      double effective_sl = sl_points + spread_pts;
+      double loss_per_lot = effective_sl * _Point / tick_size * tick_val;
       if(loss_per_lot <= 0) return 0;
       double lots = (eq * m_riskPct / 100.0 * ratio) / loss_per_lot;
       double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
