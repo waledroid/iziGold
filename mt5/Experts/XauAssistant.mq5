@@ -141,6 +141,12 @@ input int    Btc15ConfirmCloses     = 1;                  // waiting bars after 
 input double Btc15ConfirmClearATR   = 0.3;                // confirm close must clear EMA by k*ATR
 input double Btc15StopBufferATR     = 2.00;               // pad wick stop by k*ATR (2.00 for crypto wicks)
 
+input group "Wave Retracement Early Exit (Stage 6: stage6_exit_ride.wave_retracement)"
+input double WaveRetraceEmaArmAtr = 3.0;  // Tier 1 arm peak advance in ATR before bar[1] EMA21 reversal exit
+input double WaveRetraceEmaRetAtr = 1.0;  // Tier 1 minimum retracement from peak in ATR for EMA21 reversal exit
+input double WaveRetraceCapArmAtr = 5.0;  // Tier 2 arm peak advance in ATR for parabolic snap-back cap
+input double WaveRetraceCapRetAtr = 2.5;  // Tier 2 minimum retracement from peak in ATR for parabolic snap-back cap
+
 input group "Multi-Asset Coexistence & Auto-Spawn"
 input bool            AutoSpawnBtcChart      = true;     // Auto-spawn BTC chart if not open (runs once on Gold instance)
 input string          BtcPreferredSymbol     = "BTCUSD"; // Preferred Bitcoin symbol name
@@ -538,6 +544,8 @@ int OnInit()
    g_trades.SetSrZones(&g_srZones, SrTiers, SrPyramidRoomAtr, SrPyramidGuard);
    g_trades.SetFixedSizing(UseFixedLot || (g_entryMode == ENTRY_FIXED), FixedLots);
    g_trades.SetTwinOrders(EnableTwinOrders, BankerTpRatioR, BreakevenTriggerR);
+   g_trades.SetWaveRetracementParams(WaveRetraceEmaArmAtr, WaveRetraceEmaRetAtr,
+                                     WaveRetraceCapArmAtr, WaveRetraceCapRetAtr);
    g_trades.SetPartialScaleOut(EnableMultiStageTp, Tp1RatioR, Tp1LotsPct, Tp2RatioR, Tp2LotsPct, Tp3RatioR, Tp3LotsPct);
    g_trades.SetReversalExit(EnableReversalExit, ReversalMinPeakAtr, ReversalThresholdAtr, EnableContinuationReentry);
    g_trades.SetSrExit(EnableSrExit, SrExitRoomAtr, SrExitMinProfitR);
@@ -627,13 +635,15 @@ void SyncPipelineToComponents()
       g_entryPipeline.m_stage5.UseInternalSl());
    g_trades.SetExitRidePipelineFlags(
       g_entryPipeline.m_stage6.UseSrWallWatcher(),
-      g_entryPipeline.m_stage6.UseHalfAtrHarvest(),
+      g_entryPipeline.m_stage6.UseBankerHarvest(),
       g_entryPipeline.m_stage6.UseHalfAtrBreakeven(),
       g_entryPipeline.m_stage6.UseTrendTrail(),
       g_entryPipeline.m_stage6.SrWallAddsOnly(),
       g_entryPipeline.m_stage6.SrWallH4Only(),
       g_entryPipeline.m_stage6.TrendTrailBarCloseOnly(),
-      g_entryPipeline.m_stage6.TrendTrailWide15Atr());
+      g_entryPipeline.m_stage6.TrendTrailWide15Atr(),
+      g_entryPipeline.m_stage6.UseWaveEma21Reversal(),
+      g_entryPipeline.m_stage6.UseWaveAtrCap());
   }
 
 void CheckContinuousEntry()
@@ -732,7 +742,7 @@ void OnTick()
             ENUM_SIGNAL bDir = g_trades.BasketDirection();
             g_trades.SetAddsAllowed(active.AllowsAdds());
             g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
-            g_trades.Manage(atrVal, active.ConditionStillTrue(bDir), g_risk.GetCurrentAdx(), active.EmaConfirmed());
+            g_trades.Manage(atrVal, active.ConditionStillTrue(bDir), g_risk.GetCurrentAdx(), active.EmaConfirmed(), active.GetEma21(1));
            }
         }
       // Intra-bar tick: evaluate continuous entry / S/R block clearance immediately without waiting for candle close
@@ -1545,7 +1555,7 @@ void ProcessBar()
       // Stage 5 + open-basket management (exits always run even if entry stages are stopped)
       g_trades.SetAddsAllowed(active.AllowsAdds() && g_entryPipeline.m_stage5.IsEnabled());
       g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
-      g_trades.Manage(atrVal, active.ConditionStillTrue(basketDir == SIGNAL_NONE ? sig : basketDir), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()));
+      g_trades.Manage(atrVal, active.ConditionStillTrue(basketDir == SIGNAL_NONE ? sig : basketDir), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()), (active != NULL ? active.GetEma21(1) : 0.0));
 
       // Stage 4: Secondary Re-Entry paths when flat
       if(g_trades.OpenCount() == 0 && preGatesOk && active != NULL && g_entryPipeline.m_stage4.IsEnabled())
@@ -1563,7 +1573,7 @@ void ProcessBar()
      {
       g_trades.SetAddsAllowed(active.AllowsAdds());
       g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
-      g_trades.Manage(atrVal, active.ConditionStillTrue(g_trades.BasketDirection()), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()));
+      g_trades.Manage(atrVal, active.ConditionStillTrue(g_trades.BasketDirection()), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()), (active != NULL ? active.GetEma21(1) : 0.0));
      }
    else if(g_execMode == EXEC_MANUAL && (sig == SIGNAL_BUY || sig == SIGNAL_SELL))
      {

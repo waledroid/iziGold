@@ -58,7 +58,7 @@ def test_mql5_node_ids_match_python_schema_exact_parity():
     mql_ids = set()
     for mqh in sorted(PIPELINE_DIR.glob("Stage*.mqh")):
         mql_ids.update(id_re.findall(mqh.read_text(encoding="utf-8")))
-    assert len(mql_ids) == 60
+    assert len(mql_ids) == 63
     assert mql_ids == set(ALL_NODE_IDS), (
         f"MQL5 vs Python pipeline drift: "
         f"only_mql={sorted(mql_ids - set(ALL_NODE_IDS))}, "
@@ -164,9 +164,13 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r4.status_code == 200
     assert r4.json()["active_preset"] == "hybrid_runner"
     assert r4.json()["pipeline"]["stage5_pyramid_adds"]["add2"] is True
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is True
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["wide_1_5_atr"] is True
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["enabled"] is True
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["ema21_reversal"] is True
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["atr_reversal_cap"] is True
 
 
 def test_blank_password_fails_closed(tmp_path, monkeypatch):

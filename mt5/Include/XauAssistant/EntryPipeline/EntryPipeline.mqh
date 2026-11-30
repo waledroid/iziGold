@@ -121,11 +121,14 @@ public:
       Register(GetPointer(m_stage6.m_srWallWatcher));
       Register(GetPointer(m_stage6.m_srWallWatcher.m_addsOnly));
       Register(GetPointer(m_stage6.m_srWallWatcher.m_h4Only));
-      Register(GetPointer(m_stage6.m_halfAtrHarvest));
+      Register(GetPointer(m_stage6.m_bankerHarvest));
       Register(GetPointer(m_stage6.m_halfAtrBreakeven));
       Register(GetPointer(m_stage6.m_trendTrail));
       Register(GetPointer(m_stage6.m_trendTrail.m_barCloseOnly));
       Register(GetPointer(m_stage6.m_trendTrail.m_wide15Atr));
+      Register(GetPointer(m_stage6.m_waveRetracement));
+      Register(GetPointer(m_stage6.m_waveRetracement.m_ema21Reversal));
+      Register(GetPointer(m_stage6.m_waveRetracement.m_atrReversalCap));
       Register(GetPointer(m_stage6.m_htFlipExit));
      }
 

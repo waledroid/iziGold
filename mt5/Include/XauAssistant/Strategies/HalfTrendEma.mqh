@@ -894,6 +894,8 @@ public:
       m_plCatchupStopIntact = stopIntact;
      }
 
+   virtual double GetEma21(int shift = 1) override { return GetSafeEma21(shift); }
+
    // Module 2: Continuous Same-Wave & S/R Re-Entry (CReentryModule)
    virtual ENUM_SIGNAL CheckBlockClearance(double currentPx, double atrVal, double &outSl) override
      {

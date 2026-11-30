@@ -107,47 +107,21 @@ public:
       return false;
      }
 
-   // 2. +0.50 ATR Pyramid TP Harvest: Clear all pyramid adds & lock 0.03 runner at Breakeven.
+   // 2. Wide Banker Pyramid TP Harvest (+1.75/+1.50 ATR) & independent +0.50 ATR Breakeven Lock.
    static void CheckPyramidHarvestAtHalfAtr(CTrade &trade, CTradeEventSink *sink, long magic,
                                             bool isBuy, double currentPx, double atr_value, double totalAdv,
                                             ulong oldestTk, double oldestOpenPx, bool &bankerDone,
                                             string bankerHarvestedKey, string breakevenLockedKey, string ratchetStepKey,
                                             string add1TkKey, string add2TkKey, string entryModeStr,
-                                            bool closeAdds = true, bool lockBreakeven = true)
+                                            bool closeAdds = true, bool lockBreakeven = true,
+                                            double harvestAtr = 1.75)
      {
-      if((!closeAdds && !lockBreakeven) || bankerDone || atr_value <= 0.0 || totalAdv < 0.50 * atr_value)
+      if((!closeAdds && !lockBreakeven) || atr_value <= 0.0)
          return;
 
-      int bankedAdds = 0;
-      double bankedVol = 0.0;
-      if(closeAdds)
-        {
-         for(int i = PositionsTotal() - 1; i >= 0; i--)
-           {
-            ulong tk = PositionGetTicket(i);
-            if(tk > 0 && tk != oldestTk &&
-               PositionGetInteger(POSITION_MAGIC) == magic &&
-               PositionGetString(POSITION_SYMBOL) == _Symbol)
-              {
-               double v = PositionGetDouble(POSITION_VOLUME);
-               double legPl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-               if(trade.PositionClose(tk))
-                 {
-                  bankedAdds++;
-                  bankedVol += v;
-                  if(sink != NULL)
-                     sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", v, currentPx, 0.0,
-                                       "0.5 ATR pyramid TP", (long)tk, legPl, 0.0,
-                                       false, entryModeStr);
-                 }
-              }
-           }
-         GlobalVariableSet(add1TkKey, 0);
-         GlobalVariableSet(add2TkKey, 0);
-        }
-
-      // Lock base 0.03 position Stop Loss to Breakeven (+2 points buffer) for trend ride
-      if(lockBreakeven && PositionSelectByTicket(oldestTk))
+      // 2a. Optional +0.50 ATR Breakeven lock for base 0.03 leg (Chop/Defense mode)
+      bool beDone = (GlobalVariableGet(breakevenLockedKey) >= 0.5);
+      if(lockBreakeven && !beDone && totalAdv >= 0.50 * atr_value && PositionSelectByTicket(oldestTk))
         {
          double bePrice = isBuy ? oldestOpenPx + 2 * _Point : oldestOpenPx - 2 * _Point;
          bePrice = NormalizeDouble(bePrice, _Digits);
@@ -156,18 +130,46 @@ public:
          if(shouldMove)
             trade.PositionModify(oldestTk, bePrice, 0.0);
          GlobalVariableSet(breakevenLockedKey, 1.0);
-         PrintFormat("TradeManager: [Module 4: ExitRide] 💰 0.50 ATR PYRAMID TP HARVESTED! Closed %d pyramid adds (%.2f lots banked), 0.03 runner #%I64u retained & locked at Breakeven (%.2f)",
-                     bankedAdds, bankedVol, oldestTk, bePrice);
-        }
-      else if(closeAdds)
-        {
-         PrintFormat("TradeManager: [Module 4: ExitRide] 💰 0.50 ATR PYRAMID TP HARVESTED! Closed %d pyramid adds (%.2f lots banked), base leg SL kept wide (BE disabled)",
-                     bankedAdds, bankedVol);
+         PrintFormat("TradeManager: [Module 4: ExitRide] 🔒 +0.50 ATR Breakeven locked on base 0.03 leg #%I64u at %.2f",
+                     oldestTk, bePrice);
         }
 
+      // 2b. Wide Banker Pyramid TP Harvest (+1.75 ATR for 2-add / +1.50 ATR for 1-add)
+      double targetAtr = (harvestAtr > 0.0) ? harvestAtr : 1.75;
+      if(!closeAdds || bankerDone || totalAdv < targetAtr * atr_value)
+         return;
+
+      int bankedAdds = 0;
+      double bankedVol = 0.0;
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+        {
+         ulong tk = PositionGetTicket(i);
+         if(tk > 0 && tk != oldestTk &&
+            PositionGetInteger(POSITION_MAGIC) == magic &&
+            PositionGetString(POSITION_SYMBOL) == _Symbol)
+           {
+            double v = PositionGetDouble(POSITION_VOLUME);
+            double legPl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+            if(trade.PositionClose(tk))
+              {
+               bankedAdds++;
+               bankedVol += v;
+               if(sink != NULL)
+                  sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", v, currentPx, 0.0,
+                                    StringFormat("%.2f ATR banker pyramid TP", targetAtr), (long)tk, legPl, 0.0,
+                                    false, entryModeStr);
+              }
+           }
+        }
+      GlobalVariableSet(add1TkKey, 0);
+      GlobalVariableSet(add2TkKey, 0);
       GlobalVariableSet(bankerHarvestedKey, 1.0);
-      GlobalVariableSet(ratchetStepKey, 0.5);
+      GlobalVariableSet(ratchetStepKey, targetAtr);
       bankerDone = true;
+
+      if(bankedAdds > 0)
+         PrintFormat("TradeManager: [Module 4: ExitRide] 💰 %.2f ATR WIDE BANKER HARVESTED! Closed %d pyramid adds (%.2f lots banked), 0.03 runner #%I64u riding wave",
+                     targetAtr, bankedAdds, bankedVol, oldestTk);
      }
 
    // 3. Trend-Ride Trailing Stop (1.0 ATR tight or 1.5 ATR wide; tick-level or bar-close-only).
@@ -234,6 +236,79 @@ public:
               }
            }
         }
+     }
+
+   // 4. Two-Tier Closed-Bar Wave Retracement Exit (profit-gated, bar[1] close only):
+   //    - Tier 1 (ema21_reversal):   peak >= emaArmAtr (3.0) AND bar[1] crosses EMA21 AND retrace >= emaRetAtr (1.0)
+   //    - Tier 2 (atr_reversal_cap): peak >= capArmAtr (5.0) AND retrace >= capRetAtr (2.5)
+   //    Evaluated strictly once per closed M15 bar to avoid intra-bar wick shakeouts; pairs with Stage 4 same_wave re-entry.
+   static bool EvaluateWaveRetracementExit(bool isBuy, double oldestOpenPx, double atr_value,
+                                           double ema21Val, double basketProfit,
+                                           string barPeakKey, string lastBarKey,
+                                           bool useEma21, bool useAtrCap,
+                                           double emaArmAtr, double emaRetAtr,
+                                           double capArmAtr, double capRetAtr,
+                                           string &outReason)
+     {
+      outReason = "";
+      if((!useEma21 && !useAtrCap) || atr_value <= 0.0) return false;
+
+      datetime bar1Time = iTime(_Symbol, _Period, 1);
+      if(bar1Time <= 0) return false;
+      if(lastBarKey != "" && (datetime)(long)GlobalVariableGet(lastBarKey) == bar1Time)
+         return false;
+
+      double bar1Close = iClose(_Symbol, _Period, 1);
+      if(bar1Close <= 0.0) return false;
+      if(lastBarKey != "")
+         GlobalVariableSet(lastBarKey, (double)bar1Time);
+
+      double barPeak = GlobalVariableGet(barPeakKey);
+      if(barPeak <= 0.0)
+        {
+         barPeak = bar1Close;
+         GlobalVariableSet(barPeakKey, barPeak);
+        }
+      else if(isBuy && bar1Close > barPeak)
+        {
+         barPeak = bar1Close;
+         GlobalVariableSet(barPeakKey, barPeak);
+        }
+      else if(!isBuy && bar1Close < barPeak)
+        {
+         barPeak = bar1Close;
+         GlobalVariableSet(barPeakKey, barPeak);
+        }
+
+      double peakAdv = (isBuy ? (barPeak - oldestOpenPx) : (oldestOpenPx - barPeak)) / atr_value;
+      double curAdv  = (isBuy ? (bar1Close - oldestOpenPx) : (oldestOpenPx - bar1Close)) / atr_value;
+      double retrace = (isBuy ? (barPeak - bar1Close) : (bar1Close - barPeak)) / atr_value;
+
+      // Profit-gated: proven mandatory on 2-year XAUUSD/BTCUSD backtest
+      if(curAdv <= 0.0 || basketProfit <= 0.0) return false;
+
+      // Tier 2: Parabolic snap-back cap (fires even when lagging EMA21 hasn't caught up)
+      if(useAtrCap && capArmAtr > 0.0 && capRetAtr > 0.0 &&
+         peakAdv >= capArmAtr && retrace >= capRetAtr)
+        {
+         outReason = StringFormat("wave retracement cap (peak=+%.2f ATR, retrace=%.2f ATR >= %.2f)",
+                                  peakAdv, retrace, capRetAtr);
+         PrintFormat("TradeManager: [Module 4: ExitRide] 🌊 %s — banking wave profit (same-wave re-entry eligible)", outReason);
+         return true;
+        }
+
+      // Tier 1: Confirmed bar-close EMA21 structure break
+      bool emaBroken = (ema21Val > 0.0) && (isBuy ? (bar1Close < ema21Val) : (bar1Close > ema21Val));
+      if(useEma21 && emaBroken && emaArmAtr > 0.0 && emaRetAtr > 0.0 &&
+         peakAdv >= emaArmAtr && retrace >= emaRetAtr)
+        {
+         outReason = StringFormat("wave EMA21 reversal exit (peak=+%.2f ATR, close=%.2f vs EMA21=%.2f, retrace=%.2f ATR)",
+                                  peakAdv, bar1Close, ema21Val, retrace);
+         PrintFormat("TradeManager: [Module 4: ExitRide] 🌊 %s — banking wave profit (same-wave re-entry eligible)", outReason);
+         return true;
+        }
+
+      return false;
      }
   };
 
