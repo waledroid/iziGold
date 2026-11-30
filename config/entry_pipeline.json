@@ -91,5 +91,13 @@
       "atr_reversal_cap": true
     },
     "ht_flip_exit": true
+  },
+  "stage7_volume_profile": {
+    "enabled": true,
+    "outside_va": true,
+    "skip_hvn": true,
+    "no_poc_adds": true,
+    "apply_to_reentries": true,
+    "draw_chart": false
   }
 }

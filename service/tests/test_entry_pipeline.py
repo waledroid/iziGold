@@ -54,11 +54,11 @@ def test_config_file_matches_default_schema():
 def test_mql5_node_ids_match_python_schema_exact_parity():
     """Every CEntryNode/Gate/Trigger/Path ID declared in EntryPipeline/*.mqh must
     match ALL_NODE_IDS in config/entry_pipeline.json with zero drift."""
-    id_re = re.compile(r'"((?:stage[1-6]_[a-z0-9_]+)(?:\.[a-z0-9_]+)*)"')
+    id_re = re.compile(r'"((?:stage[1-7]_[a-z0-9_]+)(?:\.[a-z0-9_]+)*)"')
     mql_ids = set()
     for mqh in sorted(PIPELINE_DIR.glob("Stage*.mqh")):
         mql_ids.update(id_re.findall(mqh.read_text(encoding="utf-8")))
-    assert len(mql_ids) == 63
+    assert len(mql_ids) == 69
     assert mql_ids == set(ALL_NODE_IDS), (
         f"MQL5 vs Python pipeline drift: "
         f"only_mql={sorted(mql_ids - set(ALL_NODE_IDS))}, "
@@ -171,6 +171,21 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["enabled"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["ema21_reversal"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["atr_reversal_cap"] is True
+    assert r4.json()["pipeline"]["stage7_volume_profile"]["enabled"] is True
+    assert r4.json()["pipeline"]["stage7_volume_profile"]["outside_va"] is True
+    assert r4.json()["pipeline"]["stage7_volume_profile"]["skip_hvn"] is True
+    assert r4.json()["pipeline"]["stage7_volume_profile"]["no_poc_adds"] is True
+    assert r4.json()["pipeline"]["stage7_volume_profile"]["draw_chart"] is False
+
+    # Stage 7 master toggle works independently via API and preserves active preset
+    r5 = client.put(
+        "/api/entry-pipeline",
+        json={"id": "stage7_volume_profile", "enabled": False},
+        headers=hdrs,
+    )
+    assert r5.status_code == 200
+    assert "stage7_volume_profile=0" in r5.json()["entry_modules"]
+    assert r5.json()["active_preset"] == "hybrid_runner"
 
 
 def test_blank_password_fails_closed(tmp_path, monkeypatch):

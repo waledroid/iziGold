@@ -37,6 +37,11 @@ public:
       m_vp       = vp;
      }
 
+   void SetVolumeProfileDraw(bool on)
+     {
+      if(m_vp != NULL) m_vp.SetDrawEnabled(on);
+     }
+
    // FIXED-mode target alert: one Telegram notice with a tap-to-exit
    // button when the ride first crosses the ADR target. Fire-and-forget
    // (PostNotify is best-effort; TradeManager already latched the
