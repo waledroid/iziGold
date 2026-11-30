@@ -13,6 +13,45 @@
 
 #define XAU_VP_PREFIX "xau_vp_"
 
+// Headless Volume Profile snapshot computed strictly on prior closed bars (shift 1..lookback).
+// Cached per bar[1] timestamp so strategy filters run at ~0 CPU cost on every tick.
+struct SVpSnapshot
+  {
+   bool     valid;
+   datetime barTime;
+   double   poc;
+   double   vah;
+   double   val;
+   double   minPrice;
+   double   binSize;
+   double   avgBinVol;
+   int      bins;
+   double   binVol[64];
+
+   void Reset()
+     {
+      valid     = false;
+      barTime   = 0;
+      poc       = 0.0;
+      vah       = 0.0;
+      val       = 0.0;
+      minPrice  = 0.0;
+      binSize   = 0.0;
+      avgBinVol = 0.0;
+      bins      = 0;
+      for(int i = 0; i < 64; i++) binVol[i] = 0.0;
+     }
+
+   double BinDensityAt(double price) const
+     {
+      if(!valid || binSize <= 0.0 || avgBinVol <= 0.0 || bins <= 0) return 1.0;
+      int bi = (int)((price - minPrice) / binSize);
+      if(bi < 0) bi = 0;
+      if(bi >= bins) bi = bins - 1;
+      return binVol[bi] / avgBinVol;
+     }
+  };
+
 enum ENUM_VP_ANCHOR
   {
    VP_ANCHOR_RIGHT_MARGIN = 0, // Right margin pinned (TradingView style, candles completely unobstructed)
@@ -85,7 +124,119 @@ public:
       ObjectsDeleteAll(0, XAU_VP_PREFIX);
      }
 
+   void SetDrawEnabled(bool on)
+     {
+      if(m_enabled && !on)
+         Clear();
+      m_enabled = on;
+     }
+
    ENUM_VP_ANCHOR AnchorMode() const { return m_anchorMode; }
+
+   // Computes a zero-lookahead headless Volume Profile snapshot over the prior `lookback` closed bars (shift 1..lookback).
+   // Cached by bar[1] timestamp so repeated intra-bar ticks cost near-zero CPU.
+   static bool ComputeSnapshot(SVpSnapshot &out, int lookback = 100, int bins = 28, double vaPct = 0.70)
+     {
+      datetime bar1Time = iTime(_Symbol, _Period, 1);
+      if(bar1Time <= 0) return false;
+      if(out.valid && out.barTime == bar1Time)
+         return true;
+
+      int useLookback = (lookback >= 20) ? lookback : 100;
+      int useBins     = (bins >= 10 && bins <= 60) ? bins : 28;
+      double useVaPct = (vaPct >= 0.50 && vaPct <= 0.95) ? vaPct : 0.70;
+
+      MqlRates rates[];
+      ArraySetAsSeries(rates, true);
+      int copied = CopyRates(_Symbol, _Period, 1, useLookback, rates);
+      if(copied < 20)
+        {
+         out.Reset();
+         return false;
+        }
+
+      double maxPrice = rates[0].high;
+      double minPrice = rates[0].low;
+      long totalVol   = 0;
+      for(int i = 0; i < copied; i++)
+        {
+         if(rates[i].high > maxPrice) maxPrice = rates[i].high;
+         if(rates[i].low  < minPrice) minPrice = rates[i].low;
+         totalVol += rates[i].tick_volume;
+        }
+      if(maxPrice <= minPrice || totalVol <= 0)
+        {
+         out.Reset();
+         return false;
+        }
+
+      double binSize = (maxPrice - minPrice) / useBins;
+      if(binSize <= 0.0)
+        {
+         out.Reset();
+         return false;
+        }
+
+      out.Reset();
+      out.bins     = useBins;
+      out.minPrice = minPrice;
+      out.binSize  = binSize;
+      out.barTime  = bar1Time;
+
+      for(int i = 0; i < copied; i++)
+        {
+         long vol = rates[i].tick_volume;
+         if(vol <= 0) continue;
+         int sb = (int)((rates[i].low  - minPrice) / binSize);
+         int eb = (int)((rates[i].high - minPrice) / binSize);
+         if(sb < 0) sb = 0;
+         if(eb >= useBins) eb = useBins - 1;
+         int span = eb - sb + 1;
+         if(span <= 0) span = 1;
+         double vpb = (double)vol / span;
+         for(int b = sb; b <= eb; b++)
+            out.binVol[b] += vpb;
+        }
+
+      int pocBin = 0;
+      double maxBinVol = out.binVol[0];
+      double sumBins   = out.binVol[0];
+      for(int b = 1; b < useBins; b++)
+        {
+         sumBins += out.binVol[b];
+         if(out.binVol[b] > maxBinVol)
+           {
+            maxBinVol = out.binVol[b];
+            pocBin = b;
+           }
+        }
+      out.avgBinVol = (useBins > 0) ? (sumBins / useBins) : 0.0;
+      out.poc       = minPrice + (pocBin + 0.5) * binSize;
+
+      double targetVol  = (double)totalVol * useVaPct;
+      double currentVol = out.binVol[pocBin];
+      int lo = pocBin, hi = pocBin;
+      while(currentVol < targetVol && (lo > 0 || hi < useBins - 1))
+        {
+         double nlo = (lo > 0) ? out.binVol[lo - 1] : -1.0;
+         double nhi = (hi < useBins - 1) ? out.binVol[hi + 1] : -1.0;
+         if(nhi >= nlo && hi < useBins - 1)
+           {
+            hi++;
+            currentVol += out.binVol[hi];
+           }
+         else if(lo > 0)
+           {
+            lo--;
+            currentVol += out.binVol[lo];
+           }
+         else break;
+        }
+      out.val   = minPrice + lo * binSize;
+      out.vah   = minPrice + (hi + 1) * binSize;
+      out.valid = true;
+      return true;
+     }
 
    // Draws the Volume Profile histogram, POC line, and Value Area bounds
    void DrawOnEntry(datetime anchorTime = 0, double entryPrice = 0.0, int lookback = 0)

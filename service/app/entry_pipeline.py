@@ -121,6 +121,14 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         },
         "ht_flip_exit": True,
     },
+    "stage7_volume_profile": {
+        "enabled": True,
+        "outside_va": True,
+        "skip_hvn": True,
+        "no_poc_adds": True,
+        "apply_to_reentries": True,
+        "draw_chart": False,
+    },
 }
 
 # Named exit/ride presets (applied non-destructively over Stage 5 & Stage 6 only,

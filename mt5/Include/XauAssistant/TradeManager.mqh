@@ -81,6 +81,9 @@ private:
    // Adaptive equity sizing (Option A ladder) & spread-to-ATR efficiency guard
    bool          m_adaptiveEquitySizing;
    double        m_maxSpreadAtrRatio;
+   // Stage 7 Volume Profile guard for Stage 5 adds (block adds heading into POC wall < 0.5 ATR)
+   bool          m_plVpNoPocAdds;
+   double        m_vpPocPrice;
    // Reversal exit & continuation re-entry state
    bool          m_reversalExitEnabled;
    double        m_reversalMinPeakAtr;
@@ -504,6 +507,8 @@ public:
       m_waveCapRetAtr = 2.5;
       m_adaptiveEquitySizing = true;
       m_maxSpreadAtrRatio = 0.15;
+      m_plVpNoPocAdds = false;
+      m_vpPocPrice = 0.0;
      }
 
    void SetSrZones(CSrZoneSet *zones, string tiers = "H4,H1,M15", double roomAtr = 1.0, bool guard = true)
@@ -858,6 +863,12 @@ public:
      {
       m_adaptiveEquitySizing = enabled;
       if(maxSpreadAtrRatio >= 0.0) m_maxSpreadAtrRatio = maxSpreadAtrRatio;
+     }
+
+   void SetVolumeProfileGuard(bool blockAddsNearPoc, double pocPrice)
+     {
+      m_plVpNoPocAdds = blockAddsNearPoc;
+      m_vpPocPrice    = pocPrice;
      }
 
    void SetWaveRetracementParams(double emaArmAtr, double emaRetAtr,
@@ -1310,7 +1321,14 @@ public:
       if(m_plAllowAdd1 || m_plAllowAdd2)
         {
          string spWhy = "";
-         if(SpreadWithinAtrBudget(atr_value, spWhy))
+         bool vpAddOk = true;
+         if(m_plVpNoPocAdds && m_vpPocPrice > 0.0 && atr_value > 0.0)
+           {
+            double distPocAtr = (isBuy ? (m_vpPocPrice - currentPx) : (currentPx - m_vpPocPrice)) / atr_value;
+            if(distPocAtr > 0.0 && distPocAtr < 0.50)
+               vpAddOk = false;
+           }
+         if(vpAddOk && SpreadWithinAtrBudget(atr_value, spWhy))
            {
             double addVol = m_adaptiveEquitySizing
                             ? AdaptivePyramidAddLots(AccountInfoDouble(ACCOUNT_EQUITY))

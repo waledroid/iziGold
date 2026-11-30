@@ -17,6 +17,7 @@
 #include <XauAssistant/EntryPipeline/Stage4SecondaryReentry.mqh>
 #include <XauAssistant/EntryPipeline/Stage5PyramidAdds.mqh>
 #include <XauAssistant/EntryPipeline/Stage6ExitRide.mqh>
+#include <XauAssistant/EntryPipeline/Stage7VolumeProfile.mqh>
 
 class CEntryPipeline
   {
@@ -38,6 +39,7 @@ public:
    CStage4SecondaryReentry m_stage4;
    CStage5PyramidAdds      m_stage5;
    CStage6ExitRide         m_stage6;
+   CStage7VolumeProfile    m_stage7;
 
    CEntryPipeline() : m_nodeCount(0), m_lastCsv("")
      {
@@ -52,6 +54,7 @@ public:
       m_stage2.Init();
       m_stage3.Init();
       m_stage4.Init();
+      m_stage7.Init();
 
       // Stage 1
       Register(GetPointer(m_stage1));
@@ -130,6 +133,14 @@ public:
       Register(GetPointer(m_stage6.m_waveRetracement.m_ema21Reversal));
       Register(GetPointer(m_stage6.m_waveRetracement.m_atrReversalCap));
       Register(GetPointer(m_stage6.m_htFlipExit));
+
+      // Stage 7: Volume Profile Filter Module
+      Register(GetPointer(m_stage7));
+      Register(GetPointer(m_stage7.m_outsideVa));
+      Register(GetPointer(m_stage7.m_skipHvn));
+      Register(GetPointer(m_stage7.m_noPocAdds));
+      Register(GetPointer(m_stage7.m_applyToReentries));
+      Register(GetPointer(m_stage7.m_drawChart));
      }
 
    CEntryNode *FindNode(string id)

@@ -532,7 +532,8 @@ int OnInit()
    g_api.Init(GetPointer(g_transport), ApiTimeoutMs, activeTf);
    g_ui.Init(GetPointer(g_transport), UiTimeoutMs, effectiveMagic, activeTf);
    g_recon.Init(effectiveMagic, &g_ui, effectiveStrat);
-   g_volumeProfile.Init(ShowVolumeProfile, VpLookbackBars, VpBins, VpValueAreaPct, VpAnchor, VpTheme, VpShowDelta, VpMaxBarWidth);
+   g_volumeProfile.Init(ShowVolumeProfile && g_entryPipeline.m_stage7.ShouldDrawChart(), VpLookbackBars, VpBins, VpValueAreaPct, VpAnchor, VpTheme, VpShowDelta, VpMaxBarWidth);
+   g_entryPipeline.m_stage7.Init(VpLookbackBars, VpBins, VpValueAreaPct);
    g_uiSink.Init(&g_registry, &g_ui, &g_tradeBoxes, &g_recon, &g_news, &g_volumeProfile);
    // Key shapes are settled (MigrateGlobalKeys) and g_ui is initialized
    // (base URL/timeout) — safe to back-fill any offline closes now.
@@ -567,7 +568,8 @@ int OnInit()
    // the already-guarded recompile/restart path.
    g_lastBar = 0;
    SyncAtrToActiveLane();
-   if(ShowVolumeProfile) g_volumeProfile.DrawOnEntry(0, 0, VpLookbackBars);
+   if(ShowVolumeProfile && g_entryPipeline.m_stage7.ShouldDrawChart())
+      g_volumeProfile.DrawOnEntry(0, 0, VpLookbackBars);
    g_srZones.Update();
    g_srBoxes.Redraw();
    if(g_registry.Active() != NULL) g_registry.Active().EnsurePainted();
@@ -649,6 +651,11 @@ void SyncPipelineToComponents()
       g_entryPipeline.m_stage6.TrendTrailWide15Atr(),
       g_entryPipeline.m_stage6.UseWaveEma21Reversal(),
       g_entryPipeline.m_stage6.UseWaveAtrCap());
+   g_entryPipeline.m_stage7.RefreshSnapshot();
+   g_trades.SetVolumeProfileGuard(
+      g_entryPipeline.m_stage7.UseNoPocAdds(),
+      g_entryPipeline.m_stage7.CurrentPoc());
+   g_uiSink.SetVolumeProfileDraw(g_entryPipeline.m_stage7.ShouldDrawChart());
   }
 
 void CheckContinuousEntry()
@@ -672,6 +679,12 @@ void CheckContinuousEntry()
    ENUM_SIGNAL sig = g_entryPipeline.m_stage4.m_srClearance.TrySignal(ctx);
    if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
      {
+      string vpWhy = "";
+      if(!g_entryPipeline.m_stage7.CheckEntry(sig, ctx.currentBid, true, vpWhy))
+        {
+         PrintFormat("XauAssistant: 🚫 S/R clearance %s blocked by Stage 7 VP: %s", SignalToString(sig), vpWhy);
+         return;
+        }
       bool opened = g_trades.OnSignal(sig, atrVal, ctx.stopPrice, true, FixedLots,
                                       false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true);
       if(opened)
@@ -693,6 +706,12 @@ void CheckContinuousEntry()
                     || active.ConditionStillTrue(bDir);
       if(g_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx))
         {
+         string vpWhy = "";
+         if(!g_entryPipeline.m_stage7.CheckEntry(reSig, ctx.currentBid, true, vpWhy))
+           {
+            PrintFormat("XauAssistant: 🚫 S/R breakout re-entry %s blocked by Stage 7 VP: %s", SignalToString(reSig), vpWhy);
+            return;
+           }
          bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl, true, FixedLots,
                                            false, (int)g_entryMode, 1.0, 0.0, "S/R breakout re-entry", true);
          if(reOpened)
@@ -709,6 +728,12 @@ void CheckContinuousEntry()
    ENUM_SIGNAL trendSig = g_entryPipeline.m_stage4.m_sameWave.TrySameWave(ctx, g_trades.LastExitTime());
    if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)
      {
+      string vpWhy = "";
+      if(!g_entryPipeline.m_stage7.CheckEntry(trendSig, ctx.currentBid, true, vpWhy))
+        {
+         PrintFormat("XauAssistant: 🚫 Same-wave re-entry %s blocked by Stage 7 VP: %s", SignalToString(trendSig), vpWhy);
+         return;
+        }
       bool trendOpened = g_trades.OnSignal(trendSig, atrVal, ctx.stopPrice, (g_entryMode == ENTRY_FIXED), FixedLots,
                                            false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true);
       if(trendOpened)
@@ -1410,7 +1435,7 @@ void ProcessBar()
    // confirm on this bar is judged against zones that include it.
    g_srZones.Update();
    g_srBoxes.Redraw();
-   if(ShowVolumeProfile && g_volumeProfile.AnchorMode() == VP_ANCHOR_RIGHT_MARGIN)
+   if(ShowVolumeProfile && g_entryPipeline.m_stage7.ShouldDrawChart() && g_volumeProfile.AnchorMode() == VP_ANCHOR_RIGHT_MARGIN)
       g_volumeProfile.DrawOnEntry(0, 0, VpLookbackBars);
 
    // Apply any pending remote strategy switch only at the bar boundary.
@@ -1533,13 +1558,23 @@ void ProcessBar()
          ENUM_SIGNAL flipSig = g_entryPipeline.m_stage3.EvaluateFlip(ctx, sig);
          if(flipSig == SIGNAL_BUY || flipSig == SIGNAL_SELL)
            {
-            opened = g_trades.OnSignal(flipSig, atrVal, ctx.stopPrice,
-                                       ctx.useFixedLots, FixedLots,
-                                       false, (int)g_entryMode,
-                                       active.RiskRatioMultiplier(),
-                                       ctx.lotsOverride, ctx.entryReason, true);
-            if(opened && active != NULL)
-               g_trades.SetActiveWave(active.WaveId());
+            string vpWhy = "";
+            if(!g_entryPipeline.m_stage7.CheckEntry(flipSig, ctx.currentBid, false, vpWhy))
+              {
+               active.OnEntryRejected(flipSig);
+               refusalReason = vpWhy;
+               PrintFormat("XauAssistant: 🚫 Primary %s blocked by Stage 7 VP: %s", SignalToString(flipSig), vpWhy);
+              }
+            else
+              {
+               opened = g_trades.OnSignal(flipSig, atrVal, ctx.stopPrice,
+                                          ctx.useFixedLots, FixedLots,
+                                          false, (int)g_entryMode,
+                                          active.RiskRatioMultiplier(),
+                                          ctx.lotsOverride, ctx.entryReason, true);
+               if(opened && active != NULL)
+                  g_trades.SetActiveWave(active.WaveId());
+              }
            }
          else if(ctx.refusalReason != "" && (sig == SIGNAL_BUY || sig == SIGNAL_SELL))
            {
@@ -1610,7 +1645,7 @@ void ProcessBar()
       g_alerts.Notify(refReport);
       return;
      }
-   if(ShowVolumeProfile)
+   if(ShowVolumeProfile && g_entryPipeline.m_stage7.ShouldDrawChart())
      {
       double entryP = (sig == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                                           : SymbolInfoDouble(_Symbol, SYMBOL_BID);
