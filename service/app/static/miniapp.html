@@ -11,15 +11,16 @@
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <style>
 :root {
-  --bg: #07090e;
+  --bg: #0b0e14;
   --bg-panel: rgba(13, 17, 26, 0.94);
-  --bg-card: rgba(18, 24, 38, 0.85);
+  --bg-card: rgba(18, 24, 38, 0.84);
   --border: rgba(255, 255, 255, 0.08);
   --border-gold: rgba(245, 197, 66, 0.35);
   --text-main: #f8fafc;
   --text-muted: #94a3b8;
-  --up: #10b981;
-  --down: #f43f5e;
+  --text-dim: #64748b;
+  --up: #26a69a;
+  --down: #ef5350;
   --accent: #f5c542;
   --amber: #f59e0b;
   --blue: #38bdf8;
@@ -29,12 +30,13 @@
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body {
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
 }
 body {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   background: var(--bg);
-  background-image: radial-gradient(circle at 10% 0%, rgba(245, 197, 66, 0.05) 0%, transparent 40%),
+  background-image: radial-gradient(circle at 10% 0%, rgba(245, 197, 66, 0.04) 0%, transparent 40%),
                     radial-gradient(circle at 90% 100%, rgba(56, 189, 248, 0.04) 0%, transparent 40%);
   color: var(--text-main);
   display: flex;
@@ -49,20 +51,20 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   flex: 0 0 auto;
-  z-index: 20;
+  z-index: 25;
 }
 .market-tabs {
   display: flex;
-  gap: 4px;
-  background: rgba(0,0,0,0.4);
+  gap: 3px;
+  background: rgba(0, 0, 0, 0.45);
   padding: 3px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid var(--border);
 }
 .market-btn {
@@ -70,13 +72,13 @@ body {
   border: 1px solid transparent;
   color: var(--text-muted);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   padding: 5px 10px;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.16s ease;
   white-space: nowrap;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 4px;
 }
@@ -84,7 +86,13 @@ body {
   background: rgba(245, 197, 66, 0.14);
   color: var(--accent);
   border-color: var(--border-gold);
-  box-shadow: 0 2px 8px rgba(245, 197, 66, 0.15);
+  box-shadow: 0 2px 10px rgba(245, 197, 66, 0.14);
+}
+.market-btn.btc.active {
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--blue);
+  border-color: rgba(56, 189, 248, 0.4);
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.14);
 }
 #priceRow {
   display: flex;
@@ -97,11 +105,11 @@ body {
   flex-direction: column;
   align-items: flex-end;
 }
-.price-col .lbl { font-size: 8px; color: var(--text-muted); font-weight: 700; letter-spacing: 0.05em; }
+.price-col .lbl { font-size: 8px; color: var(--text-dim); font-weight: 800; letter-spacing: 0.05em; }
 .price-col .val { color: var(--text-main); font-weight: 700; font-family: 'JetBrains Mono', monospace; font-size: 11px; }
 #dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--down);
   flex: 0 0 auto;
@@ -109,19 +117,21 @@ body {
 }
 #dot.online {
   background: var(--up);
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+  box-shadow: 0 0 8px rgba(38, 166, 154, 0.8);
 }
 
-/* 2. Account Strip */
+/* 2. Compact Account & Live VP Strip */
 #accountStrip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 10px;
-  background: rgba(10, 14, 22, 0.95);
+  gap: 6px;
+  padding: 5px 10px;
+  background: rgba(10, 14, 22, 0.96);
   border-bottom: 1px solid var(--border);
   font-size: 11px;
   flex: 0 0 auto;
+  z-index: 22;
 }
 .acc-metric {
   display: flex;
@@ -130,9 +140,9 @@ body {
 }
 .acc-lbl {
   font-size: 8px;
-  color: var(--text-muted);
+  color: var(--text-dim);
   font-weight: 800;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 .acc-val {
   font-family: 'JetBrains Mono', monospace;
@@ -140,60 +150,125 @@ body {
   color: var(--text-main);
   font-size: 11px;
 }
-.profit-pos { color: var(--up) !important; }
-.profit-neg { color: var(--down) !important; }
+.profit-pos { color: #34d399 !important; }
+.profit-neg { color: #f87171 !important; }
+.acc-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .acc-pill {
   font-size: 9px;
   font-weight: 800;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(16, 185, 129, 0.15);
-  color: var(--up);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(38, 166, 154, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(38, 166, 154, 0.35);
 }
+.vp-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+  letter-spacing: 0.03em;
+  background: rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+.vp-badge.high { background: rgba(16, 185, 129, 0.15); color: #34d399; border-color: rgba(16, 185, 129, 0.4); }
+.vp-badge.med  { background: rgba(245, 197, 66, 0.14); color: #f5c542; border-color: rgba(245, 197, 66, 0.38); }
+.vp-badge.low  { background: rgba(100, 116, 139, 0.18); color: #94a3b8; border-color: rgba(148, 163, 184, 0.3); }
 
-/* 3. Primary View Nav (Cockpit vs Deals) */
+/* 3. Primary View Nav (Chart <-> Trades Toggle) */
 #viewTabs {
   display: flex;
   background: rgba(11, 15, 24, 0.98);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
+  z-index: 21;
 }
 .view-btn {
   flex: 1;
   text-align: center;
-  padding: 8px 12px;
-  font-size: 12px;
-  font-weight: 700;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  font-weight: 800;
   color: var(--text-muted);
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.16s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 .view-btn.active {
   color: var(--accent);
   border-bottom-color: var(--accent);
-  background: rgba(245, 197, 66, 0.04);
+  background: rgba(245, 197, 66, 0.05);
+}
+.view-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+}
+.view-badge.has-open {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
 }
 
-/* Panels */
-.panel {
-  display: none;
+/* Smooth Vertical Stage (Matches localhost:9000 Vertical Shift) */
+#miniStage {
   flex: 1 1 auto;
   min-height: 0;
-  flex-direction: column;
+  position: relative;
+  overflow: hidden;
 }
-.panel.active { display: flex; }
+.panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  will-change: transform, opacity;
+}
+#chartPanel {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+#chartPanel:not(.active) {
+  transform: translateY(104%);
+  opacity: 0;
+  pointer-events: none;
+}
+#tradesPanel {
+  transform: translateY(-104%);
+  opacity: 0;
+  pointer-events: none;
+}
+#tradesPanel.active {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
 
-/* 4. Chart Toolbar (M5 & M15 ONLY + Indicator Toggles) */
+/* 4. Chart Toolbar (M5 & M15 + MT5-Matched Overlays: VP, SR, RR, P, Expand) */
 #chartToolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 5px 10px;
-  background: rgba(13, 17, 26, 0.90);
+  background: rgba(11, 14, 20, 0.96);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
 }
@@ -202,33 +277,32 @@ body {
   gap: 4px;
 }
 .tf-btn {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 4px 10px;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 9px;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.12s ease;
 }
 .tf-btn.active {
   background: var(--accent);
-  color: #07090e;
+  color: #0b0e14;
   border-color: var(--accent);
-  font-weight: 800;
 }
 .tool-group {
   display: flex;
   gap: 4px;
 }
 .tool-btn {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border);
   color: var(--text-muted);
   font-size: 10px;
-  font-weight: 700;
-  padding: 4px 7px;
+  font-weight: 800;
+  padding: 3px 7px;
   border-radius: 5px;
   cursor: pointer;
   transition: all 0.12s ease;
@@ -236,7 +310,12 @@ body {
 .tool-btn.active {
   background: rgba(56, 189, 248, 0.15);
   color: var(--blue);
-  border-color: var(--blue);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+.tool-btn.vp-btn.active {
+  background: rgba(245, 197, 66, 0.15);
+  color: var(--accent);
+  border-color: rgba(245, 197, 66, 0.45);
 }
 
 /* Chart Canvas Wrapper */
@@ -250,51 +329,78 @@ body {
   width: 100%;
   height: 100%;
 }
-#rrCanvas {
+#vpCanvas, #rrCanvas {
   position: absolute;
   top: 0; left: 0;
   width: 100%; height: 100%;
   pointer-events: none;
-  z-index: 3;
 }
-#legend {
+#vpCanvas { z-index: 2; }
+#rrCanvas { z-index: 3; }
+
+/* MT5-Matched Ultra-Compact 1-Line Institutional HUD Pill */
+#mt5Hud {
   position: absolute;
-  top: 6px; left: 8px;
-  background: rgba(7, 9, 14, 0.75);
-  border: 1px solid var(--border);
+  top: 8px;
+  left: 8px;
+  max-width: calc(100% - 76px);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(15, 19, 29, 0.90);
+  border: 1px solid rgba(66, 78, 102, 0.55);
+  border-left: 3px solid #38bdf8;
   border-radius: 6px;
-  padding: 4px 7px;
-  font-size: 9px;
+  padding: 4px 10px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
   font-weight: 700;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  color: #cbd5e1;
+  z-index: 5;
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+#mt5Hud.is-buy  { border-left-color: #1e90ff; }
+#mt5Hud.is-sell { border-left-color: #ff4500; }
+#mt5Hud.is-pos  { border-left-color: #26a69a; color: #34d399; }
+#mt5Hud.is-neg  { border-left-color: #ef5350; color: #f87171; }
+
+/* Compact inline indicator key (bottom-left of chart, super subtle) */
+#chartKey {
+  position: absolute;
+  bottom: 28px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(11, 14, 20, 0.65);
+  font-size: 8.5px;
+  font-weight: 700;
+  color: rgba(148, 163, 184, 0.8);
   z-index: 4;
   pointer-events: none;
-  backdrop-filter: blur(8px);
 }
-.legend-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-.legend-swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  flex: 0 0 auto;
-}
-.legend-ht { background: linear-gradient(90deg, #10b981 50%, #f43f5e 50%); }
+.ck-item { display: inline-flex; align-items: center; gap: 3px; }
+.ck-dot  { width: 6px; height: 2px; border-radius: 1px; display: inline-block; }
 
-/* 5. Active Positions Deck */
+/* 5. Active Positions Deck (Auto-hides empty box so chart gets max height on mobile!) */
 #posSection {
   background: var(--bg-panel);
   border-top: 1px solid var(--border);
   padding: 6px 10px;
   flex: 0 0 auto;
-  max-height: 130px;
+  max-height: 118px;
   overflow-y: auto;
+}
+#posSection.is-flat {
+  display: none;
 }
 .section-head {
   display: flex;
@@ -765,30 +871,33 @@ body {
 <!-- 1. Market Tabs Header & Live Rates -->
 <div id="header">
   <div class="market-tabs">
-    <button type="button" class="market-btn active" id="btnGold" onclick="switchAsset('XAUUSD')">🥇 Gold</button>
-    <button type="button" class="market-btn" id="btnBtc" onclick="switchAsset('BTCUSD')">₿ Bitcoin</button>
+    <button type="button" class="market-btn gold active" id="btnGold" onclick="switchAsset('XAUUSD')">🥇 XAU</button>
+    <button type="button" class="market-btn btc" id="btnBtc" onclick="switchAsset('BTCUSD')">₿ BTC</button>
   </div>
   <div id="priceRow">
     <div class="price-col"><span class="lbl">BID</span><span class="val" id="bidVal">—</span></div>
     <div class="price-col"><span class="lbl">ASK</span><span class="val" id="askVal">—</span></div>
-    <div class="price-col"><span class="lbl">SPREAD</span><span class="val" id="spreadVal">—</span></div>
+    <div class="price-col"><span class="lbl">SPR</span><span class="val" id="spreadVal">—</span></div>
   </div>
   <span id="dot" class="online" title="Connection status"></span>
 </div>
 
 <!-- 2. Account Strip -->
 <div id="accountStrip">
-  <div class="acc-metric"><span class="acc-lbl">EQUITY</span><span class="acc-val" id="accEquity">—</span></div>
-  <div class="acc-metric"><span class="acc-lbl">BALANCE</span><span class="acc-val" id="accBalance">—</span></div>
+  <div class="acc-metric"><span class="acc-lbl">EQ</span><span class="acc-val" id="accEquity">—</span></div>
+  <div class="acc-metric"><span class="acc-lbl">BAL</span><span class="acc-val" id="accBalance">—</span></div>
   <div class="acc-metric"><span class="acc-lbl">P/L</span><span class="acc-val" id="accFloating">—</span></div>
-  <div class="acc-pill" id="modePill">AUTO</div>
+  <span class="acc-pill" id="modePill">AUTO</span>
 </div>
 
 <!-- 3. Primary View Nav -->
 <div id="viewTabs">
   <button type="button" class="view-btn active" id="tabChart" onclick="selectTab('chart')">📈 Chart</button>
-  <button type="button" class="view-btn" id="tabTrades" onclick="selectTab('trades')">📋 Trades</button>
+  <button type="button" class="view-btn" id="tabTrades" onclick="selectTab('trades')">📋 Trades <span class="view-badge" id="tabOpenBadge">0</span></button>
 </div>
+
+<!-- Stage: Smooth Vertical Swap Between Chart & Trades (Zero Page Scroll) -->
+<div id="miniStage">
 
 <!-- 4. Chart Panel -->
 <div id="chartPanel" class="panel active">
@@ -798,10 +907,11 @@ body {
       <button type="button" class="tf-btn" id="tfM5" onclick="selectTf('M5')">M5</button>
       <button type="button" class="tf-btn active" id="tfM15" onclick="selectTf('M15')">M15</button>
     </div>
-    <!-- Indicator & Overlay Toggles -->
+    <!-- Indicator & Overlay Toggles (MT5-Matched: VP, SR, RR, P, Expand) -->
     <div class="tool-group">
-      <button type="button" id="btnSr" class="tool-btn active" onclick="toggleSr()" title="SR">SR</button>
-      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="RR">RR</button>
+      <button type="button" id="btnVp" class="tool-btn vp-btn active" onclick="toggleVp()" title="Volume Profile">VP</button>
+      <button type="button" id="btnSr" class="tool-btn active" onclick="toggleSr()" title="Support & Resistance">SR</button>
+      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade Box (R/R)">RR</button>
       <button type="button" id="previewBtn" class="tool-btn" onclick="togglePreview()" title="Preview">P</button>
       <button type="button" id="btnExpand" class="tool-btn" onclick="toggleFullscreen()" title="Expand">⛶</button>
     </div>
@@ -811,17 +921,21 @@ body {
     <div id="offlineBanner">Offline</div>
     <button type="button" id="btnCloseExpand" onclick="toggleFullscreen()" title="Restore">✕</button>
     <div id="chart"></div>
+    <canvas id="vpCanvas"></canvas>
     <canvas id="rrCanvas"></canvas>
-    <div id="legend">
-      <div class="legend-row"><span class="legend-swatch legend-ht"></span>HalfTrend</div>
-      <div class="legend-row"><span class="legend-swatch" style="background:#888888"></span>EMA9/21</div>
-      <div class="legend-row"><span class="legend-swatch" style="background:#f5c542"></span><span id="legend-trade-ema">EMA50</span></div>
-      <div class="legend-row"><span class="legend-swatch" style="background:#a78bfa"></span>EMA200</div>
+    <!-- MT5-Matched Ultra-Compact 1-Line Institutional HUD Pill -->
+    <div id="mt5Hud">iziGold15 · syncing…</div>
+    <!-- Subtle Indicator Key -->
+    <div id="chartKey">
+      <span class="ck-item"><span class="ck-dot" style="background:linear-gradient(90deg,#1e90ff 50%,#ff4500 50%)"></span>HT</span>
+      <span class="ck-item"><span class="ck-dot" style="background:#3d8da1"></span>E21</span>
+      <span class="ck-item"><span class="ck-dot" style="background:#f5c542"></span><span id="legend-trade-ema">E55</span></span>
+      <span class="ck-item"><span class="ck-dot" style="background:#9b72cf"></span>E200</span>
     </div>
   </div>
 
-  <!-- Positions Deck -->
-  <div id="posSection">
+  <!-- Positions Deck (auto-hidden when FLAT so chart uses 100% height) -->
+  <div id="posSection" class="is-flat">
     <div class="section-head">
       <span class="section-title" id="posSectionTitle">POSITIONS</span>
       <div class="section-actions">
@@ -869,6 +983,8 @@ body {
   <div id="dealsFeed" class="deals-feed">
     <div class="flat-state" style="padding: 24px 0;">Loading…</div>
   </div>
+</div>
+
 </div>
 
 <!-- 6. Docked Direct Trading Deck -->
@@ -943,20 +1059,19 @@ body {
       </div>
       <div class="menu-pane" id="mPaneVocab">
         <div class="vocab-list">
-          <div class="vocab-row"><span class="vocab-key">SR</span><span class="vocab-val">Walls</span></div>
-          <div class="vocab-row"><span class="vocab-key">RR</span><span class="vocab-val">Box</span></div>
-          <div class="vocab-row"><span class="vocab-key">P</span><span class="vocab-val">Preview</span></div>
-          <div class="vocab-row"><span class="vocab-key">FLAT</span><span class="vocab-val">Close</span></div>
-          <div class="vocab-row"><span class="vocab-key">AUTO</span><span class="vocab-val">Automatic</span></div>
-          <div class="vocab-row"><span class="vocab-key">MANUAL</span><span class="vocab-val">Confirm</span></div>
-          <div class="vocab-row"><span class="vocab-key">/status</span><span class="vocab-val">Telemetry</span></div>
-          <div class="vocab-row"><span class="vocab-key">/mode</span><span class="vocab-val">Switch</span></div>
-          <div class="vocab-row"><span class="vocab-key">/pause</span><span class="vocab-val">Stop</span></div>
-          <div class="vocab-row"><span class="vocab-key">/resume</span><span class="vocab-val">Start</span></div>
-          <div class="vocab-row"><span class="vocab-key">/trade</span><span class="vocab-val">Order</span></div>
-          <div class="vocab-row"><span class="vocab-key">/config</span><span class="vocab-val">Rules</span></div>
-          <div class="vocab-row"><span class="vocab-key">/stats</span><span class="vocab-val">Metrics</span></div>
-          <div class="vocab-row"><span class="vocab-key">/history</span><span class="vocab-val">Deals</span></div>
+          <div class="vocab-row"><span class="vocab-key">VP</span><span class="vocab-val">Volume Profile (VAH / POC / VAL)</span></div>
+          <div class="vocab-row"><span class="vocab-key">VP HIGH</span><span class="vocab-val">Outside VA / LVN — full adds (0.05/0.10)</span></div>
+          <div class="vocab-row"><span class="vocab-key">VP MED</span><span class="vocab-val">Trend side of POC — half adds (0.03/0.05)</span></div>
+          <div class="vocab-row"><span class="vocab-key">VP LOW</span><span class="vocab-val">HVN / fighting POC — adds locked + peel</span></div>
+          <div class="vocab-row"><span class="vocab-key">SR</span><span class="vocab-val">Battleground S/R Walls (H4 / H1 / M15)</span></div>
+          <div class="vocab-row"><span class="vocab-key">RR</span><span class="vocab-val">Live Trade Box (Entry / SL / TP)</span></div>
+          <div class="vocab-row"><span class="vocab-key">P</span><span class="vocab-val">Target Preview</span></div>
+          <div class="vocab-row"><span class="vocab-key">FLAT</span><span class="vocab-val">Close All Positions</span></div>
+          <div class="vocab-row"><span class="vocab-key">AUTO</span><span class="vocab-val">Automated EA Execution</span></div>
+          <div class="vocab-row"><span class="vocab-key">MANUAL</span><span class="vocab-val">Confirm via Telegram</span></div>
+          <div class="vocab-row"><span class="vocab-key">/status</span><span class="vocab-val">Live Telemetry</span></div>
+          <div class="vocab-row"><span class="vocab-key">/pipeline</span><span class="vocab-val">Toggle Stages 1–7</span></div>
+          <div class="vocab-row"><span class="vocab-key">/report</span><span class="vocab-val">Today / Week / Month P/L</span></div>
         </div>
       </div>
     </div>
@@ -976,10 +1091,16 @@ body {
   var currentTab = "chart";
   var _histSeq = 0;
 
+  var _vpWanted = true;
   var _srWanted = true;
   var _rrWanted = true;
   var _lastBasketData = null;
   var _lastCandles = [];
+  var _lastRawCandles = [];
+  var _lastVpSnap = null;
+  var _lastWaveDir = "NONE";
+  var _lastActiveLane = "iziGold15";
+  var _lastLivePrice = 0;
   var _lastSrZones = null;
   var _cachedDeals = [];
 
@@ -1041,6 +1162,7 @@ body {
 
   function setIndicatorSeriesData(body, idxMap, times) {
     var e9 = [], e21 = [], e55 = [], e200 = [], ht = [];
+    var lastHtTrend = -1;
     for (var i = 0; i < idxMap.length; i++) {
       var orig = idxMap[i], t = times[i];
       var v9 = arrAt(body.ema9, orig);
@@ -1054,15 +1176,217 @@ body {
       var htPt = arrAt(body.halftrend, orig);
       if (htPt && isNumeric(htPt.v) && (htPt.trend === 0 || htPt.trend === 1)) {
         ht.push({ time: t, value: htPt.v, color: htPt.trend === 0 ? HT_UP_COLOR : HT_DOWN_COLOR });
+        lastHtTrend = htPt.trend;
       } else {
         ht.push({ time: t });
       }
     }
-    try { if (ema9Series) ema9Series.setData(e9); } catch (e) {}
+    _lastWaveDir = (lastHtTrend === 0) ? "BUY" : ((lastHtTrend === 1) ? "SELL" : "NONE");
     try { if (ema21Series) ema21Series.setData(e21); } catch (e) {}
     try { if (ema55Series) ema55Series.setData(e55); } catch (e) {}
     try { if (ema200Series) ema200Series.setData(e200); } catch (e) {}
     try { if (htSeries) htSeries.setData(ht); } catch (e) {}
+  }
+
+  // ---- MT5-Matched Volume Profile (100 closed bars, 28 bins, 70% VA) & Real-Time Energy ----
+  function computeVolumeProfile(rawCandles, lookback, bins, vaPct) {
+    lookback = lookback || 100;
+    bins = bins || 28;
+    vaPct = vaPct || 0.70;
+    if (!Array.isArray(rawCandles) || rawCandles.length < 22) return null;
+    // Prior `lookback` closed bars (excluding forming last bar to match MT5 shift 1..100)
+    var end = rawCandles.length - 1;
+    var start = Math.max(0, end - lookback);
+    var sl = rawCandles.slice(start, end);
+    if (sl.length < 20) return null;
+
+    var maxP = -Infinity, minP = Infinity, totalVol = 0;
+    for (var i = 0; i < sl.length; i++) {
+      var b = sl[i];
+      if (!b || !isNumeric(b.h) || !isNumeric(b.l)) continue;
+      if (b.h > maxP) maxP = b.h;
+      if (b.l < minP) minP = b.l;
+      var v = (isNumeric(b.v) && b.v > 0) ? b.v : 1;
+      totalVol += v;
+    }
+    if (!isFinite(maxP) || !isFinite(minP) || maxP <= minP || totalVol <= 0) return null;
+    var binSize = (maxP - minP) / bins;
+    if (binSize <= 0) return null;
+
+    var binVol = new Array(bins);
+    for (var k = 0; k < bins; k++) binVol[k] = 0;
+
+    for (var j = 0; j < sl.length; j++) {
+      var c = sl[j];
+      var vol = (isNumeric(c.v) && c.v > 0) ? c.v : 1;
+      var sb = Math.max(0, Math.min(bins - 1, Math.floor((c.l - minP) / binSize)));
+      var eb = Math.max(0, Math.min(bins - 1, Math.floor((c.h - minP) / binSize)));
+      var span = Math.max(1, eb - sb + 1);
+      var vpb = vol / span;
+      for (var bi = sb; bi <= eb; bi++) binVol[bi] += vpb;
+    }
+
+    var pocBin = 0, maxBinVol = binVol[0], sumBins = binVol[0];
+    for (var m = 1; m < bins; m++) {
+      sumBins += binVol[m];
+      if (binVol[m] > maxBinVol) { maxBinVol = binVol[m]; pocBin = m; }
+    }
+    var avgBinVol = sumBins / bins;
+    var poc = minP + (pocBin + 0.5) * binSize;
+
+    var targetVol = totalVol * vaPct;
+    var curVol = binVol[pocBin];
+    var lo = pocBin, hi = pocBin;
+    while (curVol < targetVol && (lo > 0 || hi < bins - 1)) {
+      var nlo = lo > 0 ? binVol[lo - 1] : -1;
+      var nhi = hi < bins - 1 ? binVol[hi + 1] : -1;
+      if (nhi >= nlo && hi < bins - 1) { hi++; curVol += binVol[hi]; }
+      else if (lo > 0) { lo--; curVol += binVol[lo]; }
+      else break;
+    }
+    return {
+      minP: minP, maxP: maxP, binSize: binSize, bins: bins,
+      binVol: binVol, maxBinVol: maxBinVol, avgBinVol: avgBinVol,
+      pocBin: pocBin, loBin: lo, hiBin: hi,
+      poc: poc, val: minP + lo * binSize, vah: minP + (hi + 1) * binSize
+    };
+  }
+
+  function evalVpEnergy(snap, dir, px) {
+    if (!snap || !isNumeric(px) || px <= 0 || (dir !== "BUY" && dir !== "SELL")) return "";
+    var bi = Math.max(0, Math.min(snap.bins - 1, Math.floor((px - snap.minP) / snap.binSize)));
+    var dens = snap.avgBinVol > 0 ? (snap.binVol[bi] / snap.avgBinVol) : 1.0;
+    var outside = (dir === "BUY") ? (px > snap.vah) : (px < snap.val);
+    var onTrendPoc = (dir === "BUY") ? (px >= snap.poc) : (px <= snap.poc);
+    if (dens > 1.50) return "LOW";
+    if (!outside && !onTrendPoc) return "LOW";
+    if (outside || dens <= 0.85) return "HIGH";
+    return "MED";
+  }
+
+  function renderVolumeProfile() {
+    var canvas = document.getElementById("vpCanvas");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    var dpr = window.devicePixelRatio || 1;
+    var rect = canvas.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    if (!_vpWanted || !series || !chart || !_lastVpSnap) return;
+    var snap = _lastVpSnap;
+    var w = rect.width;
+    var h = rect.height;
+    // Leave right price scale axis clear (~56px on right)
+    var axisW = 58;
+    var plotRight = Math.max(60, w - axisW);
+    var histMaxW = Math.min(64, Math.max(32, Math.round(plotRight * 0.14)));
+
+    // 1. Right-docked monochrome institutional slate/graphite histogram + amber POC bar
+    for (var b = 0; b < snap.bins; b++) {
+      if (snap.binVol[b] <= 0 || snap.maxBinVol <= 0) continue;
+      var pLo = snap.minP + b * snap.binSize;
+      var pHi = pLo + snap.binSize;
+      var yTop = series.priceToCoordinate(pHi);
+      var yBot = series.priceToCoordinate(pLo);
+      if (yTop == null || yBot == null) continue;
+      var barH = Math.max(1.5, Math.abs(yBot - yTop) - 1);
+      var y0 = Math.min(yTop, yBot);
+      if (y0 + barH < 0 || y0 > h) continue;
+      var barW = Math.max(2, (snap.binVol[b] / snap.maxBinVol) * histMaxW);
+      var x0 = plotRight - barW - 2;
+      if (b === snap.pocBin) {
+        ctx.fillStyle = "rgba(245, 158, 11, 0.72)";
+      } else if (b >= snap.loBin && b <= snap.hiBin) {
+        ctx.fillStyle = "rgba(148, 163, 184, 0.34)";
+      } else {
+        ctx.fillStyle = "rgba(71, 85, 105, 0.24)";
+      }
+      ctx.fillRect(x0, y0, barW, barH);
+    }
+
+    // 2. VAH / POC / VAL Rails (matching MT5 unified slate-blue VA + amber POC, clean text tags)
+    var vaClr = "rgba(100, 149, 200, 0.75)";
+    var pocClr = "rgba(245, 158, 11, 0.88)";
+    var rails = [
+      { price: snap.vah, color: vaClr, dash: [4, 4], width: 1.2, label: (_lastWaveDir === "BUY") ? "VAH > BUY" : "VAH" },
+      { price: snap.poc, color: pocClr, dash: [], width: 1.5, label: "POC" },
+      { price: snap.val, color: vaClr, dash: [4, 4], width: 1.2, label: (_lastWaveDir === "SELL") ? "VAL < SELL" : "VAL" }
+    ];
+    ctx.font = '700 9px "JetBrains Mono", monospace';
+    ctx.textBaseline = "bottom";
+    ctx.textAlign = "right";
+    for (var r = 0; r < rails.length; r++) {
+      var rl = rails[r];
+      var y = series.priceToCoordinate(rl.price);
+      if (y == null || y < 8 || y > h - 8) continue;
+      ctx.strokeStyle = rl.color;
+      ctx.lineWidth = rl.width;
+      if (ctx.setLineDash) ctx.setLineDash(rl.dash);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(plotRight, y);
+      ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+      ctx.fillStyle = rl.color;
+      ctx.fillText(rl.label, plotRight - 4, y - 2);
+    }
+  }
+
+  function updateMt5Hud() {
+    var hud = document.getElementById("mt5Hud");
+    var stripVp = document.getElementById("vpStripBadge");
+    var px = _lastLivePrice;
+    if (!px && _lastCandles.length) px = _lastCandles[_lastCandles.length - 1].close;
+    var lane = _lastActiveLane || (currentSymbol === "BTCUSD" ? (currentTf === "M5" ? "iziBit5" : "iziBit15") : (currentTf === "M5" ? "iziGold5" : "iziGold15"));
+
+    var dirForVp = _lastWaveDir;
+    var openCount = Array.isArray(_livePositions) ? _livePositions.length : 0;
+    if (openCount > 0) {
+      dirForVp = String(_livePositions[0].direction || _lastWaveDir).toUpperCase();
+    }
+    var vpE = evalVpEnergy(_lastVpSnap, dirForVp, px);
+
+    if (stripVp) {
+      stripVp.textContent = vpE ? ("VP " + vpE) : "VP —";
+      stripVp.className = "vp-badge" + (vpE ? (" " + vpE.toLowerCase()) : "");
+    }
+    if (!hud) return;
+
+    hud.className = "";
+    if (openCount > 0) {
+      var totalLots = 0, totalPl = 0;
+      var oldest = _livePositions[0];
+      for (var i = 0; i < _livePositions.length; i++) {
+        var p = _livePositions[i];
+        totalLots += Number(p.lots || 0);
+        totalPl += Number(p.profit || 0);
+      }
+      var dir = String(oldest.direction || "BUY").toUpperCase();
+      var entry = Number(oldest.entry || oldest.open_price || 0);
+      var sl = Number(oldest.sl || 0);
+      var slState = "SL";
+      if (entry > 0 && sl > 0) {
+        var tol = (currentSymbol === "BTCUSD") ? 18 : 0.6;
+        if ((dir === "BUY" && sl > entry + tol) || (dir === "SELL" && sl < entry - tol)) slState = "TRAIL";
+        else if (Math.abs(sl - entry) <= tol) slState = "BE";
+      }
+      var rStr = "";
+      if (entry > 0 && sl > 0 && px > 0 && Math.abs(entry - sl) > 0) {
+        var rVal = ((dir === "BUY") ? (px - entry) : (entry - px)) / Math.abs(entry - sl);
+        rStr = "  " + (rVal >= 0 ? "+" : "") + rVal.toFixed(2) + "R";
+      }
+      var vpSfx = vpE ? ("  VP:" + vpE) : "";
+      hud.textContent = lane + " · " + dir + " " + totalLots.toFixed(2) + " (" + openCount + ")" + rStr + "  " + fmtMoney(totalPl) + "  [" + slState + "]" + vpSfx;
+      hud.classList.add(totalPl >= 0 ? "is-pos" : "is-neg");
+    } else if (_lastWaveDir === "BUY" || _lastWaveDir === "SELL") {
+      hud.textContent = lane + " · WAVE " + _lastWaveDir + (vpE ? (" · VP " + vpE) : " · scanning");
+      hud.classList.add(_lastWaveDir === "BUY" ? "is-buy" : "is-sell");
+    } else {
+      hud.textContent = lane + " · FLAT — waiting for flip";
+    }
   }
 
   function clearSrOutlines() {
@@ -1345,6 +1669,13 @@ body {
       }
     });
 
+    var posSection = document.getElementById("posSection");
+    var tabOpenBadge = document.getElementById("tabOpenBadge");
+    if (posSection) posSection.classList.toggle("is-flat", valid.length === 0);
+    if (tabOpenBadge) {
+      tabOpenBadge.textContent = valid.length;
+      tabOpenBadge.classList.toggle("has-open", valid.length > 0);
+    }
     if (valid.length === 0) {
       if (closeAllBtn) closeAllBtn.style.display = "none";
       if (posListEl) {
@@ -1352,6 +1683,8 @@ body {
       }
       _lastBasketData = null;
       renderRiskRewardTool();
+      updateMt5Hud();
+      resizeChart();
       return;
     }
 
@@ -1392,6 +1725,8 @@ body {
       tp_ratio: 0.5
     };
     renderRiskRewardTool();
+    updateMt5Hud();
+    resizeChart();
   }
 
   // ---- Deals & History Rendering (Baskets + Raw Log + Open) ----
@@ -1444,7 +1779,7 @@ body {
           '<div class="deal-head">' +
             '<div style="display:flex;align-items:center;">' +
               '<span class="deal-dir-badge ' + dirCls + '">OPEN ' + dir + ' ' + Number(p.lots || 0).toFixed(2) + '</span>' +
-              '<span class="deal-time">' + currentSymbol + ' · ' + _localHm(p.open_time) + '</span>' +
+              '<span class="deal-time">' + (p.symbol || currentSymbol) + ' · ' + _localHm(p.open_time) + '</span>' +
             '</div>' +
             '<div class="deal-pl ' + plCls + '">' + fmtMoney(pl) + '</div>' +
           '</div>' +
@@ -1583,7 +1918,7 @@ body {
     var lines = ["symbol,day,time,direction,lots,entry,exit,pl,session,reason,strategy_id"];
     _cachedDeals.forEach(function (d) {
       lines.push([
-        currentSymbol,
+        d.symbol || currentSymbol,
         d.day || "",
         d.time || "",
         d.direction || "",
@@ -1657,11 +1992,13 @@ body {
         if (!data || data.symbol !== currentSymbol) return;
         if (isNumeric(data.price)) {
           var px = data.price;
+          _lastLivePrice = px;
           var sp = isNumeric(data.spread_points) ? data.spread_points : 0.20;
           if (bidEl) bidEl.textContent = px.toFixed(2);
           if (askEl) askEl.textContent = (px + sp).toFixed(2);
           if (spreadEl) spreadEl.textContent = sp.toFixed(1);
         }
+        if (data.active_strategy) _lastActiveLane = data.active_strategy;
         _updateFormingCandle(data.bar || null, data.price);
         var eqEl = document.getElementById("accEquity");
         var balEl = document.getElementById("accBalance");
@@ -1677,6 +2014,7 @@ body {
         }
         if (modeEl && data.mode) modeEl.textContent = data.mode.toUpperCase();
         renderPositions(data.positions || []);
+        updateMt5Hud();
       })
       .catch(function () {});
   }
@@ -1698,15 +2036,18 @@ body {
       .then(function (body) {
         if (seq !== _histSeq || reqSym !== currentSymbol || reqTf !== currentTf) return;
         if (!body || !Array.isArray(body.candles)) return;
-        var rows = [], times = [], idxMap = [];
+        var rows = [], rawRows = [], times = [], idxMap = [];
         for (var i = 0; i < body.candles.length; i++) {
           if (!isValidCandle(body.candles[i])) continue;
           var lw = toLwCandle(body.candles[i]);
           rows.push(lw);
+          rawRows.push(body.candles[i]);
           times.push(lw.time);
           idxMap.push(i);
         }
         _lastCandles = rows;
+        _lastRawCandles = rawRows;
+        _lastVpSnap = computeVolumeProfile(rawRows, 100, 28, 0.70);
         currentChart = body.chart || currentChart;
         latestPreview = body.preview || null;
 
@@ -1715,16 +2056,23 @@ body {
         setSrZones(body.sr_zones, rows, currentChart);
 
         var leg = document.getElementById("legend-trade-ema");
-        if (leg) leg.textContent = currentTf === "M15" ? "EMA50" : "EMA55";
+        if (leg) leg.textContent = "E55";
 
         if (!keepZoom) {
           try { chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
           resizeChart();
           requestAnimationFrame(function () {
-            setTimeout(function () { zoomToRecentCandles(65, 6); }, 50);
+            setTimeout(function () {
+              zoomToRecentCandles(65, 12);
+              renderVolumeProfile();
+              renderRiskRewardTool();
+              updateMt5Hud();
+            }, 50);
           });
         } else {
+          renderVolumeProfile();
           renderRiskRewardTool();
+          updateMt5Hud();
         }
       })
       .catch(function () {});
@@ -1770,18 +2118,24 @@ body {
     if (spreadEl) spreadEl.textContent = "—";
 
     _lastCandles = [];
+    _lastRawCandles = [];
+    _lastVpSnap = null;
+    _lastWaveDir = "NONE";
+    _lastLivePrice = 0;
+    _lastActiveLane = (sym === "BTCUSD") ? (currentTf === "M5" ? "iziBit5" : "iziBit15") : (currentTf === "M5" ? "iziGold5" : "iziGold15");
     _lastBasketData = null;
     latestPreview = null;
     clearLines();
     clearSrOutlines();
     try { if (series) series.setData([]); } catch (e) {}
-    try { if (ema9Series) ema9Series.setData([]); } catch (e) {}
     try { if (ema21Series) ema21Series.setData([]); } catch (e) {}
     try { if (ema55Series) ema55Series.setData([]); } catch (e) {}
     try { if (ema200Series) ema200Series.setData([]); } catch (e) {}
     try { if (htSeries) htSeries.setData([]); } catch (e) {}
     try { if (chart) chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
+    renderVolumeProfile();
     renderRiskRewardTool();
+    updateMt5Hud();
 
     showToast(sym === "BTCUSD" ? "₿ Bitcoin" : "🥇 Gold");
 
@@ -1866,14 +2220,23 @@ body {
     if (tab === "chart") {
       setTimeout(function () {
         resizeChart();
-        zoomToRecentCandles(65, 6);
-      }, 50);
+        zoomToRecentCandles(65, 12);
+        renderVolumeProfile();
+        renderRiskRewardTool();
+      }, 60);
     } else {
       loadDeals(currentSymbol);
     }
   }
 
   // ---- Overlay Toggles ----
+  function toggleVp() {
+    _vpWanted = !_vpWanted;
+    var btn = document.getElementById("btnVp");
+    if (btn) btn.classList.toggle("active", _vpWanted);
+    renderVolumeProfile();
+  }
+
   function toggleSr() {
     _srWanted = !_srWanted;
     var btn = document.getElementById("btnSr");
@@ -1905,7 +2268,16 @@ body {
   }
 
   function applyChartSeries(chartSpec) {
-    // Compatibility stub for legacy chart test hooks
+    if (!chartSpec || !chartSpec.series) return;
+    var s = chartSpec.series;
+    try {
+      if (ema21Series && s.ema21 && s.ema21.color) {
+        ema21Series.applyOptions({ color: s.ema21.color, lineWidth: s.ema21.width || 1 });
+      }
+      if (ema55Series && s.ema_trade && s.ema_trade.color) {
+        ema55Series.applyOptions({ color: s.ema_trade.color, lineWidth: s.ema_trade.width || 2 });
+      }
+    } catch (e) {}
   }
 
   function togglePreview() {
@@ -1926,7 +2298,9 @@ body {
     if (btn) btn.classList.toggle("active", isExp);
     setTimeout(function () {
       resizeChart();
-      zoomToRecentCandles(65, 6);
+      zoomToRecentCandles(65, 12);
+      renderVolumeProfile();
+      renderRiskRewardTool();
     }, 30);
   }
 
@@ -2011,6 +2385,7 @@ body {
   function resizeChart() {
     if (!chart || !chartWrap) return;
     chart.resize(chartWrap.clientWidth, chartWrap.clientHeight);
+    renderVolumeProfile();
     renderRiskRewardTool();
   }
 
@@ -2048,10 +2423,16 @@ body {
       setOnline(true);
 
       if (msg.type === "tick" && msg.tick && currentSymbol === "XAUUSD") {
-        if (bidEl && isNumeric(msg.tick.bid)) bidEl.textContent = msg.tick.bid.toFixed(2);
+        if (bidEl && isNumeric(msg.tick.bid)) {
+          _lastLivePrice = msg.tick.bid;
+          bidEl.textContent = msg.tick.bid.toFixed(2);
+        }
         if (askEl && isNumeric(msg.tick.ask)) askEl.textContent = msg.tick.ask.toFixed(2);
         if (spreadEl && isNumeric(msg.tick.spread)) spreadEl.textContent = (msg.tick.spread * 100).toFixed(1);
-        if (isNumeric(msg.tick.bid)) _updateFormingCandle(null, msg.tick.bid);
+        if (isNumeric(msg.tick.bid)) {
+          _updateFormingCandle(null, msg.tick.bid);
+          updateMt5Hud();
+        }
       } else if (msg.type === "candle" && msg.candle && currentSymbol === "XAUUSD" && msg.tf === currentTf) {
         if (isValidCandle(msg.candle)) {
           _updateFormingCandle(msg.candle, msg.candle.c);
@@ -2090,32 +2471,43 @@ body {
     }
 
     chart = LightweightCharts.createChart(chartEl, {
-      layout: { background: { type: "solid", color: "#07090e" }, textColor: "#f8fafc" },
-      grid: { vertLines: { color: "rgba(255,255,255,0.05)" }, horzLines: { color: "rgba(255,255,255,0.05)" } },
-      rightPriceScale: { borderColor: "rgba(255,255,255,0.1)" },
-      timeScale: { borderColor: "rgba(255,255,255,0.1)", timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 10 },
+      layout: { background: { type: "solid", color: "#0b0e14" }, textColor: "#94a3b8" },
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+      rightPriceScale: { borderColor: "rgba(255,255,255,0.08)" },
+      timeScale: { borderColor: "rgba(255,255,255,0.08)", timeVisible: true, secondsVisible: false, rightOffset: 12, barSpacing: 9 },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
       autoSize: true
     });
 
     var noLabel = { priceLineVisible: false, lastValueVisible: false };
-    ema9Series = chart.addLineSeries(Object.assign({ color: "#888888", lineWidth: 1 }, noLabel));
-    ema21Series = chart.addLineSeries(Object.assign({ color: "#888888", lineWidth: 1 }, noLabel));
+    // MT5-matched overlays: muted cyan EMA21, gold EMA55, dashed violet EMA200, crisp HalfTrend (EMA9 hidden)
+    ema21Series = chart.addLineSeries(Object.assign({ color: "#3d8da1", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Solid }, noLabel));
     ema55Series = chart.addLineSeries(Object.assign({ color: "#f5c542", lineWidth: 2 }, noLabel));
-    ema200Series = chart.addLineSeries(Object.assign({ color: "#a78bfa", lineWidth: 2 }, noLabel));
+    ema200Series = chart.addLineSeries(Object.assign({ color: "#9b72cf", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed }, noLabel));
     htSeries = chart.addLineSeries(Object.assign({ color: HT_UP_COLOR, lineWidth: 2 }, noLabel));
 
     series = chart.addCandlestickSeries({
-      upColor: "#10b981", downColor: "#f43f5e",
-      borderUpColor: "#10b981", borderDownColor: "#f43f5e",
-      wickUpColor: "#10b981", wickDownColor: "#f43f5e"
+      upColor: "#26a69a", downColor: "#ef5350",
+      borderUpColor: "#26a69a", borderDownColor: "#ef5350",
+      wickUpColor: "#26a69a", wickDownColor: "#ef5350"
     });
 
     chart.timeScale().subscribeVisibleLogicalRangeChange(function () {
-      requestAnimationFrame(renderRiskRewardTool);
+      requestAnimationFrame(function () {
+        renderVolumeProfile();
+        renderRiskRewardTool();
+      });
     });
 
     window.addEventListener("resize", resizeChart);
+    if (typeof ResizeObserver !== "undefined" && chartWrap) {
+      new ResizeObserver(function () {
+        requestAnimationFrame(function () {
+          renderVolumeProfile();
+          renderRiskRewardTool();
+        });
+      }).observe(chartWrap);
+    }
     if (t && t.onEvent) {
       try { t.onEvent("viewportChanged", resizeChart); } catch (e) {}
     }
@@ -2140,6 +2532,7 @@ body {
   window.selectLot = selectLot;
   window.executeTrade = executeTrade;
   window.selectTab = selectTab;
+  window.toggleVp = toggleVp;
   window.toggleSr = toggleSr;
   window.toggleRr = toggleRr;
   window.togglePreview = togglePreview;

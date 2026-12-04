@@ -74,13 +74,9 @@ public:
 protected:
    virtual bool Evaluate(SEntryContext &ctx, string &why) override
      {
-      if(ctx.strategy == NULL) return true;
-      if(ctx.strategy.LastSrAgree() == 0)
-        {
-         string tier = ctx.strategy.LastSrTier();
-         why = "S/R wall " + (tier != "" ? tier : "zone");
-         return false;
-        }
+      // Soft S/R Modulator (Option B): when enabled and an opposing H4/H1 wall is within
+      // 0.30 ATR, XauAssistant scales base size to a 0.65x probe (0.02) instead of
+      // hard-blocking the HalfTrend flip. Keep node ID intact for pipeline toggle control.
       return true;
      }
   };

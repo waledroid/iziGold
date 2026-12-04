@@ -21,7 +21,9 @@
 #include <XauAssistant/Reconciler.mqh>
 #include <XauAssistant/UiSink.mqh>
 #include <XauAssistant/VolumeProfile.mqh>
+#include <XauAssistant/ChartHud.mqh>
 #include <XauAssistant/EntryPipeline/EntryPipeline.mqh>
+#include <XauAssistant/Modules/WaveEngine.mqh>
 
 enum ENUM_EXEC_MODE { EXEC_MANUAL, EXEC_AUTO };
 
@@ -57,7 +59,7 @@ input int            TradingWindowStartHour = 4;   // server time; skips rollove
 input int            TradingWindowEndHour   = 22;  // pre-rollover hour (22-23 server) cut: backtest 17mo showed it is the single worst hour (-$1.3k); window 4-22 nets +133% vs +90% at 4-23
 input int            MaxDailyExposureMin    = 0;   // daily open-position minutes budget; 0 = off / unlimited
 input int            FlattenBeforeBreakMin  = 5;   // close ALL positions this many min before the 23:59 break; 0 = off
-input double         AdxTrendThreshold      = 15.0; // institutional momentum gate: filter dead tape and chop
+input double         AdxTrendThreshold      = 10.0; // institutional momentum gate: filter dead tape and chop
 input bool           DebugFireTestSignal    = false;
 input long           MagicNumber            = 20260729;
 input bool           ApplyChartTheme        = true;
@@ -70,7 +72,7 @@ input double         FixedLots   = 0.03;         // fixed trade size (broker-cla
 
 input group "Trade Protection & Multi-Stage TP (1:1 Ratio)"
 input bool           SrPyramidGuard            = true; // lock out pyramid adds near opposing S/R walls
-input double         SrPyramidRoomAtr          = 1.0;  // block pyramid add if opposing S/R wall is within this ATR
+input double         SrPyramidRoomAtr          = 0.50; // block pyramid add if opposing H4 wall is within this ATR
 input bool           EnableMultiStageTp        = true; // enable 1:1 TP1 + TP2 + TP3 runner management
 input double         Tp1RatioR                 = 0.75; // TP1 at 0.75R: bank 33% profit & move SL to BE
 input double         Tp1LotsPct                = 0.33; // 33% scale-out at TP1 (0.01 of 0.03 lots)
@@ -88,6 +90,8 @@ input bool           EnableContinuationReentry = true; // re-enter when trend re
 input bool           EnableSrExit              = true; // exit trade when approaching/touching opposing S/R wall in profit
 input double         SrExitRoomAtr             = 0.3;  // exit distance to opposing S/R wall (x ATR)
 input double         SrExitMinProfitR          = 0.3;  // min profit advance in R before S/R exit activates (requires 0.3R profit before wall exit fires)
+input double         SrM15ExtMinAtr            = 1.50; // min trade advance (x ATR) before entering 0.30 ATR of M15 S/R wall to arm rejection exit
+input double         SrClearanceMaxChaseAtr    = 2.00; // Stage 4.1 S/R & VA clearance max chase (x ATR) from HalfTrend flip price (0 = off)
 
 input string ActiveStrategy = "iziGold15"; // which registered strategy trades
 
@@ -148,7 +152,7 @@ input double WaveRetraceCapArmAtr = 5.0;  // Tier 2 arm peak advance in ATR for 
 input double WaveRetraceCapRetAtr = 2.5;  // Tier 2 minimum retracement from peak in ATR for parabolic snap-back cap
 
 input group "Adaptive Equity & Spread Sizing (Option A Ladder)"
-input bool   AdaptiveEquitySizing = true; // <=$100: 0.01/0.01 | $101-499: 0.02/0.03 | $500-3999: 0.03/0.05 | >=$4k scales
+input bool   AdaptiveEquitySizing = true; // <=$100: 0.01 | $101-199: 0.02 | $200-3999: 0.03 base (floor >=0.03 if bal>=$200) | >=$4k scales
 input double MaxSpreadAtrRatio    = 0.15; // Block entries & adds if live spread exceeds this fraction of ATR(14) (0=off)
 
 input group "Multi-Asset Coexistence & Auto-Spawn"
@@ -176,6 +180,13 @@ input int    SsWin2EndHour   = -1;
 input int    SsShortStartHour = -1;  // PM-fix fade SHORT, -1 = off. The academic prior says 16-17 server, but this broker's 17mo shows NO edge there (t=-0.67, bull regime) — ships disabled
 input int    SsShortEndHour  = -1;
 
+input group "Chart Design & HUD"
+input bool   ShowChartHud    = true;  // Top-left institutional live Strategy & Gate HUD card
+input bool   ShowChartGrid   = false; // Hide noisy MT5 background grid (clean TradingView look)
+input bool   ShowWindowLines = true;  // Subtle vertical markers for 04:00 & 22:00 server trading window
+input bool   ShowEma9        = false; // Context EMA 9 (off by default — unused by strategy)
+input bool   ShowEma21       = true;  // Subtle dotted EMA 21 (Stage 6 wave_retracement reference)
+
 input group "Chart panels — plugin indicators below the candles (display only)"
 input bool   ShowRsiPanel  = false;  // RSI removed from charts; true re-attaches RSI(14) in its own subwindow (chart TF)
 input bool   ShowMacdPanel = false;  // MACD removed from charts; true re-attaches MACD(12,26,9) in its own subwindow (chart TF)
@@ -186,7 +197,7 @@ input bool   SrNearestOnly        = true;          // battleground filter: draw 
 input bool   SrEnforceEntry       = true;          // block new entries approaching or inside opposing S/R wall (true = enforce entry/re-entry block & wait for 0.3 ATR clearance)
 input int    SrMaxSpanBars        = 40;            // max historical bars to span backwards (0 = full history; 40 keeps chart clean)
 input double SrVisualMaxHeightPts = 250;           // max visual box height in points (250 pts = $2.50 / 25 pips; 0 = uncapped)
-input string SrTiers              = "H4,H1,M15";   // tiers the verdict honours (drawing always shows all three)
+input string SrTiers              = "H4,H1";       // tiers the entry/pyramid verdict honours (drawing always shows all three; M15 extended exit queries M15 directly)
 input double SrRoomAtr            = 0.3;           // "wall" = opposing box within this x ATR(14, lane TF) of the entry, or containing it (tightened to 0.3 ATR so only walls directly touching price block)
 input int    SrPivotWing          = 3;             // fractal wing: bars each side a swing must dominate
 input double SrMinHeightAtr       = 0.05;          // box height floor, x tier ATR(14) (reduced from 0.15 for precision)
@@ -199,14 +210,15 @@ input int    SrLookbackH1    = 400;
 input int    SrLookbackM15   = 400;
 
 input group "Volume Profile (VPVR)"
-input bool            ShowVolumeProfile = true;   // Draw Volume Profile on chart
-input ENUM_VP_ANCHOR  VpAnchor          = VP_ANCHOR_RIGHT_MARGIN; // Alignment: RIGHT_MARGIN (unobstructed candles), RANGE_BG, or ENTRY_BAR
-input ENUM_VP_THEME   VpTheme           = VP_THEME_INSTITUTIONAL; // Palette: INSTITUTIONAL (slate/gold) or NEON_CLASSIC
-input bool            VpShowDelta       = true;   // Show buy (emerald) vs sell (crimson) volume delta split
+input bool            ShowVolumeProfile = true;   // Draw compact right-docked Volume Profile histogram
+input bool            ShowVpRails       = true;   // Always draw Stage 7 VAH / POC / VAL rails & trigger tags
+input ENUM_VP_ANCHOR  VpAnchor          = VP_ANCHOR_RIGHT_MARGIN; // Alignment: RIGHT_MARGIN (unobstructed far-right lane)
+input ENUM_VP_THEME   VpTheme           = VP_THEME_INSTITUTIONAL; // Palette: INSTITUTIONAL (muted slate/graphite + amber POC)
+input bool            VpShowDelta       = false;  // Buy vs sell delta split (false = clean muted monochrome slate)
 input int             VpLookbackBars    = 100;    // Lookback bars for Volume Profile calculation
 input int             VpBins            = 28;     // Price bucket count
 input double          VpValueAreaPct    = 0.70;   // Value Area volume percentage (0.70 = 70%)
-input int             VpMaxBarWidth     = 16;     // Max histogram bar width in chart bars
+input int             VpMaxBarWidth     = 7;      // Max histogram bar width in chart bars (fits dedicated +10..+17 lane)
 
 CStrategyRegistry g_registry;
 CAlerts        g_alerts;
@@ -220,10 +232,15 @@ CRiskManager   g_risk;
 CTradeManager  g_trades;
 CTradeBoxes    g_tradeBoxes;
 CVolumeProfile g_volumeProfile;
+CChartHud      g_hud;
+CWaveEngine    g_wave;
 int            g_atrHandle = INVALID_HANDLE;
 CChartPanels   g_chartPanels;
 CSrZoneSet     g_srZones;   // shared by every lane: zones are not lane-specific
 CSrBoxes       g_srBoxes;
+string         g_lastGateStatus  = "";
+bool           g_lastGateBlocked = false;
+datetime       g_lastWinDrawBar  = 0;
 
 // TradeManager's ATR must be the ACTIVE LANE's trade-TF ATR, not the EA's
 // TradeTimeframe (2026-09-01, owner: "the adds are too quick for m15"): with
@@ -375,20 +392,20 @@ void ApplyDarkTheme()
   {
    ChartSetInteger(0, CHART_MODE, CHART_CANDLES);
    ChartSetInteger(0, CHART_COLOR_BACKGROUND, C'19,23,34');
-   ChartSetInteger(0, CHART_COLOR_FOREGROUND, clrSilver);
+   ChartSetInteger(0, CHART_COLOR_FOREGROUND, C'168,178,196');
    ChartSetInteger(0, CHART_COLOR_GRID, C'42,46,57');
-   ChartSetInteger(0, CHART_COLOR_CHART_UP, clrMediumSeaGreen);
-   ChartSetInteger(0, CHART_COLOR_CHART_DOWN, clrIndianRed);
-   ChartSetInteger(0, CHART_COLOR_CANDLE_BULL, clrMediumSeaGreen);
-   ChartSetInteger(0, CHART_COLOR_CANDLE_BEAR, clrIndianRed);
+   ChartSetInteger(0, CHART_COLOR_CHART_UP, C'38,166,154');
+   ChartSetInteger(0, CHART_COLOR_CHART_DOWN, C'239,83,80');
+   ChartSetInteger(0, CHART_COLOR_CANDLE_BULL, C'38,166,154');
+   ChartSetInteger(0, CHART_COLOR_CANDLE_BEAR, C'239,83,80');
    ChartSetInteger(0, CHART_COLOR_CHART_LINE, clrSilver);
    ChartSetInteger(0, CHART_COLOR_VOLUME, C'42,46,57');
-   ChartSetInteger(0, CHART_SHOW_GRID, true);
+   ChartSetInteger(0, CHART_SHOW_GRID, ShowChartGrid);
    ChartSetInteger(0, CHART_SHOW_VOLUMES, CHART_VOLUME_HIDE);
    ChartSetInteger(0, CHART_SHOW_PERIOD_SEP, false);
    ChartSetInteger(0, CHART_SCALE, 4);
    ChartSetInteger(0, CHART_SHIFT, true);
-   ChartSetDouble(0, CHART_SHIFT_SIZE, 20.0);
+   ChartSetDouble(0, CHART_SHIFT_SIZE, 25.0);
    ChartSetInteger(0, CHART_AUTOSCROLL, true);
    ChartNavigate(0, CHART_END, 0);
    ChartRedraw();
@@ -401,12 +418,182 @@ void EnsureChartView()
      {
       ChartSetInteger(0, CHART_SCALE, 4);
       ChartSetInteger(0, CHART_SHIFT, true);
-      ChartSetDouble(0, CHART_SHIFT_SIZE, 20.0);
+      ChartSetDouble(0, CHART_SHIFT_SIZE, 25.0);
       ChartSetInteger(0, CHART_AUTOSCROLL, true);
       ChartNavigate(0, CHART_END, 0);
       ChartRedraw(0);
       s_done = true;
      }
+  }
+
+void DrawTradingWindowMarkers()
+  {
+   if(!ShowWindowLines)
+     {
+      ObjectsDeleteAll(0, "xau_win_");
+      return;
+     }
+   datetime bar0 = iTime(_Symbol, PERIOD_CURRENT, 0);
+   if(bar0 <= 0 || bar0 == g_lastWinDrawBar) return;
+   g_lastWinDrawBar = bar0;
+
+   ObjectsDeleteAll(0, "xau_win_");
+   int winStart = g_risk.WinStartHour();
+   int winEnd   = g_risk.WinEndHour();
+
+   MqlDateTime dt;
+   TimeToStruct(TimeCurrent(), dt);
+   dt.hour = 0; dt.min = 0; dt.sec = 0;
+   datetime todayMidnight = StructToTime(dt);
+
+   for(int d = 0; d < 3; d++)
+     {
+      datetime dayBase = todayMidnight - d * 86400;
+      datetime tOpen   = dayBase + winStart * 3600;
+      datetime tClose  = dayBase + winEnd   * 3600;
+
+      string nOpen = "xau_win_open_" + (string)d;
+      if(ObjectCreate(0, nOpen, OBJ_VLINE, 0, tOpen, 0))
+        {
+         ObjectSetInteger(0, nOpen, OBJPROP_COLOR, C'42,56,74');
+         ObjectSetInteger(0, nOpen, OBJPROP_STYLE, STYLE_DOT);
+         ObjectSetInteger(0, nOpen, OBJPROP_WIDTH, 1);
+         ObjectSetInteger(0, nOpen, OBJPROP_BACK, true);
+         ObjectSetInteger(0, nOpen, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, nOpen, OBJPROP_HIDDEN, true);
+         ObjectSetString(0, nOpen, OBJPROP_TOOLTIP, StringFormat("Trading window OPEN (%02d:00 srv)", winStart));
+        }
+
+      string nClose = "xau_win_close_" + (string)d;
+      if(ObjectCreate(0, nClose, OBJ_VLINE, 0, tClose, 0))
+        {
+         ObjectSetInteger(0, nClose, OBJPROP_COLOR, C'66,46,56');
+         ObjectSetInteger(0, nClose, OBJPROP_STYLE, STYLE_DOT);
+         ObjectSetInteger(0, nClose, OBJPROP_WIDTH, 1);
+         ObjectSetInteger(0, nClose, OBJPROP_BACK, true);
+         ObjectSetInteger(0, nClose, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, nClose, OBJPROP_HIDDEN, true);
+         ObjectSetString(0, nClose, OBJPROP_TOOLTIP, StringFormat("Trading window CLOSE (%02d:00 srv)", winEnd));
+        }
+     }
+  }
+
+void UpdateWaveEngine(double atrVal)
+  {
+   CStrategy *active = g_registry.Active();
+   long wid = (active != NULL) ? active.WaveId() : 0;
+   g_wave.Update(active, &g_srZones, g_entryPipeline.m_stage7,
+                 atrVal, g_risk.GetCurrentAdx(),
+                 (g_trades.OpenCount() > 0),
+                 g_trades.IsWaveStopped(wid));
+  }
+
+void SetGateStatus(string status, bool blocked)
+  {
+   g_lastGateStatus  = status;
+   g_lastGateBlocked = blocked;
+  }
+
+void UpdateChartVisuals(bool forceVp = false)
+  {
+   CStrategy *active = g_registry.Active();
+   ENUM_SIGNAL waveDir = (active != NULL) ? active.TrendDirection() : SIGNAL_NONE;
+
+   // 1. Subtle 04:00 / 22:00 trading window vertical lines
+   DrawTradingWindowMarkers();
+
+   // 2. Snapshot-synced Volume Profile (rails always visible when Stage 7 VP enabled; compact far-right histogram)
+   g_entryPipeline.m_stage7.RefreshSnapshot();
+   SVpSnapshot vpSnap;
+   vpSnap.Reset();
+   bool hasVp = g_entryPipeline.m_stage7.GetSnapshot(vpSnap);
+   bool vpStageOn = g_entryPipeline.m_stage7.IsEnabled();
+   bool drawRails = ShowVpRails && vpStageOn && hasVp;
+   bool drawHist  = ShowVolumeProfile && hasVp && (vpStageOn || g_entryPipeline.m_stage7.ShouldDrawChart());
+   if(drawRails || drawHist)
+      g_volumeProfile.DrawFromSnapshot(vpSnap, waveDir, drawRails, drawHist, forceVp);
+   else
+      g_volumeProfile.Clear();
+
+   // 3. Live basket telemetry -> dynamic TradeBox SL/BE/TRAIL + live ±R/$ badge + HUD
+   int openCount = g_trades.OpenCount();
+   double basketLots = 0.0, basketPnl = 0.0, liveSl = 0.0, basketR = 0.0;
+   string basketDir = "", slState = "SL";
+   double atrVal = GetSafeAtr();
+   if(openCount > 0)
+     {
+      long magic = g_trades.Magic();
+      double oldestEntry = 0.0;
+      long oldestTk = -1;
+      for(int i = 0; i < PositionsTotal(); i++)
+        {
+         ulong tk = PositionGetTicket(i);
+         if(tk == 0) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         if(PositionGetInteger(POSITION_MAGIC) != magic) continue;
+         basketLots += PositionGetDouble(POSITION_VOLUME);
+         basketPnl  += PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+         long thisTk = (long)PositionGetInteger(POSITION_TICKET);
+         if(oldestTk < 0 || thisTk < oldestTk)
+           {
+            oldestTk    = thisTk;
+            oldestEntry = PositionGetDouble(POSITION_PRICE_OPEN);
+            liveSl      = PositionGetDouble(POSITION_SL);
+            basketDir   = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+           }
+        }
+      double rDist = g_tradeBoxes.InitialRiskDist();
+      if(rDist <= 0.0 && oldestEntry > 0.0 && liveSl > 0.0)
+         rDist = MathAbs(oldestEntry - liveSl);
+      double curPx = (basketDir == "BUY") ? SymbolInfoDouble(_Symbol, SYMBOL_BID) : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      if(rDist > 0.0 && oldestEntry > 0.0 && curPx > 0.0)
+         basketR = ((basketDir == "BUY") ? (curPx - oldestEntry) : (oldestEntry - curPx)) / rDist;
+
+      if(liveSl > 0.0 && oldestEntry > 0.0)
+        {
+         double tol = (atrVal > 0.0) ? (0.08 * atrVal) : (15.0 * _Point);
+         if((basketDir == "BUY" && liveSl > oldestEntry + tol) ||
+            (basketDir == "SELL" && liveSl < oldestEntry - tol))
+            slState = "TRAIL";
+         else if(MathAbs(liveSl - oldestEntry) <= tol)
+            slState = "BE";
+        }
+      g_tradeBoxes.OnTickUpdate(liveSl, basketPnl, basketR);
+     }
+
+   // 4. Compact institutional top-left HUD
+   double spreadPts = (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
+   double spreadPrice = spreadPts * _Point;
+   double spreadAtrRatio = (atrVal > 0.0) ? (spreadPrice / atrVal) : 0.0;
+   string laneId    = (active != NULL) ? active.Id() : ActiveStrategy;
+   string execStr   = (g_execMode == EXEC_AUTO) ? "AUTO" : "MANUAL";
+   string entryStr  = (g_entryMode == ENTRY_FIXED) ? StringFormat("FIXED %.2f", FixedLots)
+                    : ((g_entryMode == ENTRY_HYBRID) ? "HYBRID" : "ADR");
+   string waveStr   = SignalToString(waveDir);
+
+   UpdateWaveEngine(atrVal);
+   string vpEnergyTag = "";
+   if(vpStageOn && hasVp)
+     {
+      ENUM_SIGNAL vpDir = (openCount > 0) ? ((basketDir == "BUY") ? SIGNAL_BUY : SIGNAL_SELL) : waveDir;
+      if(vpDir == SIGNAL_BUY || vpDir == SIGNAL_SELL)
+        {
+         double vpPx = (vpDir == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+         double vpSc = 1.0; bool vpPyr = true, vpHb = false; string vpW = "";
+         ENUM_VP_ENERGY vpE = g_entryPipeline.m_stage7.EvaluateEnergy(vpDir, vpPx, g_risk.GetCurrentAdx(), false, vpSc, vpPyr, vpHb, vpW);
+         vpEnergyTag = vpHb ? "EXTREME" : CStage7VolumeProfile::EnergyToString(vpE);
+        }
+     }
+
+   g_hud.Render(laneId, execStr, entryStr, g_isTradingChart, g_agentPaused,
+                g_risk.InTradingWindow(), g_risk.WinStartHour(), g_risk.WinEndHour(),
+                spreadPts, spreadAtrRatio, MaxSpreadAtrRatio,
+                openCount, basketDir, basketLots, basketPnl, basketR, slState,
+                waveStr, g_lastGateStatus, g_lastGateBlocked,
+                vpStageOn && hasVp, vpSnap.val, vpSnap.poc, vpSnap.vah,
+                g_risk.DrawdownPct(), g_risk.MaxDdPct(),
+                g_risk.DailyLossUsedPct(), g_risk.MaxDailyLossPct(),
+                g_risk.NewsBlackout(), vpEnergyTag, g_wave.PhaseTag());
   }
 
 // Global-variable-key migration and reconcile-on-reconnect (g_recon) live in
@@ -432,6 +619,7 @@ int OnInit()
    srp.mergeAtr = SrMergeAtr; srp.breakAtr = SrBreakAtr; srp.keepPerRole = SrKeepPerRole;
    g_srZones.Init(srp, SrLookbackH4, SrLookbackH1, SrLookbackM15);
    g_srBoxes.Init(&g_srZones, ShowSrBoxes, SrNearestOnly, SrMaxSpanBars, SrVisualMaxHeightPts);
+   g_wave.Init(2.50, SrRoomAtr, SrClearanceMaxChaseAtr);
    g_registry.Register(new CStrategy());   // "stub" — kept as a shadow baseline
    if(IsBtcSymbol(_Symbol))
      {
@@ -443,6 +631,8 @@ int OnInit()
                           HtfChopOnly, Btc5HtfChopBars, Btc5HtfChopEffMax, Ema200Confirm);
       laneBtc5.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneBtc5.SetSrConfirm(SrEnforceEntry);
+      laneBtc5.SetShowContextEmas(ShowEma9, ShowEma21);
+      laneBtc5.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
       g_registry.Register(laneBtc5);
 
       // Bitcoin M15 lane (iziBit15)
@@ -455,6 +645,8 @@ int OnInit()
                           M15EnableAdds, true);
       laneBtc15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneBtc15.SetSrConfirm(SrEnforceEntry);
+      laneBtc15.SetShowContextEmas(ShowEma9, ShowEma21);
+      laneBtc15.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
       g_registry.Register(laneBtc15);
      }
    else
@@ -466,6 +658,8 @@ int OnInit()
                           HtfChopOnly, HtfChopBars, HtfChopEffMax, Ema200Confirm);
       laneM5.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneM5.SetSrConfirm(SrEnforceEntry);
+      laneM5.SetShowContextEmas(ShowEma9, ShowEma21);
+      laneM5.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
       g_registry.Register(laneM5);
 
       CHalfTrendEmaStrategy *laneM15 = new CHalfTrendEmaStrategy("iziGold15", PERIOD_M15, M15Amplitude, M15EmaLength,
@@ -477,6 +671,8 @@ int OnInit()
                           M15EnableAdds, true);     // adds switchable on this lane only
       laneM15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneM15.SetSrConfirm(SrEnforceEntry);
+      laneM15.SetShowContextEmas(ShowEma9, ShowEma21);
+      laneM15.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
       g_registry.Register(laneM15);
      }
 
@@ -518,10 +714,10 @@ int OnInit()
    g_recon.MigrateGlobalKeys();
    if(ApplyChartTheme) ApplyDarkTheme();
 
-   // Chart view configuration: zoom in, shift end of chart from right border (20% margin) + autoscroll
+   // Chart view configuration: zoom in, shift end of chart from right border (25% margin) + autoscroll
    ChartSetInteger(0, CHART_SCALE, 4);
    ChartSetInteger(0, CHART_SHIFT, true);
-   ChartSetDouble(0, CHART_SHIFT_SIZE, 20.0);
+   ChartSetDouble(0, CHART_SHIFT_SIZE, 25.0);
    ChartSetInteger(0, CHART_AUTOSCROLL, true);
    ChartNavigate(0, CHART_END, 0);
    g_registry.Active().EnablePaint(true);
@@ -532,7 +728,8 @@ int OnInit()
    g_api.Init(GetPointer(g_transport), ApiTimeoutMs, activeTf);
    g_ui.Init(GetPointer(g_transport), UiTimeoutMs, effectiveMagic, activeTf);
    g_recon.Init(effectiveMagic, &g_ui, effectiveStrat);
-   g_volumeProfile.Init(ShowVolumeProfile && g_entryPipeline.m_stage7.ShouldDrawChart(), VpLookbackBars, VpBins, VpValueAreaPct, VpAnchor, VpTheme, VpShowDelta, VpMaxBarWidth);
+   g_volumeProfile.Init(ShowVolumeProfile, VpLookbackBars, VpBins, VpValueAreaPct, VpAnchor, VpTheme, VpShowDelta, VpMaxBarWidth);
+   g_hud.Init(ShowChartHud);
    g_entryPipeline.m_stage7.Init(VpLookbackBars, VpBins, VpValueAreaPct);
    g_uiSink.Init(&g_registry, &g_ui, &g_tradeBoxes, &g_recon, &g_news, &g_volumeProfile);
    // Key shapes are settled (MigrateGlobalKeys) and g_ui is initialized
@@ -555,6 +752,7 @@ int OnInit()
    g_trades.SetPartialScaleOut(EnableMultiStageTp, Tp1RatioR, Tp1LotsPct, Tp2RatioR, Tp2LotsPct, Tp3RatioR, Tp3LotsPct);
    g_trades.SetReversalExit(EnableReversalExit, ReversalMinPeakAtr, ReversalThresholdAtr, EnableContinuationReentry);
    g_trades.SetSrExit(EnableSrExit, SrExitRoomAtr, SrExitMinProfitR);
+   g_trades.SetSrM15ExtMinAtr(SrM15ExtMinAtr);
    // Re-arm chart box tracking if a basket was already open before this
    // OnInit (recompile auto-reload, terminal restart, chart re-attach) —
    // otherwise the live box would never receive its final OnClose.
@@ -568,11 +766,10 @@ int OnInit()
    // the already-guarded recompile/restart path.
    g_lastBar = 0;
    SyncAtrToActiveLane();
-   if(ShowVolumeProfile && g_entryPipeline.m_stage7.ShouldDrawChart())
-      g_volumeProfile.DrawOnEntry(0, 0, VpLookbackBars);
    g_srZones.Update();
    g_srBoxes.Redraw();
    if(g_registry.Active() != NULL) g_registry.Active().EnsurePainted();
+   UpdateChartVisuals(true);
    g_chartPanels.Init(ShowRsiPanel, ShowMacdPanel);
    g_heartbeatSec = (HeartbeatSec >= 1 && HeartbeatSec <= 60) ? HeartbeatSec : 1;
    EventSetTimer(g_heartbeatSec);
@@ -615,6 +812,24 @@ void BuildEntryContext(SEntryContext &ctx, CStrategy *active, double atrVal, boo
    ctx.srRoomAtr        = SrRoomAtr;
   }
 
+ENUM_VP_ENERGY SyncLiveVpGuard(ENUM_SIGNAL dir)
+  {
+   g_entryPipeline.m_stage7.RefreshSnapshot();
+   ENUM_VP_ENERGY vpE = VP_ENERGY_HIGH;
+   if(dir == SIGNAL_BUY || dir == SIGNAL_SELL)
+     {
+      double livePx = (dir == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                          : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      double sc = 1.0; bool allowPyr = true, hb = false; string w = "";
+      vpE = g_entryPipeline.m_stage7.EvaluateEnergy(dir, livePx, g_risk.GetCurrentAdx(), false, sc, allowPyr, hb, w);
+     }
+   g_trades.SetVolumeProfileGuard(
+      g_entryPipeline.m_stage7.UseNoPocAdds(),
+      g_entryPipeline.m_stage7.CurrentPoc(),
+      (int)vpE);
+   return vpE;
+  }
+
 void SyncPipelineToComponents()
   {
    bool hasOverrides = (g_ui.LastEntryModules() != "");
@@ -650,12 +865,11 @@ void SyncPipelineToComponents()
       g_entryPipeline.m_stage6.TrendTrailBarCloseOnly(),
       g_entryPipeline.m_stage6.TrendTrailWide15Atr(),
       g_entryPipeline.m_stage6.UseWaveEma21Reversal(),
-      g_entryPipeline.m_stage6.UseWaveAtrCap());
-   g_entryPipeline.m_stage7.RefreshSnapshot();
-   g_trades.SetVolumeProfileGuard(
-      g_entryPipeline.m_stage7.UseNoPocAdds(),
-      g_entryPipeline.m_stage7.CurrentPoc());
-   g_uiSink.SetVolumeProfileDraw(g_entryPipeline.m_stage7.ShouldDrawChart());
+      g_entryPipeline.m_stage6.UseWaveAtrCap(),
+      g_entryPipeline.m_stage6.SrWallM15Extended());
+   SyncLiveVpGuard(g_trades.BasketDirection());
+   g_uiSink.SetVolumeProfileDraw(ShowVolumeProfile);
+   UpdateChartVisuals(false);
   }
 
 void CheckContinuousEntry()
@@ -673,25 +887,67 @@ void CheckContinuousEntry()
    if(ctx.currentBid <= 0.0) return;
 
    string why = "";
-   if(!g_entryPipeline.CheckPreEntryGates(ctx, why)) return;
+   if(!g_entryPipeline.CheckPreEntryGates(ctx, why))
+     {
+      if(why != "") SetGateStatus(why, true);
+      return;
+     }
 
-   // Stage 4.1: S/R block clearance
+   double adxNow = g_risk.GetCurrentAdx();
+   UpdateWaveEngine(atrVal);
+
+   // WaveEngine WAITING_BREAK clearance (H4 wall or extreme HVN >= 2.50x shelf breakout within <= 2.00 ATR chase)
+   if(g_wave.IsWaitingBreak())
+     {
+      ENUM_SIGNAL wDir = g_wave.State().dir;
+      double livePx = (wDir == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+      string wbReason = "";
+      ENUM_SIGNAL wbSig = g_wave.CheckWaitingBreakout(livePx, atrVal, wbReason);
+      if(wbSig == SIGNAL_BUY || wbSig == SIGNAL_SELL)
+        {
+         double vpScale = 1.0; bool vpAllowPyr = true, vpHardBlock = false; string vpWhy = "";
+         ENUM_VP_ENERGY vpE = g_entryPipeline.m_stage7.EvaluateEnergy(wbSig, livePx, adxNow, true, vpScale, vpAllowPyr, vpHardBlock, vpWhy);
+         if(!vpHardBlock)
+           {
+            g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
+            double slPx = active.StopPrice(wbSig);
+            bool opened = g_trades.OnSignal(wbSig, atrVal, slPx, true, FixedLots,
+                                            false, (int)g_entryMode, 1.0, 0.0, wbReason, true, vpScale);
+            if(opened)
+              {
+               SetGateStatus("", false);
+               g_trades.SetActiveWave(active.WaveId());
+               PrintFormat("XauAssistant: 🚀 [WaveEngine] %s opened at %.2f (%s | VP %s)",
+                           SignalToString(wbSig), livePx, wbReason, CStage7VolumeProfile::EnergyToString(vpE));
+               return;
+              }
+           }
+        }
+     }
+
+   // Stage 4.1: S/R & VA block clearance
    ENUM_SIGNAL sig = g_entryPipeline.m_stage4.m_srClearance.TrySignal(ctx);
    if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
      {
-      string vpWhy = "";
-      if(!g_entryPipeline.m_stage7.CheckEntry(sig, ctx.currentBid, true, vpWhy))
+      double vpPx = (sig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+      double vpScale = 1.0; bool vpAllowPyr = true, vpHardBlock = false; string vpWhy = "";
+      ENUM_VP_ENERGY vpE = g_entryPipeline.m_stage7.EvaluateEnergy(sig, vpPx, adxNow, true, vpScale, vpAllowPyr, vpHardBlock, vpWhy);
+      if(vpHardBlock)
         {
-         PrintFormat("XauAssistant: 🚫 S/R clearance %s blocked by Stage 7 VP: %s", SignalToString(sig), vpWhy);
+         active.MarkVpDeferred(sig);
+         SetGateStatus("Stage 7 VP (" + vpWhy + ")", true);
+         PrintFormat("XauAssistant: 🚫 S/R clearance %s hard-blocked by Stage 7 VP: %s", SignalToString(sig), vpWhy);
          return;
         }
+      g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
       bool opened = g_trades.OnSignal(sig, atrVal, ctx.stopPrice, true, FixedLots,
-                                      false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true);
+                                      false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true, vpScale);
       if(opened)
         {
+         SetGateStatus("", false);
          g_trades.SetActiveWave(active.WaveId());
-         PrintFormat("XauAssistant: ⚡ Opened %s %.2f on S/R clearance / breakout (wave #%I64d) at %.2f",
-                     SignalToString(sig), FixedLots, active.WaveId(), ctx.currentBid);
+         PrintFormat("XauAssistant: ⚡ Opened %s (scale=%.2fx, %s) on S/R clearance / breakout (wave #%I64d) at %.2f",
+                     SignalToString(sig), vpScale, CStage7VolumeProfile::EnergyToString(vpE), active.WaveId(), vpPx);
          return;
         }
      }
@@ -706,41 +962,68 @@ void CheckContinuousEntry()
                     || active.ConditionStillTrue(bDir);
       if(g_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx))
         {
-         string vpWhy = "";
-         if(!g_entryPipeline.m_stage7.CheckEntry(reSig, ctx.currentBid, true, vpWhy))
+         double vpPx = (reSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+         double vpScale = 1.0; bool vpAllowPyr = true, vpHardBlock = false; string vpWhy = "";
+         ENUM_VP_ENERGY vpE = g_entryPipeline.m_stage7.EvaluateEnergy(reSig, vpPx, adxNow, true, vpScale, vpAllowPyr, vpHardBlock, vpWhy);
+         if(vpHardBlock)
            {
-            PrintFormat("XauAssistant: 🚫 S/R breakout re-entry %s blocked by Stage 7 VP: %s", SignalToString(reSig), vpWhy);
+            SetGateStatus("Stage 7 VP (" + vpWhy + ")", true);
+            PrintFormat("XauAssistant: 🚫 S/R breakout re-entry %s hard-blocked by Stage 7 VP: %s", SignalToString(reSig), vpWhy);
             return;
            }
+         g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
          bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl, true, FixedLots,
-                                           false, (int)g_entryMode, 1.0, 0.0, "S/R breakout re-entry", true);
+                                           false, (int)g_entryMode, 1.0, 0.0, "S/R breakout re-entry", true, vpScale);
          if(reOpened)
            {
+            SetGateStatus("", false);
             g_trades.SetActiveWave(active.WaveId());
-            PrintFormat("XauAssistant: ⚡ Opened S/R Breakout Re-Entry %s %.2f at %.2f (wave #%I64d)",
-                        SignalToString(reSig), FixedLots, ctx.currentBid, active.WaveId());
+            PrintFormat("XauAssistant: ⚡ Opened S/R Breakout Re-Entry %s (scale=%.2fx, %s) at %.2f (wave #%I64d)",
+                        SignalToString(reSig), vpScale, CStage7VolumeProfile::EnergyToString(vpE), vpPx, active.WaveId());
             return;
            }
         }
      }
 
-   // Stage 4.2: Same-wave continuous re-entry
-   ENUM_SIGNAL trendSig = g_entryPipeline.m_stage4.m_sameWave.TrySameWave(ctx, g_trades.LastExitTime());
+   // Stage 4.2: Same-wave continuous re-entry (gated by CWaveEngine: blocks BROKEN/stopped waves, H4 wall, HVN >= 2.5x)
+   string swGateWhy = "";
+   bool allowPullback = g_wave.AllowPullbackReentry(
+      g_entryPipeline.m_stage4.m_sameWave.m_h4Wall.IsEnabled() && SrEnforceEntry,
+      g_entryPipeline.m_stage7.UseSkipHvn(),
+      swGateWhy);
+   ENUM_SIGNAL trendSig = allowPullback
+                          ? g_entryPipeline.m_stage4.m_sameWave.TrySameWave(ctx, g_trades.LastExitTime())
+                          : SIGNAL_NONE;
    if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)
      {
-      string vpWhy = "";
-      if(!g_entryPipeline.m_stage7.CheckEntry(trendSig, ctx.currentBid, true, vpWhy))
+      double vpPx = (trendSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+      double vpScale = 1.0; bool vpAllowPyr = true, vpHardBlock = false; string vpWhy = "";
+      ENUM_VP_ENERGY vpE = g_entryPipeline.m_stage7.EvaluateEnergy(trendSig, vpPx, adxNow, true, vpScale, vpAllowPyr, vpHardBlock, vpWhy);
+      if(vpHardBlock)
         {
-         PrintFormat("XauAssistant: 🚫 Same-wave re-entry %s blocked by Stage 7 VP: %s", SignalToString(trendSig), vpWhy);
+         SetGateStatus("Stage 7 VP (" + vpWhy + ")", true);
+         PrintFormat("XauAssistant: 🚫 Same-wave re-entry %s hard-blocked by Stage 7 VP: %s", SignalToString(trendSig), vpWhy);
          return;
         }
+      g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
+      bool h4WallProbe = false;
+      if(g_entryPipeline.m_stage4.m_sameWave.m_h4Wall.IsEnabled() && SrEnforceEntry && atrVal > 0.0 && StringFind(SrTiers, "H4") >= 0)
+        {
+         string wTier = "";
+         double wRoom = (SrRoomAtr > 0.0 ? SrRoomAtr : 0.30) * atrVal;
+         if(g_srZones.Verdict(trendSig, vpPx, wRoom, "H4", wTier) == 0)
+            h4WallProbe = true;
+        }
+      double reScale = h4WallProbe ? MathMin(vpScale, 0.65) : vpScale;
       bool trendOpened = g_trades.OnSignal(trendSig, atrVal, ctx.stopPrice, (g_entryMode == ENTRY_FIXED), FixedLots,
-                                           false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true);
+                                           false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true, reScale);
       if(trendOpened)
         {
+         SetGateStatus("", false);
          g_trades.SetActiveWave(active.WaveId());
-         PrintFormat("XauAssistant: 🚀 SAME-WAVE RE-ENTRY: Opened %s %.2f on wave #%I64d at %.2f (SL=%.2f)",
-                     SignalToString(trendSig), FixedLots, active.WaveId(), ctx.currentBid, ctx.stopPrice);
+         PrintFormat("XauAssistant: 🚀 SAME-WAVE RE-ENTRY: Opened %s (scale=%.2fx, VP=%s%s) on wave #%I64d at %.2f (SL=%.2f)",
+                     SignalToString(trendSig), reScale, CStage7VolumeProfile::EnergyToString(vpE),
+                     h4WallProbe ? ", H4 wall probe" : "", active.WaveId(), vpPx, ctx.stopPrice);
          return;
         }
       else
@@ -763,13 +1046,14 @@ void OnTick()
    datetime bar = iTime(_Symbol, barTf, 0);
    if(bar == 0 || bar == g_lastBar)
      {
-      // Intra-bar tick: manage open positions in real time (internal SLs, 0.10 pyramid adds, 0.50 ATR TP harvest)
+      // Intra-bar tick: manage open positions in real time (internal SLs, pyramid adds, banker harvest)
       if(g_isTradingChart && g_trades.OpenCount() > 0 && active != NULL)
         {
          double atrVal = GetSafeAtr();
          if(atrVal > 0.0)
            {
             ENUM_SIGNAL bDir = g_trades.BasketDirection();
+            SyncLiveVpGuard(bDir);
             g_trades.SetAddsAllowed(active.AllowsAdds());
             g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
             g_trades.Manage(atrVal, active.ConditionStillTrue(bDir), g_risk.GetCurrentAdx(), active.EmaConfirmed(), active.GetEma21(1));
@@ -818,12 +1102,12 @@ void FlattenBeforeBreak()
 bool ApplyIziTemplate(long chartId)
   {
    if(chartId <= 0) return false;
-   if(ChartApplyTemplate(chartId, "iziBot.tpl")) return true;
-   if(ChartApplyTemplate(chartId, "default.tpl")) return true;
+   // Always prefer XauAssistant.tpl so auto-spawned Gold/BTC charts attach the
+   // unified XauAssistant.ex5 binary and dark theme, never legacy iziBot.tpl.
    if(ChartApplyTemplate(chartId, "XauAssistant.tpl")) return true;
-   if(ChartApplyTemplate(chartId, "\\Files\\iziBot.tpl")) return true;
-   if(ChartApplyTemplate(chartId, "\\Files\\default.tpl")) return true;
    if(ChartApplyTemplate(chartId, "\\Files\\XauAssistant.tpl")) return true;
+   if(ChartApplyTemplate(chartId, "default.tpl")) return true;
+   if(ChartApplyTemplate(chartId, "\\Files\\default.tpl")) return true;
    return false;
   }
 
@@ -854,7 +1138,7 @@ void OnTimer()
       if(bar0 != 0)
         {
          g_lastBar = bar0;
-         ProcessBar();
+         ProcessBar(true); // cold-start boot: skip mid-bar VP LOW peel
         }
      }
 
@@ -866,6 +1150,9 @@ void OnTimer()
       ChartClose(ChartID());
       return;
      }
+
+   // Live 1s HUD, dynamic TradeBox SL/BE/TRAIL & ±R/$ badge, and VP rail refresh
+   UpdateChartVisuals(false);
 
    // Continuous housekeeping:
    static datetime g_lastHousekeepingTime = 0;
@@ -1353,6 +1640,8 @@ void OnDeinit(const int reason)
    ChartSetString(0, CHART_COMMENT, "");
    EventKillTimer();
    g_chartPanels.Deinit();
+   g_hud.Clear();
+   ObjectsDeleteAll(0, "xau_win_");
    g_srBoxes.Clear();
    g_volumeProfile.Clear();
    g_tradeBoxes.Clear();
@@ -1427,7 +1716,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                          isFinal, g_trades.EntryModeStr());
   }
 
-void ProcessBar()
+void ProcessBar(bool isColdStart = false)
   {
    // Advance the S/R zone tiers that closed a bar with this one, then
    // repaint the boxes (cheap: nothing is redrawn unless a tier changed or
@@ -1435,8 +1724,7 @@ void ProcessBar()
    // confirm on this bar is judged against zones that include it.
    g_srZones.Update();
    g_srBoxes.Redraw();
-   if(ShowVolumeProfile && g_entryPipeline.m_stage7.ShouldDrawChart() && g_volumeProfile.AnchorMode() == VP_ANCHOR_RIGHT_MARGIN)
-      g_volumeProfile.DrawOnEntry(0, 0, VpLookbackBars);
+   UpdateChartVisuals(true);
 
    // Apply any pending remote strategy switch only at the bar boundary.
    if(g_pendingSwitch != "")
@@ -1546,7 +1834,8 @@ void ProcessBar()
            }
         }
 
-      // Modular 6-Stage Entry & Exit Pipeline (Stages 1 -> 2 -> 3 -> 4; Stage 5/6 in Manage())
+      // Modular Wave-Based Entry & Exit Pipeline (CWaveEngine + Stages 1 -> 7)
+      UpdateWaveEngine(atrVal);
       SEntryContext ctx;
       BuildEntryContext(ctx, active, atrVal, false);
       string gateWhy = "";
@@ -1558,22 +1847,49 @@ void ProcessBar()
          ENUM_SIGNAL flipSig = g_entryPipeline.m_stage3.EvaluateFlip(ctx, sig);
          if(flipSig == SIGNAL_BUY || flipSig == SIGNAL_SELL)
            {
-            string vpWhy = "";
-            if(!g_entryPipeline.m_stage7.CheckEntry(flipSig, ctx.currentBid, false, vpWhy))
+            double vpPx = (flipSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+            double vpScale = 1.0; bool vpAllowPyr = true, vpHardBlock = false; string vpWhy = "";
+            ENUM_VP_ENERGY vpE = g_entryPipeline.m_stage7.EvaluateEnergy(
+               flipSig, vpPx, g_risk.GetCurrentAdx(), false, vpScale, vpAllowPyr, vpHardBlock, vpWhy);
+
+            // WaveEngine INCEPTION Gate: blocks stale overnight flips, H4 brick walls, and >= 2.50x HVN shelves
+            string waveWhy = "";
+            bool enforceH4 = g_entryPipeline.m_stage3.m_confluence.IsEnabled() &&
+                             g_entryPipeline.m_stage3.m_confluence.m_srWall.IsEnabled() &&
+                             SrEnforceEntry;
+            bool enforceHvn = g_entryPipeline.m_stage7.UseSkipHvn();
+            bool waveOk = g_wave.EvaluateInceptionEntry(flipSig, vpPx, atrVal, enforceH4, enforceHvn, waveWhy);
+
+            if(!waveOk)
               {
-               active.OnEntryRejected(flipSig);
+               refusalReason = waveWhy;
+               PrintFormat("XauAssistant: 🌊 [WaveEngine] Primary %s deferred/skipped: %s",
+                           SignalToString(flipSig), waveWhy);
+              }
+            else if(vpHardBlock)
+              {
+               // Extreme HVN + dead ADX hard block
+               active.MarkVpDeferred(flipSig);
                refusalReason = vpWhy;
-               PrintFormat("XauAssistant: 🚫 Primary %s blocked by Stage 7 VP: %s", SignalToString(flipSig), vpWhy);
+               PrintFormat("XauAssistant: 🚫 Primary %s hard-blocked by Stage 7 VP: %s", SignalToString(flipSig), vpWhy);
               }
             else
               {
+               g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
+               bool srWallProbe = (enforceH4 && active != NULL && active.LastSrAgree() == 0);
+               double flipScale = srWallProbe ? MathMin(vpScale, 0.65) : vpScale;
                opened = g_trades.OnSignal(flipSig, atrVal, ctx.stopPrice,
                                           ctx.useFixedLots, FixedLots,
                                           false, (int)g_entryMode,
                                           active.RiskRatioMultiplier(),
-                                          ctx.lotsOverride, ctx.entryReason, true);
+                                          ctx.lotsOverride, ctx.entryReason, true, flipScale);
                if(opened && active != NULL)
+                 {
                   g_trades.SetActiveWave(active.WaveId());
+                  PrintFormat("XauAssistant: ⚡ [WaveEngine INCEPTION] Primary %s opened (VP %s, scale=%.2fx, pyramids=%s, %s)",
+                              SignalToString(flipSig), CStage7VolumeProfile::EnergyToString(vpE),
+                              flipScale, vpAllowPyr ? "ON" : "LOCKED", vpWhy);
+                 }
               }
            }
          else if(ctx.refusalReason != "" && (sig == SIGNAL_BUY || sig == SIGNAL_SELL))
@@ -1583,7 +1899,9 @@ void ProcessBar()
         }
       else if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
         {
-         active.OnEntryRejected(sig);
+         // Do NOT call active.OnEntryRejected(sig) here: keeping m_fired=true prevents a flip
+         // refused during a closed window (e.g. 01:15) from firing blindly hours later at 04:00.
+         // When the window reopens, CWaveEngine + Stage 4.2 PULLBACK decide if the wave is still healthy.
          refusalReason = gateWhy;
         }
       if(preGatesOk && !opened && (sig == SIGNAL_BUY || sig == SIGNAL_SELL) && g_trades.BasketDirection() != sig && refusalReason == "")
@@ -1593,11 +1911,15 @@ void ProcessBar()
         }
       ENUM_SIGNAL basketDir = g_trades.BasketDirection();
       // Stage 5 + open-basket management (exits always run even if entry stages are stopped)
+      // Rule 2 (Stage 7 VP): on genuine closed M15 bar (never cold-start boot), peel 1 add LIFO if VP drops to LOW
+      ENUM_VP_ENERGY barVpE = SyncLiveVpGuard(basketDir);
+      if(!isColdStart && g_entryPipeline.m_stage7.IsEnabled() && g_trades.OpenCount() > 1 && barVpE == VP_ENERGY_LOW)
+         g_trades.PeelNewestAdd("VP LOW energy peel");
       g_trades.SetAddsAllowed(active.AllowsAdds() && g_entryPipeline.m_stage5.IsEnabled());
       g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
       g_trades.Manage(atrVal, active.ConditionStillTrue(basketDir == SIGNAL_NONE ? sig : basketDir), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()), (active != NULL ? active.GetEma21(1) : 0.0));
 
-      // Stage 4: Secondary Re-Entry paths when flat
+      // Stage 4: WaveEngine WAITING_BREAK / PULLBACK / Breakout re-entry when flat
       if(g_trades.OpenCount() == 0 && preGatesOk && active != NULL && g_entryPipeline.m_stage4.IsEnabled())
         {
          CheckContinuousEntry();
@@ -1611,6 +1933,9 @@ void ProcessBar()
    // existing, accepted Manage() behavior, not new risk introduced here.
    else if(g_execMode == EXEC_MANUAL && g_trades.OpenCount() > 0 && atrVal > 0)
      {
+      ENUM_VP_ENERGY manVpE = SyncLiveVpGuard(g_trades.BasketDirection());
+      if(!isColdStart && g_entryPipeline.m_stage7.IsEnabled() && g_trades.OpenCount() > 1 && manVpE == VP_ENERGY_LOW)
+         g_trades.PeelNewestAdd("VP LOW energy peel");
       g_trades.SetAddsAllowed(active.AllowsAdds());
       g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
       g_trades.Manage(atrVal, active.ConditionStillTrue(g_trades.BasketDirection()), g_risk.GetCurrentAdx(), (active != NULL && active.EmaConfirmed()), (active != NULL ? active.GetEma21(1) : 0.0));
@@ -1637,21 +1962,20 @@ void ProcessBar()
    if(sig == SIGNAL_NONE && refusalReason == "") return;        // shadows logged; nothing to alert
    if(refusalReason != "")
      {
+      SetGateStatus(refusalReason, true);
+      UpdateChartVisuals(false);
       string refReport = StringFormat("🚫 %s %s REFUSED: %s\n%s",
                                       _Symbol, SignalToString(reportSig), refusalReason,
                                       g_sm.BuildReport(reportSig, r, ok));
       Print("iziBot: " + refReport);
-      g_alerts.Draw(reportSig, refReport);
+      g_alerts.Draw(reportSig, refReport, true);
       g_alerts.Notify(refReport);
       return;
      }
-   if(ShowVolumeProfile && g_entryPipeline.m_stage7.ShouldDrawChart())
-     {
-      double entryP = (sig == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
-                                          : SymbolInfoDouble(_Symbol, SYMBOL_BID);
-      g_volumeProfile.DrawOnEntry(g_lastBar, entryP, VpLookbackBars);
-     }
+   SetGateStatus("", false);
+   UpdateChartVisuals(true);
    string report = g_sm.BuildReport(sig, r, ok) + "\n" + g_risk.Status();
-   g_alerts.Draw(sig, report);
+   if(g_trades.OpenCount() == 0)
+      g_alerts.Draw(sig, report, false);
    g_alerts.Notify(report);
   }

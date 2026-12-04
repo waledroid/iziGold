@@ -1,9 +1,9 @@
-// Stage7VolumeProfile.mqh — Stage 7 of 7: Plug-and-Play Volume Profile Filter Module.
-//   stage7_volume_profile (master switch — turns entire VP filter ON/OFF)
-//     ├── stage7_volume_profile.outside_va         (BUY > VAH / SELL < VAL imbalance filter; 9/9 Q+ on Gold)
-//     ├── stage7_volume_profile.skip_hvn           (skip entries inside heavy HVN chop where bin density > 1.5x avg)
+// Stage7VolumeProfile.mqh — Stage 7 of 7: Real-Time Volume Profile Energy & Sizing Engine.
+//   stage7_volume_profile (master switch — turns entire VP energy module ON/OFF)
+//     ├── stage7_volume_profile.outside_va         (breakout outside VA = HIGH energy; inside VA fighting POC = LOW probe)
+//     ├── stage7_volume_profile.skip_hvn           (HVN > 1.5x = LOW probe + lock pyramids; extreme >= 2.2x + ADX < 10 = hard block)
 //     ├── stage7_volume_profile.no_poc_adds        (block Stage-5 adds heading into nearby POC wall < 0.50 ATR)
-//     ├── stage7_volume_profile.apply_to_reentries (also enforce outside_va & skip_hvn on Stage-4 re-entries)
+//     ├── stage7_volume_profile.apply_to_reentries (also apply VP energy modulation to Stage-4 re-entries)
 //     └── stage7_volume_profile.draw_chart         (toggle visual VPVR histogram on MT5 chart; default false = headless)
 //
 // Strictly zero-lookahead: computed over the prior 100 closed bars (shift = 1..100) and cached per closed bar.
@@ -13,6 +13,13 @@
 
 #include <XauAssistant/EntryPipeline/EntryNode.mqh>
 #include <XauAssistant/VolumeProfile.mqh>
+
+enum ENUM_VP_ENERGY
+  {
+   VP_ENERGY_LOW    = 0,  // Probe size (~0.65x -> 0.02 on 0.03), pyramids locked until breakout
+   VP_ENERGY_MEDIUM = 1,  // Full base size (1.0x), pyramids allowed (respecting POC wall)
+   VP_ENERGY_HIGH   = 2   // Breakout imbalance / LVN vacuum: full base (1.0x) + all pyramids unlocked
+  };
 
 class CVpOutsideVaNode      : public CEntryNode { public: CVpOutsideVaNode()      : CEntryNode("stage7_volume_profile.outside_va",         true)  {} };
 class CVpSkipHvnNode        : public CEntryNode { public: CVpSkipHvnNode()        : CEntryNode("stage7_volume_profile.skip_hvn",           true)  {} };
@@ -69,44 +76,94 @@ public:
    double CurrentPoc() const         { return m_snap.valid ? m_snap.poc : 0.0; }
    double CurrentVah() const         { return m_snap.valid ? m_snap.vah : 0.0; }
    double CurrentVal() const         { return m_snap.valid ? m_snap.val : 0.0; }
+   double BinDensityAt(double price) const { return m_snap.valid ? m_snap.BinDensityAt(price) : 1.0; }
+   bool   GetSnapshot(SVpSnapshot &out) const { out = m_snap; return m_snap.valid; }
 
-   // Evaluates Stage 7 entry gates (outside_va + skip_hvn). Fail-open if snapshot unavailable.
-   bool CheckEntry(ENUM_SIGNAL sig, double price, bool isReentry, string &why)
+   static string EnergyToString(ENUM_VP_ENERGY e)
      {
-      why = "";
-      if(!m_enabled) return true;
-      if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return true;
-      if(isReentry && !m_applyToReentries.IsEnabled()) return true;
-      if(!m_outsideVa.IsEnabled() && !m_skipHvn.IsEnabled()) return true;
+      if(e == VP_ENERGY_HIGH)   return "HIGH";
+      if(e == VP_ENERGY_MEDIUM) return "MED";
+      return "LOW";
+     }
+
+   // Real-time VP Energy evaluator:
+   //   - EXTREME hard block ONLY: heavy HVN chop (density >= 2.20x avg) AND dead ADX (< 10.0)
+   //   - LOW energy: HVN > 1.50x OR inside VA fighting against POC -> probe base lot (~0.65x), pyramids locked
+   //   - MEDIUM energy: inside VA on trend side of POC (non-HVN)   -> full base lot (1.0x), pyramids allowed
+   //   - HIGH energy: outside VA in trend direction OR LVN <= 0.85x -> full base lot (1.0x), all pyramids unlocked
+   // Fail-open (HIGH, 1.0x, pyramids allowed) if snapshot or price unavailable.
+   ENUM_VP_ENERGY EvaluateEnergy(ENUM_SIGNAL sig, double price, double adxVal, bool isReentry,
+                                 double &outBaseLotScale, bool &outAllowPyramids,
+                                 bool &outHardBlock, string &why)
+     {
+      outBaseLotScale  = 1.0;
+      outAllowPyramids = true;
+      outHardBlock     = false;
+      why              = "";
+
+      if(!m_enabled) return VP_ENERGY_HIGH;
+      if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return VP_ENERGY_HIGH;
+      if(isReentry && !m_applyToReentries.IsEnabled()) return VP_ENERGY_HIGH;
+      if(!m_outsideVa.IsEnabled() && !m_skipHvn.IsEnabled()) return VP_ENERGY_HIGH;
 
       RefreshSnapshot();
-      if(!m_snap.valid || price <= 0.0) return true; // fail-open
+      if(!m_snap.valid || price <= 0.0) return VP_ENERGY_HIGH; // fail-open
 
-      // 1. Value Area Imbalance Filter (BUY > VAH, SELL < VAL)
-      if(m_outsideVa.IsEnabled())
+      bool outside          = (sig == SIGNAL_BUY) ? (price > m_snap.vah) : (price < m_snap.val);
+      bool onTrendSideOfPoc = (sig == SIGNAL_BUY) ? (price >= m_snap.poc) : (price <= m_snap.poc);
+      double dens           = m_snap.BinDensityAt(price);
+
+      // 1. Extreme Hard Block ONLY: severe HVN congestion + dead tape
+      if(m_skipHvn.IsEnabled() && dens >= 2.20 && adxVal > 0.0 && adxVal < 10.0)
         {
-         bool outside = (sig == SIGNAL_BUY) ? (price > m_snap.vah) : (price < m_snap.val);
-         if(!outside)
-           {
-            why = StringFormat("VP inside Value Area (px=%.2f within VAL=%.2f..VAH=%.2f)",
-                               price, m_snap.val, m_snap.vah);
-            return false;
-           }
+         outBaseLotScale  = 0.0;
+         outAllowPyramids = false;
+         outHardBlock     = true;
+         why = StringFormat("extreme HVN chop (density=%.2fx >= 2.20x, ADX=%.1f < 10.0, POC=%.2f)",
+                            dens, adxVal, m_snap.poc);
+         return VP_ENERGY_LOW;
         }
 
-      // 2. Skip Heavy High-Volume Node Chop (bin density > 1.5x avg)
-      if(m_skipHvn.IsEnabled())
+      // 2. LOW Energy (probe sizing ~0.65x + pyramids locked until price breaks out)
+      if(m_skipHvn.IsEnabled() && dens > m_hvnDensityCap)
         {
-         double dens = m_snap.BinDensityAt(price);
-         if(dens > m_hvnDensityCap)
-           {
-            why = StringFormat("VP heavy HVN chop (density=%.2fx > %.2fx at px=%.2f, POC=%.2f)",
-                               dens, m_hvnDensityCap, price, m_snap.poc);
-            return false;
-           }
+         outBaseLotScale  = 0.65;
+         outAllowPyramids = false;
+         why = StringFormat("VP LOW (HVN %.2fx > %.2fx, probe 0.65x)", dens, m_hvnDensityCap);
+         return VP_ENERGY_LOW;
+        }
+      if(m_outsideVa.IsEnabled() && !outside && !onTrendSideOfPoc)
+        {
+         outBaseLotScale  = 0.65;
+         outAllowPyramids = false;
+         why = StringFormat("VP LOW (inside VA fighting POC=%.2f, probe 0.65x)", m_snap.poc);
+         return VP_ENERGY_LOW;
         }
 
-      return true;
+      // 3. HIGH Energy (outside VA in trend direction or low-volume vacuum)
+      if(!m_outsideVa.IsEnabled() || outside || dens <= 0.85)
+        {
+         outBaseLotScale  = 1.0;
+         outAllowPyramids = true;
+         why = outside ? "VP HIGH (outside VA breakout)"
+                       : StringFormat("VP HIGH (LVN %.2fx)", dens);
+         return VP_ENERGY_HIGH;
+        }
+
+      // 4. MEDIUM Energy (inside VA on trend side of POC, non-HVN)
+      outBaseLotScale  = 1.0;
+      outAllowPyramids = true;
+      why = "VP MED (trend side of POC)";
+      return VP_ENERGY_MEDIUM;
+     }
+
+   // Compatibility wrapper: returns false ONLY on extreme HVN + dead ADX hard block.
+   bool CheckEntry(ENUM_SIGNAL sig, double price, bool isReentry, string &why, double adxVal = 15.0)
+     {
+      double sc = 1.0;
+      bool allowPyr = true, hardBlock = false;
+      EvaluateEnergy(sig, price, adxVal, isReentry, sc, allowPyr, hardBlock, why);
+      return !hardBlock;
      }
   };
 

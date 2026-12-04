@@ -67,6 +67,8 @@ private:
    bool          m_plExitSrWatcher;
    bool          m_plExitSrAddsOnly;
    bool          m_plExitSrH4Only;
+   bool          m_plExitSrM15Ext;
+   double        m_srM15ExtMinAtr;
    bool          m_plExitHalfHarvest;
    bool          m_plExitHalfBe;
    bool          m_plExitTrendTrail;
@@ -81,9 +83,10 @@ private:
    // Adaptive equity sizing (Option A ladder) & spread-to-ATR efficiency guard
    bool          m_adaptiveEquitySizing;
    double        m_maxSpreadAtrRatio;
-   // Stage 7 Volume Profile guard for Stage 5 adds (block adds heading into POC wall < 0.5 ATR)
+   // Stage 7 Volume Profile guard for Stage 5 adds (POC wall + real-time VP energy level: 0=LOW, 1=MED, 2=HIGH)
    bool          m_plVpNoPocAdds;
    double        m_vpPocPrice;
+   int           m_vpEnergyLevel;
    // Reversal exit & continuation re-entry state
    bool          m_reversalExitEnabled;
    double        m_reversalMinPeakAtr;
@@ -134,9 +137,12 @@ private:
    string ReentrySrWallKey() { return "XAU_REENTRY_SR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrRakedKey()       { return "XAU_SR_RAKED_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    // S/R Wall Watcher, Sudden Reversal Exit & Breakout Re-entry
-   string SrWatcherArmedKey() { return "XAU_SR_WATCH_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
-   string SrWatcherPeakKey()  { return "XAU_SR_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
-   string SrWatcherFarKey()   { return "XAU_SR_FAR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrWatcherArmedKey()    { return "XAU_SR_WATCH_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrWatcherPeakKey()     { return "XAU_SR_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrWatcherFarKey()      { return "XAU_SR_FAR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrM15WatcherArmedKey() { return "XAU_SR_M15_WATCH_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrM15WatcherPeakKey()  { return "XAU_SR_M15_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrM15WatcherFarKey()   { return "XAU_SR_M15_FAR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrExitPriceKey()    { return "XAU_SR_EXIT_PX_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrReentryArmedKey() { return "XAU_SR_REENTRY_ARM_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrReentryDirKey()   { return "XAU_SR_REENTRY_DIR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
@@ -194,21 +200,21 @@ private:
      }
 
    // Option A Adaptive Equity Sizing Ladder (base entry lots):
-   //   <= $100  -> 0.01
-   //   $101-499 -> 0.02
-   //   $500-3999 -> 0.03
-   //   >= $4000 -> smooth linear scaling (0.03 * equity / 4000, capped at 0.15)
+   //   <= $100   -> 0.01
+   //   $101-199  -> 0.02
+   //   $200-3999 -> 0.03 (minimum base/probe floor whenever balance >= $200)
+   //   >= $4000  -> smooth linear scaling (0.03 * equity / 4000, capped at 0.15)
    double AdaptiveBaseLots(double equity)
      {
       double raw = 0.03;
       if(equity <= 100.0)       raw = 0.01;
-      else if(equity < 500.0)   raw = 0.02;
+      else if(equity < 200.0)   raw = 0.02;
       else if(equity < 4000.0)  raw = 0.03;
       else                      raw = MathMin(0.15, MathMax(0.03, 0.03 * (equity / 4000.0)));
       return ClampToVolume(raw);
      }
 
-   // Option A Adaptive Equity Sizing Ladder (Wide Banker pyramid add lots):
+   // Option A Adaptive Equity Sizing Ladder (Wide Banker pyramid Add #1 lots):
    //   <= $100  -> 0.01
    //   $101-499 -> 0.03
    //   $500-3999 -> 0.05
@@ -220,6 +226,21 @@ private:
       else if(equity < 500.0)   raw = 0.03;
       else if(equity < 4000.0)  raw = 0.05;
       else                      raw = MathMin(0.25, MathMax(0.05, AdaptiveBaseLots(equity) * (5.0 / 3.0)));
+      return ClampToVolume(raw);
+     }
+
+   // Option A Adaptive Equity Sizing Ladder (Wide Banker pyramid Add #2 lots — winners-only, SL=E1):
+   //   <= $100  -> 0.01
+   //   $101-499 -> 0.05
+   //   $500-3999 -> 0.10
+   //   >= $4000 -> smooth linear scaling (~3.33x base, capped at 0.30)
+   double AdaptivePyramidAdd2Lots(double equity)
+     {
+      double raw = 0.10;
+      if(equity <= 100.0)       raw = 0.01;
+      else if(equity < 500.0)   raw = 0.05;
+      else if(equity < 4000.0)  raw = 0.10;
+      else                      raw = MathMin(0.30, MathMax(0.10, AdaptiveBaseLots(equity) * (10.0 / 3.0)));
       return ClampToVolume(raw);
      }
 
@@ -473,8 +494,8 @@ public:
       m_pullbackLimitAtr = 0.30;
       m_pullbackExpirationBars = 3;
       m_srZones = NULL;
-      m_srTiers = "H4,H1,M15";
-      m_srPyramidRoomAtr = 1.0;
+      m_srTiers = "H4,H1";
+      m_srPyramidRoomAtr = 0.50;
       m_srPyramidGuard = true;
       m_useFixedLot = true;
       m_fixedLots = 0.03;
@@ -494,6 +515,8 @@ public:
       m_plExitSrWatcher = true;
       m_plExitSrAddsOnly = true;
       m_plExitSrH4Only = true;
+      m_plExitSrM15Ext = true;
+      m_srM15ExtMinAtr = 1.50;
       m_plExitHalfHarvest = true;
       m_plExitHalfBe = false;
       m_plExitTrendTrail = false;
@@ -509,9 +532,10 @@ public:
       m_maxSpreadAtrRatio = 0.15;
       m_plVpNoPocAdds = false;
       m_vpPocPrice = 0.0;
+      m_vpEnergyLevel = 2;
      }
 
-   void SetSrZones(CSrZoneSet *zones, string tiers = "H4,H1,M15", double roomAtr = 1.0, bool guard = true)
+   void SetSrZones(CSrZoneSet *zones, string tiers = "H4,H1", double roomAtr = 0.50, bool guard = true)
      {
       m_srZones = zones;
       m_srTiers = tiers;
@@ -572,10 +596,16 @@ public:
       return CReentryModule::CheckSrBreakoutReentry(
          atr_value, conditionStillTrue,
          SrReentryArmedKey(), SrExitPriceKey(), SrReentryDirKey(), InitialRKey(),
-         outSig, outSl, outExitPx);
+         outSig, outSl, outExitPx, LastExitTime());
      }
 
 
+
+   bool IsWaveStopped(long waveId)
+     {
+      if(waveId <= 0) return false;
+      return ((long)GlobalVariableGet(LastStoppedWaveKey()) == waveId);
+     }
 
    int OpenCount() { return CountOwn(); }
 
@@ -865,10 +895,63 @@ public:
       if(maxSpreadAtrRatio >= 0.0) m_maxSpreadAtrRatio = maxSpreadAtrRatio;
      }
 
-   void SetVolumeProfileGuard(bool blockAddsNearPoc, double pocPrice)
+   void SetVolumeProfileGuard(bool blockAddsNearPoc, double pocPrice, int vpEnergyLevel = 2)
      {
       m_plVpNoPocAdds = blockAddsNearPoc;
       m_vpPocPrice    = pocPrice;
+      m_vpEnergyLevel = vpEnergyLevel;
+     }
+
+   // Peels off the newest open pyramid add leg (Add #2 first, then Add #1), leaving the base runner open.
+   // Called on M15 bar close when VP energy drops to LOW — one add peeled per LOW bar (LIFO).
+   bool PeelNewestAdd(string reason)
+     {
+      if(CountOwn() <= 1) return false;
+      ulong oldestTk = 0;
+      for(int i = 0; i < PositionsTotal(); i++)
+        {
+         ulong tk = PositionGetTicket(i);
+         if(tk > 0 && PositionGetInteger(POSITION_MAGIC) == m_magic &&
+            PositionGetString(POSITION_SYMBOL) == _Symbol)
+           {
+            if(oldestTk == 0 || tk < oldestTk) oldestTk = tk;
+           }
+        }
+      ulong add2Tk = (ulong)(long)GlobalVariableGet(Add2TicketKey());
+      ulong add1Tk = (ulong)(long)GlobalVariableGet(Add1TicketKey());
+      ulong targetTk = 0;
+      string clearKey = "";
+      string slotLabel = "";
+      if(add2Tk > 0 && add2Tk != oldestTk && PositionSelectByTicket(add2Tk) &&
+         PositionGetInteger(POSITION_MAGIC) == m_magic && PositionGetString(POSITION_SYMBOL) == _Symbol)
+        {
+         targetTk = add2Tk; clearKey = Add2TicketKey(); slotLabel = "Add #2";
+        }
+      else if(add1Tk > 0 && add1Tk != oldestTk && PositionSelectByTicket(add1Tk) &&
+              PositionGetInteger(POSITION_MAGIC) == m_magic && PositionGetString(POSITION_SYMBOL) == _Symbol)
+        {
+         targetTk = add1Tk; clearKey = Add1TicketKey(); slotLabel = "Add #1";
+        }
+      if(targetTk == 0) return false;
+
+      long ptype = PositionGetInteger(POSITION_TYPE);
+      string dir = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+      double px  = (ptype == POSITION_TYPE_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                                : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      double v   = PositionGetDouble(POSITION_VOLUME);
+      double pl  = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      if(m_trade.PositionClose(targetTk))
+        {
+         long dealTk = (long)m_trade.ResultDeal();
+         GlobalVariableSet(clearKey, 0);
+         PrintFormat("TradeManager: [Stage 7 VP] 🧊 Peeled %s (#%I64u, %.2f lots, P/L $%.2f) on %s — base runner #%I64u kept",
+                     slotLabel, targetTk, v, pl, reason, oldestTk);
+         if(m_sink != NULL)
+            m_sink.OnTradeEvent("close", dir, v, px, 0.0, reason, dealTk, pl, 0.0,
+                                false, CurrentEntryModeStr());
+         return true;
+        }
+      return false;
      }
 
    void SetWaveRetracementParams(double emaArmAtr, double emaRetAtr,
@@ -883,11 +966,13 @@ public:
    void SetExitRidePipelineFlags(bool srWatcher, bool bankerHarvest, bool halfBe, bool trendTrail,
                                  bool srAddsOnly = true, bool srH4Only = true,
                                  bool trailBarClose = true, bool trailWide15 = true,
-                                 bool waveEma21 = true, bool waveAtrCap = true)
+                                 bool waveEma21 = true, bool waveAtrCap = true,
+                                 bool srM15Ext = true)
      {
       m_plExitSrWatcher     = srWatcher;
       m_plExitSrAddsOnly    = srAddsOnly;
       m_plExitSrH4Only      = srH4Only;
+      m_plExitSrM15Ext      = srM15Ext;
       m_plExitHalfHarvest   = bankerHarvest;
       m_plExitHalfBe        = halfBe;
       m_plExitTrendTrail    = trendTrail;
@@ -897,13 +982,16 @@ public:
       m_plExitWaveAtrCap    = waveAtrCap;
      }
 
+   void SetSrM15ExtMinAtr(double minAtr) { if(minAtr > 0.0) m_srM15ExtMinAtr = minAtr; }
+
    bool OnSignal(ENUM_SIGNAL sig, double atr_value, double stopPrice = 0,
                 bool entryModeFixed = false, double fixedLots = 0.0,
                 bool newsOverride = false, int entryMode = -1,
                 double riskRatioMult = 1.0,
                 double probationLots = 0.0,
                 string customReason = "",
-                bool skipRiskGate = false)
+                bool skipRiskGate = false,
+                double lotScale = 1.0)
      {
       if(sig == SIGNAL_EXIT) { CloseAll("strategy EXIT"); return false; }
       if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return false;
@@ -941,7 +1029,8 @@ public:
       if(effectiveEntryMode < 0)
          effectiveEntryMode = (entryModeFixed || m_useFixedLot) ? 1 : 0;
 
-      double effectiveRatio = m_ratios[0] * MathMax(riskRatioMult, 0.1);
+      double effLotScale    = (lotScale > 0.0) ? MathMin(lotScale, 1.5) : 1.0;
+      double effectiveRatio = m_ratios[0] * MathMax(riskRatioMult, 0.1) * effLotScale;
       double equityNow = AccountInfoDouble(ACCOUNT_EQUITY);
       double lots = 0.0;
       if(effectiveEntryMode == 2)
@@ -950,6 +1039,7 @@ public:
          double targetLots = m_adaptiveEquitySizing
                              ? AdaptiveBaseLots(equityNow)
                              : ((m_fixedLots > 0.0) ? m_fixedLots : (fixedLots > 0.0 ? fixedLots : 0.03));
+         targetLots *= effLotScale;
          double minAllowed = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
          if(minAllowed <= 0) minAllowed = 0.01;
          lots = MathMax(targetLots, minAllowed);
@@ -961,12 +1051,12 @@ public:
          double baseTarget = m_adaptiveEquitySizing
                              ? AdaptiveBaseLots(equityNow)
                              : ((m_fixedLots > 0.0) ? m_fixedLots : (fixedLots > 0.0 ? fixedLots : 0.03));
-         lots = ClampToVolume(baseTarget);
+         lots = ClampToVolume(baseTarget * effLotScale);
         }
       else
         {
          lots = m_risk.CalcLots(sl_points, effectiveRatio);
-         if(lots <= 0.0) lots = m_adaptiveEquitySizing ? AdaptiveBaseLots(equityNow) : (m_fixedLots > 0.0 ? m_fixedLots : 0.03);
+         if(lots <= 0.0) lots = (m_adaptiveEquitySizing ? AdaptiveBaseLots(equityNow) : (m_fixedLots > 0.0 ? m_fixedLots : 0.03)) * effLotScale;
          lots = ClampToVolume(lots);
         }
       if(probationLots > 0.0)
@@ -977,6 +1067,11 @@ public:
          lots = ClampToVolume(lots);
          PrintFormat("TradeManager: probation entry lot size set to %.2f", lots);
         }
+      // Enforce base/probe lot floor: never open < 0.03 when balance >= $200 (0.02 only allowed when balance < $200)
+      double balanceNow = AccountInfoDouble(ACCOUNT_BALANCE);
+      double minBaseFloor = (balanceNow >= 200.0) ? 0.03 : ((balanceNow > 100.0) ? 0.02 : 0.01);
+      if(lots > 0.0 && lots < minBaseFloor)
+         lots = ClampToVolume(minBaseFloor);
       if(lots <= 0) return false;
       ulong t0 = GetTickCount64();
       bool ok = false;
@@ -1023,6 +1118,9 @@ public:
          GlobalVariableSet(RetraceBarKey(), 0);
          GlobalVariableSet(SrWatcherPeakKey(), 0);
          GlobalVariableSet(SrWatcherFarKey(), 0);
+         GlobalVariableSet(SrM15WatcherArmedKey(), 0);
+         GlobalVariableSet(SrM15WatcherPeakKey(), 0);
+         GlobalVariableSet(SrM15WatcherFarKey(), 0);
          GlobalVariableSet(SrReentryArmedKey(), 0);
          GlobalVariableSet(TpAlertKey(), 0);   // fresh basket, alert re-armed
          double initialR = MathAbs(fillPrice - sl);
@@ -1264,9 +1362,24 @@ public:
 
       // =========================================================================
       // Module 4 (Step 0): S/R Wall Watcher & Quick Reversal Exit (CExitRideModule)
-      //   - When adds_only=true, only runs while pyramid adds exist (n > 1) and
-      //     closes only the 0.10 adds, sparing the 0.03 base runner.
+      //   - Standard watcher (H4-only / adds-only per Stage 6 config)
+      //   - Extended-wave M15 watcher (full basket + breakout re-entry when trade
+      //     traveled >= 1.50 ATR from entry before entering 0.30 ATR of M15 wall)
       // =========================================================================
+      if(m_plExitSrWatcher && m_plExitSrM15Ext)
+        {
+         string m15ExitReason = "";
+         if(CExitRideModule::EvaluateM15ExtendedWallExit(
+               m_srZones, isBuy, currentPx, oldestOpenPx, atr_value, BasketProfit(),
+               SrM15WatcherArmedKey(), SrM15WatcherPeakKey(), SrM15WatcherFarKey(),
+               SrExitPriceKey(), SrReentryArmedKey(), SrReentryDirKey(),
+               m15ExitReason, m_srM15ExtMinAtr))
+           {
+            CloseAll(m15ExitReason);
+            return;
+           }
+        }
+
       if(m_plExitSrWatcher && (!m_plExitSrAddsOnly || n > 1))
         {
          string srExitReason = "";
@@ -1315,14 +1428,16 @@ public:
 
       // =========================================================================
       // Module 3 (Step 3): Wide Banker Pyramid Additions (CPyramidModule)
-      //    - Option A adaptive add lots (<=100:0.01, 101-499:0.03, 500-3999:0.05, >=4k scales)
-      //    - Max 2 adds (+0.50 ATR Add #1 SL=E0, +1.00 ATR Add #2 SL=E1), EMA55 & spread/ATR gated
+      //    - Add #1 (+0.50 ATR, SL=E0): 0.05 lots (Option A adaptive ladder)
+      //    - Add #2 (+1.00 ATR, SL=E1): 0.10 lots (winners-only Option A adaptive ladder)
+      //    - Gated by real-time VP energy (locked in LOW energy, unlocked in MED/HIGH),
+      //      POC wall (<0.50 ATR), EMA55, H4/H1 S/R guard, & spread/ATR budget
       // =========================================================================
-      if(m_plAllowAdd1 || m_plAllowAdd2)
+      if((m_plAllowAdd1 || m_plAllowAdd2) && (m_risk == NULL || m_risk.InTradingWindow()))
         {
          string spWhy = "";
-         bool vpAddOk = true;
-         if(m_plVpNoPocAdds && m_vpPocPrice > 0.0 && atr_value > 0.0)
+         bool vpAddOk = (m_vpEnergyLevel > 0);
+         if(vpAddOk && m_plVpNoPocAdds && m_vpPocPrice > 0.0 && atr_value > 0.0)
            {
             double distPocAtr = (isBuy ? (m_vpPocPrice - currentPx) : (currentPx - m_vpPocPrice)) / atr_value;
             if(distPocAtr > 0.0 && distPocAtr < 0.50)
@@ -1330,17 +1445,23 @@ public:
            }
          if(vpAddOk && SpreadWithinAtrBudget(atr_value, spWhy))
            {
-            double addVol = m_adaptiveEquitySizing
-                            ? AdaptivePyramidAddLots(AccountInfoDouble(ACCOUNT_EQUITY))
-                            : ClampToVolume(0.05);
+            double eqNow   = AccountInfoDouble(ACCOUNT_EQUITY);
+            double add1Vol = m_adaptiveEquitySizing ? AdaptivePyramidAddLots(eqNow)  : ClampToVolume(0.05);
+            double add2Vol = m_adaptiveEquitySizing ? AdaptivePyramidAdd2Lots(eqNow) : ClampToVolume(0.10);
+            if(m_vpEnergyLevel == 1) // MED energy (inside VA): scaled-down adds (0.03 / 0.05)
+              {
+               add1Vol = ClampToVolume(add1Vol * 0.60);
+               add2Vol = ClampToVolume(add2Vol * 0.50);
+              }
             CPyramidModule::EvaluatePyramidAdds(
                m_trade, m_sink, isBuy, currentPx, atr_value, totalAdv,
                oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
-               m_srZones, m_srPyramidRoomAtr, m_srTiers, addVol,
+               m_srZones, m_srPyramidRoomAtr, m_srTiers, add1Vol,
                Add1TicketKey(), Add1EntryKey(), Add1FiredKey(),
                Add2TicketKey(), Add2EntryKey(), Add2FiredKey(),
                LastEntryPriceKey(), m_lastEntryPrice,
-               m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr);
+               m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr,
+               add2Vol);
            }
         }
 

@@ -61,19 +61,34 @@ public:
       return true;
      }
 
-   // 2. Intra-bar S/R block clearance: enters 0.03 immediately when an S/R-blocked flip clears the wall.
+   // 2. Intra-bar S/R & VA block clearance: enters 0.03 immediately when an S/R- or VP-deferred
+   //    flip clears the wall/Value Area — NEVER fires for window/EMA200-refused waves, and expires
+   //    if price has already moved > maxChaseAtr (2.00 ATR) away from flip inception (confirmClose).
    static ENUM_SIGNAL CheckSrBlockClearance(string id, int trend, long waveId,
                                             double currentPx, double effAtr, double slPx,
                                             CSrZoneSet *srZones, bool srEnforced, double srRoomAtr, string srTiers,
                                             string activeWaveKey, string lastStoppedWaveKey,
                                             string srReentryArmedKey, string srBlockedKey,
+                                            string srBlockedWaveKey,
                                             bool &outSrBlocked, int &outSrBlockedDir, long &outSrBlockedWave,
                                             bool &outFired, ENUM_SIGNAL &outLastRawSignal,
                                             string &outLastRefusalReason, double &outSl,
-                                            bool checkWaveGuard = true, bool checkStopIntact = true, bool checkSrClear = true)
+                                            bool checkWaveGuard = true, bool checkStopIntact = true, bool checkSrClear = true,
+                                            double confirmClose = 0.0, double maxChaseAtr = 2.00)
      {
       outSl = 0.0;
       if(trend != 0 && trend != 1) return SIGNAL_NONE;
+
+      // Guard 1: Only fire if this wave was genuinely deferred by S/R wall or Stage 7 VP
+      // (survives MT5 restarts via persisted SrBlockedKey + SrBlockedWaveKey).
+      bool isDeferred = (outSrBlocked && outSrBlockedWave == waveId);
+      if(!isDeferred && waveId > 0 &&
+         GlobalVariableGet(srBlockedKey) >= 0.5 &&
+         (long)GlobalVariableGet(srBlockedWaveKey) == waveId)
+        {
+         isDeferred = true;
+        }
+      if(!isDeferred) return SIGNAL_NONE;
 
       if(checkWaveGuard)
         {
@@ -93,6 +108,22 @@ public:
          if(wanted == SIGNAL_SELL && slPx > 0.0 && currentPx >= slPx) return SIGNAL_NONE;
         }
 
+      // Guard 2: Max-chase cap from HalfTrend flip inception (default <= 2.00 ATR).
+      if(maxChaseAtr > 0.0 && confirmClose > 0.0 && effAtr > 0.0)
+        {
+         double chaseDist = (wanted == SIGNAL_BUY) ? (currentPx - confirmClose) : (confirmClose - currentPx);
+         if(chaseDist > maxChaseAtr * effAtr)
+           {
+            outSrBlocked = false;
+            outSrBlockedWave = 0;
+            GlobalVariableSet(srBlockedKey, 0.0);
+            GlobalVariableSet(srBlockedWaveKey, 0.0);
+            PrintFormat("%s: [Module 2: Reentry] 🛑 S/R/VA clearance expired — wave #%I64d already moved %.2f ATR > %.2f ATR max chase (flip=%.2f, px=%.2f)",
+                        id, waveId, chaseDist / effAtr, maxChaseAtr, confirmClose, currentPx);
+            return SIGNAL_NONE;
+           }
+        }
+
       if(checkSrClear && srZones != NULL && srEnforced)
         {
          double room = (srRoomAtr > 0 ? srRoomAtr : 0.3) * effAtr;
@@ -109,6 +140,7 @@ public:
 
       outSrBlocked = false;
       GlobalVariableSet(srBlockedKey, 0.0);
+      GlobalVariableSet(srBlockedWaveKey, 0.0);
       outFired = true;
       outSl = slPx;
       outLastRawSignal = (ENUM_SIGNAL)wanted;
@@ -211,16 +243,16 @@ public:
          return SIGNAL_NONE;
         }
 
-      // On same-wave re-entry, only major H4 walls block ahead (ignore M15/H1 swing pivots).
+      // Option B S/R Modulator: log opposing H4 wall ahead and let caller scale
+      // same-wave re-entry down to a 0.65x probe instead of hard-blocking the wave.
       string wallTier = "";
       if(checkH4Wall && srZones != NULL && srEnforced && StringFind(srTiers, "H4") >= 0)
         {
          double room = (srRoomAtr > 0 ? srRoomAtr : 0.3) * atrVal;
          if(srZones.Verdict(wanted, currentPx, room, "H4", wallTier) == 0)
            {
-            outLastRefusalReason = StringFormat("Re-entry waiting — opposing %s wall ahead", wallTier);
-            PrintFormat("%s: [Module 2: Reentry] Continuous re-entry waiting — opposing %s wall ahead", id, wallTier);
-            return SIGNAL_NONE;
+            PrintFormat("%s: [Module 2: Reentry] Opposing %s wall ahead within %.2f ATR — entering 0.65x probe",
+                        id, wallTier, (srRoomAtr > 0 ? srRoomAtr : 0.3));
            }
         }
 
@@ -239,10 +271,13 @@ public:
      }
 
    // 4. S/R wall breakout re-entry after an earlier S/R rejection exit.
+   //    Requires a NEW bar closing strictly AFTER lastExitTime (never triggers on stale pre-exit bar[1])
+   //    AND live price confirming the breakout beyond exitPx.
    static bool CheckSrBreakoutReentry(double atr_value, bool conditionStillTrue,
                                       string srReentryArmedKey, string srExitPriceKey,
                                       string srReentryDirKey, string initialRKey,
-                                      ENUM_SIGNAL &outSig, double &outSl, double &outExitPx)
+                                      ENUM_SIGNAL &outSig, double &outSl, double &outExitPx,
+                                      datetime lastExitTime = 0)
      {
       outSig = SIGNAL_NONE;
       outSl = 0.0;
@@ -256,6 +291,13 @@ public:
          return false;
         }
 
+      // Guard against stale bar[1] firing 1 second after exit
+      datetime bar1Open = iTime(_Symbol, _Period, 1);
+      int barSecs = PeriodSeconds(_Period);
+      if(bar1Open <= 0 || barSecs <= 0) return false;
+      if(lastExitTime > 0 && (bar1Open + barSecs) <= lastExitTime)
+         return false;
+
       double exitPx = GlobalVariableGet(srExitPriceKey);
       if(exitPx <= 0.0) { GlobalVariableSet(srReentryArmedKey, 0); return false; }
 
@@ -263,31 +305,32 @@ public:
       double c1 = iClose(_Symbol, _Period, 1);
       double currentPx = (rDir == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                                               : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(currentPx <= 0.0) return false;
 
       double initR = GlobalVariableGet(initialRKey);
       if(initR <= 0.0 && atr_value > 0) initR = atr_value;
 
       if(rDir == SIGNAL_BUY)
         {
-         if(c1 > exitPx)
+         if(c1 > exitPx && currentPx > exitPx)
            {
             GlobalVariableSet(srReentryArmedKey, 0);
             outSig = SIGNAL_BUY;
             outSl = NormalizeDouble(currentPx - 1.0 * initR, _Digits);
             outExitPx = exitPx;
-            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Close %.2f > exit price %.2f", c1, exitPx);
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Close %.2f & live %.2f > exit price %.2f", c1, currentPx, exitPx);
             return true;
            }
         }
       else if(rDir == SIGNAL_SELL)
         {
-         if(c1 < exitPx)
+         if(c1 < exitPx && currentPx < exitPx)
            {
             GlobalVariableSet(srReentryArmedKey, 0);
             outSig = SIGNAL_SELL;
             outSl = NormalizeDouble(currentPx + 1.0 * initR, _Digits);
             outExitPx = exitPx;
-            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Close %.2f < exit price %.2f", c1, exitPx);
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Close %.2f & live %.2f < exit price %.2f", c1, currentPx, exitPx);
             return true;
            }
         }

@@ -11,7 +11,7 @@
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
 <script src="/static/chart_shared.js"></script>
 
-<link rel="stylesheet" href="/static/dashboard.css?v=20261108_groups2">
+<link rel="stylesheet" href="/static/dashboard.css?v=20261202_stage3">
 </head>
 
 <body>
@@ -54,8 +54,13 @@
       </button>
     </div>
 
-    <!-- Right: Unified Hamburger Menu Trigger -->
+    <!-- Right: Single Open/Chart Toggle + Unified Hamburger Menu -->
     <div class="cockpit-right">
+      <button type="button" id="ledgerToggleBtn" class="ledger-toggle-btn" onclick="toggleDockDrawer()" title="Open Trade Panels">
+        <span class="ltb-dot" id="ltbDot">●</span>
+        <span id="ltbLabel">Open</span>
+        <span id="headerDealCount" class="chip chip-muted">0</span>
+      </button>
       <div class="menu-dropdown-wrap">
         <button id="navBtn" class="burger-btn" onclick="toggleNavMenu(event)" title="Menu">
           <span class="status-dot green" id="ai-dot" style="margin-right:2px;"></span>
@@ -75,23 +80,6 @@
           <div class="popover-row">
             <span class="popover-label">AI</span>
             <button id="aiMenuBtn" class="filter-toggle" onclick="toggleAiFromPill()">On</button>
-          </div>
-
-          <div class="popover-row">
-            <span class="popover-label">HTF</span>
-            <div class="gate-pill">
-              <select id="rHtf" class="gate-select" onchange="setRule('htf_enforce',this.value)">
-                <option>off</option>
-                <option>M15</option>
-                <option>M30</option>
-                <option>H1</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="popover-row">
-            <span class="popover-label">E200</span>
-            <button id="rE200" class="filter-toggle" onclick="toggleE200()">E200</button>
           </div>
 
           <div class="popover-title" style="margin-top:8px;">Pages</div>
@@ -145,130 +133,147 @@
   <!-- Interactive Floating Proposal Bar (Manual Mode) -->
   <div id="propcard"></div>
 
-  <!-- --- 3. Scoped Asset Workspace --- -->
-  <div class="asset-workspace">
-    <!-- Top Action & Overlay Bar -->
-    <div class="workspace-bar">
-      <div class="ws-left">
-        <div class="tabs" id="stratTabs" style="display:flex;align-items:center;gap:4px;"></div>
-      </div>
+  <!-- --- 3. Zero-Scroll Cockpit Stage (Chart shifts down -> Edge-to-Edge Ledger takes over) --- -->
+  <div id="cockpitStage" class="cockpit-stage">
 
-      <div class="ws-right">
-        <div class="overlay-btns" id="chartOverlayControls">
-          <button type="button" id="srBtn" class="tab-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
-          <button type="button" id="vpBtn" class="tab-btn" onclick="toggleVp()" title="Volume Profile">VP</button>
-          <button type="button" id="rrBtn" class="tab-btn active" onclick="toggleRr()" title="Risk / Reward">RR</button>
-          <button type="button" id="previewBtn" class="tab-btn" onclick="togglePreview()" title="Target Preview">P</button>
-          <button type="button" id="expandBtn" class="expand-btn" onclick="toggleExpand()" title="Expand Chart">⛶</button>
+    <!-- Layer A: Scoped Asset Workspace (Shifts completely down when Ledger is active) -->
+    <div class="asset-workspace" id="assetWorkspace">
+      <!-- Compact Single-Line Stat Strip -->
+      <div class="cockpit-hud" id="strip">
+        <div class="hud-card hud-card-inline hud-price-inline">
+          <span class="hud-icon-gold" aria-hidden="true"></span>
+          <span class="hud-hero-val mono" style="color:var(--gold-primary)">—</span>
+          <span class="chip chip-muted mono">—</span>
+          <span class="chip chip-muted">Syncing…</span>
         </div>
-      </div>
-    </div>
 
-    <!-- Compact Stat Strip -->
-    <div class="cockpit-hud" id="strip">
-      <div class="hud-card">
-        <div class="hud-header"><span>Price</span><span style="color:var(--gold-primary)">●</span></div>
-        <div class="hud-val-row"><span class="hud-hero-val mono" style="color:var(--gold-primary)">—</span></div>
-        <div class="hud-sub-row"><span>Syncing…</span></div>
-      </div>
+        <div class="hud-card hud-card-inline hud-pnl-card">
+          <div class="hud-pnl-row">
+            <div class="hud-pnl-item" title="Total Floating PnL">
+              <span class="hud-icon-dollar">$</span>
+              <span class="hud-pnl-val mono pos">$0.00</span>
+            </div>
+            <div class="hud-pnl-div"></div>
+            <div class="hud-pnl-item" title="Gold (XAUUSD) Floating PnL">
+              <span class="hud-icon-gold" aria-hidden="true"></span>
+              <span class="hud-pnl-val mono pos">$0.00</span>
+            </div>
+            <div class="hud-pnl-div"></div>
+            <div class="hud-pnl-item" title="Bitcoin (BTCUSD) Floating PnL">
+              <span class="hud-icon-btc">₿</span>
+              <span class="hud-pnl-val mono pos">$0.00</span>
+            </div>
+          </div>
+        </div>
 
-      <div class="hud-card" style="min-width:0; justify-content:center; padding:10px 14px;">
-        <div style="display:grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items:center; text-align:center; width:100%;">
-          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Gold (XAUUSD) Floating PnL">
-            <span style="font-size:18px; line-height:1;">🥇</span>
-            <span class="hud-hero-val mono pos" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">$0.00</span>
-          </div>
-          <div style="width:1px; height:48px; background:var(--border-subtle);"></div>
-          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Bitcoin (BTCUSD) Floating PnL">
-            <span style="font-size:18px; line-height:1; color:#38bdf8; font-weight:700;">₿</span>
-            <span class="hud-hero-val mono pos" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">$0.00</span>
-          </div>
-          <div style="width:1px; height:48px; background:var(--border-subtle);"></div>
-          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Total Floating PnL">
-            <span style="font-size:18px; line-height:1;">💰</span>
-            <span class="hud-hero-val mono pos" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">$0.00</span>
+        <div class="hud-card hud-card-inline">
+          <div class="hud-action-group">
+            <button type="button" id="tabBuyBtn" class="btn-quick-buy" onclick="quickOpenOrder('BUY')">Buy</button>
+            <button type="button" id="tabSellBtn" class="btn-quick-sell" onclick="quickOpenOrder('SELL')">Sell</button>
+            <button id="closeAll" class="btn-flat" onclick="closeAllPos()" title="Close Open Deals" disabled>Flat</button>
           </div>
         </div>
       </div>
 
-      <div class="hud-card">
-        <div class="hud-header"><span>Actions</span><span style="color:var(--gold-primary)">⚡</span></div>
-        <div class="hud-action-group">
-          <button type="button" id="tabBuyBtn" class="btn-quick-buy" onclick="quickOpenOrder('BUY')">Buy</button>
-          <button type="button" id="tabSellBtn" class="btn-quick-sell" onclick="quickOpenOrder('SELL')">Sell</button>
-          <button id="closeAll" class="btn-flat" onclick="closeAllPos()" title="Close Open Deals" disabled>Flat</button>
+      <!-- Unified Chart Unit (Toolbar docked flush to Chart) -->
+      <div class="chart-dock-shell">
+        <div class="workspace-bar">
+          <div class="ws-left">
+            <div class="tabs" id="stratTabs" style="display:flex;align-items:center;gap:4px;"></div>
+          </div>
+
+          <div class="ws-center">
+            <div id="chartStatusHud" class="chart-status-hud" title="Live strategy & wave summary">
+              <span id="chartStatusText" class="csh-text mono">Syncing…</span>
+            </div>
+          </div>
+
+          <div class="ws-right">
+            <div class="overlay-btns" id="chartOverlayControls">
+              <button type="button" id="srBtn" class="tab-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
+              <button type="button" id="vpBtn" class="tab-btn" onclick="toggleVp()" title="Volume Profile">VP</button>
+              <button type="button" id="rrBtn" class="tab-btn active" onclick="toggleRr()" title="Risk / Reward">RR</button>
+              <button type="button" id="previewBtn" class="tab-btn" onclick="togglePreview()" title="Target Preview">P</button>
+              <button type="button" id="expandBtn" class="expand-btn" onclick="toggleExpand()" title="Expand Chart">⛶</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hero Chart Section -->
+        <div class="chart-panel" id="pricePanel">
+          <button type="button" id="chartRestoreBtn" class="chart-restore-btn" onclick="toggleExpand()" title="Restore Chart">⤢</button>
+          <div class="canvas-wrap" id="chartWrap">
+            <div id="chartEl" style="width:100%;height:100%"></div>
+            <canvas id="srCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;"></canvas>
+            <canvas id="vpCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:3;"></canvas>
+            <canvas id="rrCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:4;"></canvas>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Hero Chart Section -->
-    <div class="chart-panel" id="pricePanel">
-      <button type="button" id="chartRestoreBtn" class="chart-restore-btn" onclick="toggleExpand()" title="Restore Chart">⤢</button>
-      <div class="canvas-wrap" id="chartWrap">
-        <div id="chartEl" style="width:100%;height:100%"></div>
-        <canvas id="srCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;"></canvas>
-        <canvas id="vpCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:3;"></canvas>
-        <canvas id="rrCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:4;"></canvas>
-      </div>
-    </div>
-  </div>
-
-  <!-- --- 4. Unified Bottom Cockpit Dock --- -->
-  <div class="dock-panel">
-    <div class="dock-tab-bar">
-      <div class="dock-tab-group">
-        <button type="button" class="dock-tab-btn active" data-dock="deals" onclick="switchDockTab('deals')">
-          <span>●</span> <span>Open</span> <span id="dockDealCount" class="chip chip-muted">0</span>
-        </button>
-        <button type="button" class="dock-tab-btn" data-dock="trades" onclick="switchDockTab('trades')">
-          <span>Trades</span>
-        </button>
-        <button type="button" class="dock-tab-btn" data-dock="signals" onclick="switchDockTab('signals')">
-          <span>Signals</span>
-        </button>
-        <button type="button" class="dock-tab-btn" data-dock="matrix" onclick="switchDockTab('matrix')">
-          <span>Stats</span>
-        </button>
-      </div>
-
-      <!-- Compact Signal Filter (only visible when signals tab is active) -->
-      <div id="dockSigControls" style="display:none;">
-        <select id="sigFilter" class="gate-select" onchange="signals()" style="background:rgba(0,0,0,0.4);padding:3px 8px;border-radius:6px;">
-          <option value="all">All</option>
-          <option value="active">Active</option>
-          <option value="shadow">Shadow</option>
-        </select>
-      </div>
-
-      <!-- Compact Trade View Controls (only visible when trades tab is active) -->
-      <div id="dockTradeControls" style="display:none;align-items:center;gap:8px;">
-        <div style="display:inline-flex;border-radius:6px;background:rgba(0,0,0,0.4);padding:2px;border:1px solid rgba(255,255,255,0.08);">
-          <button type="button" id="btnTradeViewGrouped" class="btn-sm active" onclick="setTradeViewMode('grouped')" title="Group trades by HalfTrend line (Entry + Pyramids + Exit)" style="padding:2px 8px;font-size:11px;">Grouped</button>
-          <button type="button" id="btnTradeViewFlat" class="btn-sm" onclick="setTradeViewMode('flat')" title="Flat event list" style="padding:2px 8px;font-size:11px;">Flat</button>
+    <!-- Layer B: Edge-to-Edge Cockpit Ledger Panel (Replaces chart cleanly; internally scrollable) -->
+    <section id="dockDrawer" class="dock-panel dock-stage-panel" aria-hidden="true">
+      <div class="dock-tab-bar">
+        <div class="dock-tab-group">
+          <button type="button" class="dock-tab-btn active" data-dock="deals" onclick="switchDockTab('deals')">
+            <span>●</span> <span>Open</span> <span id="dockDealCount" class="chip chip-muted">0</span>
+          </button>
+          <button type="button" class="dock-tab-btn" data-dock="trades" onclick="switchDockTab('trades')">
+            <span>Trades</span>
+          </button>
+          <button type="button" class="dock-tab-btn" data-dock="signals" onclick="switchDockTab('signals')">
+            <span>Signals</span>
+          </button>
+          <button type="button" class="dock-tab-btn" data-dock="matrix" onclick="switchDockTab('matrix')">
+            <span>Stats</span>
+          </button>
         </div>
-        <button type="button" id="btnTradesToggleAll" class="btn-sm" onclick="toggleAllTradeGroups()" style="padding:2px 8px;font-size:11px;" title="Collapse/Expand All Groups">Expand All</button>
+
+        <div class="dock-bar-right">
+          <!-- Compact Signal Filter (only visible when signals tab is active) -->
+          <div id="dockSigControls" style="display:none;">
+            <select id="sigFilter" class="gate-select" onchange="signals()" style="background:rgba(0,0,0,0.4);padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.08);">
+              <option value="all">All Signals</option>
+              <option value="active">Active</option>
+              <option value="shadow">Shadow</option>
+            </select>
+          </div>
+
+          <!-- Compact Trade View Controls (only visible when trades tab is active) -->
+          <div id="dockTradeControls" style="display:none;align-items:center;gap:8px;">
+            <div style="display:inline-flex;border-radius:6px;background:rgba(0,0,0,0.4);padding:2px;border:1px solid rgba(255,255,255,0.08);">
+              <button type="button" id="btnTradeViewGrouped" class="btn-sm active" onclick="setTradeViewMode('grouped')" title="Group trades by HalfTrend line (Entry + Pyramids + Exit)" style="padding:3px 10px;font-size:11px;">Grouped</button>
+              <button type="button" id="btnTradeViewFlat" class="btn-sm" onclick="setTradeViewMode('flat')" title="Flat event list" style="padding:3px 10px;font-size:11px;">Flat</button>
+            </div>
+            <button type="button" id="btnTradesToggleAll" class="btn-sm" onclick="toggleAllTradeGroups()" style="padding:3px 10px;font-size:11px;" title="Collapse/Expand All Groups">Expand All</button>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <!-- Dock Panes -->
-    <div id="dock-deals" class="table-wrap" style="padding:10px 14px;">
-      <div id="liveDealsList" style="display:flex;flex-direction:column;gap:6px;">
-        <span class="chip chip-muted">No open positions (Flat)</span>
+      <!-- Internally Scrollable Body (scrolls independently without moving the page) -->
+      <div class="dock-drawer-body">
+        <div id="dock-deals" class="table-wrap" style="padding:12px 14px;">
+          <div id="liveDealsList" style="display:flex;flex-direction:column;gap:6px;">
+            <span class="chip chip-muted">No open positions (Flat)</span>
+          </div>
+        </div>
+
+        <div id="dock-trades" class="table-wrap" style="display:none;padding:12px 14px;">
+          <div id="tradesGroupedContainer"></div>
+          <table id="tr" style="display:none;"></table>
+        </div>
+
+        <div id="dock-signals" class="table-wrap" style="display:none;">
+          <table id="sig"></table>
+        </div>
+
+        <div id="dock-matrix" class="table-wrap" style="display:none;">
+          <table id="cmp"></table>
+        </div>
       </div>
-    </div>
+    </section>
 
-    <div id="dock-trades" class="table-wrap" style="display:none;padding:10px 12px;">
-      <div id="tradesGroupedContainer"></div>
-      <table id="tr" style="display:none;"></table>
-    </div>
-
-    <div id="dock-signals" class="table-wrap" style="display:none;">
-      <table id="sig"></table>
-    </div>
-
-    <div id="dock-matrix" class="table-wrap" style="display:none;">
-      <table id="cmp"></table>
-    </div>
   </div>
 
 </div>
@@ -311,6 +316,6 @@
   <img id="lightbox-img" class="lightbox-content" src="" alt="Enlarged Chart" onerror="this.closest('.lightbox-overlay').style.display='none'">
 </div>
 
-<script src="/static/dashboard.js?v=20261110_holding_fix"></script>
+<script src="/static/dashboard.js?v=20261202_stage3"></script>
 </body>
 </html>

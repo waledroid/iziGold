@@ -1,15 +1,16 @@
 // VolumeProfile.mqh — Volume Profile (VPVR) calculation and chart rendering.
 // Calculates Point of Control (POC), Value Area (VAH/VAL) ~70% of total volume,
-// and renders an institutional vertical histogram on the chart.
-// Supports:
-//  - Right-margin alignment (TradingView / Sierra Chart style, never obscures candles)
-//  - Institutional muted color grading (slate / graphite / amber gold)
-//  - Buy vs Sell volume delta breakdown (emerald vs crimson)
-//  - Direct price labels for POC, VAH, VAL
+// and renders a collision-free institutional profile in the far-right margin:
+//  - Dedicated far-right spatial lane (bars +10..+17, never touches candles or TradeBoxes)
+//  - Single-source SVpSnapshot (shift 1..lookback) so visual VAH/POC/VAL match Stage 7 VP 100%
+//  - Clean muted graphite/slate histogram with amber POC bar (optional delta split)
+//  - Crisp VAH / POC / VAL rails with active-wave trigger highlight and non-clipped labels
 // Pure charting: best-effort, never crashes or touches risk/execution state.
 
 #ifndef XAU_VOLUMEPROFILE_MQH
 #define XAU_VOLUMEPROFILE_MQH
+
+#include <XauAssistant/Strategy.mqh>
 
 #define XAU_VP_PREFIX "xau_vp_"
 
@@ -26,7 +27,13 @@ struct SVpSnapshot
    double   binSize;
    double   avgBinVol;
    int      bins;
+   int      pocBin;
+   int      loBin;
+   int      hiBin;
+   double   maxBinVol;
    double   binVol[64];
+   double   binBuyVol[64];
+   double   binSellVol[64];
 
    void Reset()
      {
@@ -39,7 +46,16 @@ struct SVpSnapshot
       binSize   = 0.0;
       avgBinVol = 0.0;
       bins      = 0;
-      for(int i = 0; i < 64; i++) binVol[i] = 0.0;
+      pocBin    = 0;
+      loBin     = 0;
+      hiBin     = 0;
+      maxBinVol = 0.0;
+      for(int i = 0; i < 64; i++)
+        {
+         binVol[i]     = 0.0;
+         binBuyVol[i]  = 0.0;
+         binSellVol[i] = 0.0;
+        }
      }
 
    double BinDensityAt(double price) const
@@ -54,7 +70,7 @@ struct SVpSnapshot
 
 enum ENUM_VP_ANCHOR
   {
-   VP_ANCHOR_RIGHT_MARGIN = 0, // Right margin pinned (TradingView style, candles completely unobstructed)
+   VP_ANCHOR_RIGHT_MARGIN = 0, // Far-right margin lane (candles & trade boxes completely unobstructed)
    VP_ANCHOR_RANGE_BG     = 1, // Range background (behind historical candles)
    VP_ANCHOR_ENTRY_BAR    = 2  // Entry bar projection
   };
@@ -76,6 +92,9 @@ private:
    ENUM_VP_THEME   m_theme;
    bool            m_showDelta;
    int             m_maxBarWidth;
+   datetime        m_lastDrawBar;
+   int             m_lastWaveDir;
+   bool            m_lastDrawHist;
 
    void DrawRect(string name, datetime t1, double p1, datetime t2, double p2, color clr)
      {
@@ -88,6 +107,32 @@ private:
       ObjectSetInteger(0, name, OBJPROP_WIDTH, 1);
      }
 
+   void DrawRail(string name, datetime t1, datetime t2, double price, color clr, ENUM_LINE_STYLE style, int width,
+                 string labelText, datetime lblTime, int fontSize = 7)
+     {
+      ObjectCreate(0, name, OBJ_TREND, 0, t1, price, t2, price);
+      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+      ObjectSetInteger(0, name, OBJPROP_WIDTH, width);
+      ObjectSetInteger(0, name, OBJPROP_STYLE, style);
+      ObjectSetInteger(0, name, OBJPROP_RAY_RIGHT, false);
+      ObjectSetInteger(0, name, OBJPROP_BACK, true);
+      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+
+      string lbl = name + "_lbl";
+      if(ObjectCreate(0, lbl, OBJ_TEXT, 0, lblTime, price))
+        {
+         ObjectSetString(0, lbl, OBJPROP_TEXT, labelText);
+         ObjectSetInteger(0, lbl, OBJPROP_COLOR, clr);
+         ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, fontSize);
+         ObjectSetString(0, lbl, OBJPROP_FONT, "Consolas");
+         ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
+         ObjectSetInteger(0, lbl, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, lbl, OBJPROP_HIDDEN, true);
+         ObjectSetInteger(0, lbl, OBJPROP_BACK, false);
+        }
+     }
+
 public:
    CVolumeProfile()
      : m_enabled(true),
@@ -96,8 +141,11 @@ public:
        m_valAreaPct(0.70),
        m_anchorMode(VP_ANCHOR_RIGHT_MARGIN),
        m_theme(VP_THEME_INSTITUTIONAL),
-       m_showDelta(true),
-       m_maxBarWidth(16)
+       m_showDelta(false),
+       m_maxBarWidth(7),
+       m_lastDrawBar(0),
+       m_lastWaveDir(-1),
+       m_lastDrawHist(false)
      {}
 
    void Init(bool enabled,
@@ -106,8 +154,8 @@ public:
              double valAreaPct = 0.70,
              ENUM_VP_ANCHOR anchorMode = VP_ANCHOR_RIGHT_MARGIN,
              ENUM_VP_THEME theme = VP_THEME_INSTITUTIONAL,
-             bool showDelta = true,
-             int maxBarWidth = 16)
+             bool showDelta = false,
+             int maxBarWidth = 7)
      {
       m_enabled      = enabled;
       m_lookback     = (lookback >= 20) ? lookback : 100;
@@ -116,12 +164,15 @@ public:
       m_anchorMode   = anchorMode;
       m_theme        = theme;
       m_showDelta    = showDelta;
-      m_maxBarWidth  = (maxBarWidth >= 6 && maxBarWidth <= 40) ? maxBarWidth : 16;
+      m_maxBarWidth  = (maxBarWidth >= 4 && maxBarWidth <= 14) ? maxBarWidth : 7;
+      m_lastDrawBar  = 0;
+      m_lastWaveDir  = -1;
      }
 
    void Clear()
      {
       ObjectsDeleteAll(0, XAU_VP_PREFIX);
+      m_lastDrawBar = 0;
      }
 
    void SetDrawEnabled(bool on)
@@ -129,6 +180,7 @@ public:
       if(m_enabled && !on)
          Clear();
       m_enabled = on;
+      m_lastDrawBar = 0;
      }
 
    ENUM_VP_ANCHOR AnchorMode() const { return m_anchorMode; }
@@ -194,8 +246,13 @@ public:
          int span = eb - sb + 1;
          if(span <= 0) span = 1;
          double vpb = (double)vol / span;
+         bool isBuy = (rates[i].close >= rates[i].open);
          for(int b = sb; b <= eb; b++)
+           {
             out.binVol[b] += vpb;
+            if(isBuy) out.binBuyVol[b]  += vpb;
+            else      out.binSellVol[b] += vpb;
+           }
         }
 
       int pocBin = 0;
@@ -210,6 +267,8 @@ public:
             pocBin = b;
            }
         }
+      out.pocBin    = pocBin;
+      out.maxBinVol = maxBinVol;
       out.avgBinVol = (useBins > 0) ? (sumBins / useBins) : 0.0;
       out.poc       = minPrice + (pocBin + 0.5) * binSize;
 
@@ -232,240 +291,111 @@ public:
            }
          else break;
         }
+      out.loBin = lo;
+      out.hiBin = hi;
       out.val   = minPrice + lo * binSize;
       out.vah   = minPrice + (hi + 1) * binSize;
       out.valid = true;
       return true;
      }
 
-   // Draws the Volume Profile histogram, POC line, and Value Area bounds
-   void DrawOnEntry(datetime anchorTime = 0, double entryPrice = 0.0, int lookback = 0)
+   // Primary renderer: draws strictly from the exact SVpSnapshot used by Stage 7 VP.
+   // drawRails = VAH / POC / VAL boundary lines + non-clipped labels.
+   // drawHistogram = compact far-right docked profile (never overlaps candles or TradeBoxes).
+   void DrawFromSnapshot(const SVpSnapshot &snap,
+                         ENUM_SIGNAL activeWaveDir = SIGNAL_NONE,
+                         bool drawRails = true,
+                         bool drawHistogram = true,
+                         bool forceRedraw = false)
      {
-      if(!m_enabled) return;
-      int barsToUse = (lookback > 0) ? lookback : m_lookback;
-
-      MqlRates rates[];
-      ArraySetAsSeries(rates, true);
-      int copied = CopyRates(_Symbol, _Period, 0, barsToUse, rates);
-      if(copied < 15) return;
-
-      double maxPrice = rates[0].high;
-      double minPrice = rates[0].low;
-      long totalVolume = 0;
-      for(int i = 0; i < copied; i++)
+      if(!drawRails && !drawHistogram)
         {
-         if(rates[i].high > maxPrice) maxPrice = rates[i].high;
-         if(rates[i].low < minPrice)  minPrice = rates[i].low;
-         totalVolume += rates[i].tick_volume;
+         Clear();
+         return;
         }
+      if(!snap.valid || snap.bins <= 0 || snap.binSize <= 0.0 || snap.maxBinVol <= 0.0)
+         return;
 
-      if(maxPrice <= minPrice || totalVolume <= 0) return;
+      datetime now = iTime(_Symbol, _Period, 0);
+      if(now <= 0) return;
+      bool pocExists = (ObjectFind(0, XAU_VP_PREFIX + "poc") >= 0);
+      if(!forceRedraw && pocExists && now == m_lastDrawBar && (int)activeWaveDir == m_lastWaveDir && drawHistogram == m_lastDrawHist)
+         return;
 
-      double binSize = (maxPrice - minPrice) / m_bins;
-      if(binSize <= 0) return;
-
-      double binVol[];
-      double binBuyVol[];
-      double binSellVol[];
-      ArrayResize(binVol, m_bins);
-      ArrayResize(binBuyVol, m_bins);
-      ArrayResize(binSellVol, m_bins);
-      ArrayInitialize(binVol, 0.0);
-      ArrayInitialize(binBuyVol, 0.0);
-      ArrayInitialize(binSellVol, 0.0);
-
-      for(int i = 0; i < copied; i++)
-        {
-         double barHi = rates[i].high;
-         double barLo = rates[i].low;
-         long vol = rates[i].tick_volume;
-         if(vol <= 0) continue;
-
-         int startBin = (int)((barLo - minPrice) / binSize);
-         int endBin   = (int)((barHi - minPrice) / binSize);
-         if(startBin < 0) startBin = 0;
-         if(endBin >= m_bins) endBin = m_bins - 1;
-
-         int span = endBin - startBin + 1;
-         if(span <= 0) span = 1;
-         double volPerBin = (double)vol / span;
-
-         bool isBuy = (rates[i].close >= rates[i].open);
-
-         for(int b = startBin; b <= endBin; b++)
-           {
-            binVol[b] += volPerBin;
-            if(isBuy) binBuyVol[b] += volPerBin;
-            else      binSellVol[b] += volPerBin;
-           }
-        }
-
-      // Point of Control (POC) = bin with max volume
-      int pocBin = 0;
-      double maxBinVol = binVol[0];
-      for(int b = 1; b < m_bins; b++)
-        {
-         if(binVol[b] > maxBinVol)
-           {
-            maxBinVol = binVol[b];
-            pocBin = b;
-           }
-        }
-
-      double pocPrice = minPrice + (pocBin + 0.5) * binSize;
-
-      // Value Area (VAH / VAL) calculation (70% of total volume around POC)
-      double targetVol = totalVolume * m_valAreaPct;
-      double currentVol = binVol[pocBin];
-      int lowIdx = pocBin;
-      int highIdx = pocBin;
-
-      while(currentVol < targetVol && (lowIdx > 0 || highIdx < m_bins - 1))
-        {
-         double nextLowVol  = (lowIdx > 0) ? binVol[lowIdx - 1] : -1.0;
-         double nextHighVol = (highIdx < m_bins - 1) ? binVol[highIdx + 1] : -1.0;
-
-         if(nextHighVol >= nextLowVol && highIdx < m_bins - 1)
-           {
-            highIdx++;
-            currentVol += binVol[highIdx];
-           }
-         else if(lowIdx > 0)
-           {
-            lowIdx--;
-            currentVol += binVol[lowIdx];
-           }
-         else break;
-        }
-
-      double valPrice = minPrice + lowIdx * binSize;
-      double vahPrice = minPrice + (highIdx + 1) * binSize;
-
-      // Clear previous volume profile objects
       Clear();
 
       int barSecs = PeriodSeconds(_Period);
-      if(barSecs <= 0) barSecs = 300;
-      datetime now = rates[0].time;
+      if(barSecs <= 0) barSecs = 900;
 
-      datetime baseStart = 0;
-      datetime baseEnd   = 0;
-      bool projectLeft   = false;
+      // Dynamically fit the right-margin VP lane to the actual chart viewport & zoom
+      // so the histogram and VAH/POC/VAL labels are ALWAYS visible (never clipped off right border).
+      int visBars = (int)ChartGetInteger(0, CHART_VISIBLE_BARS);
+      double shiftPct = ChartGetDouble(0, CHART_SHIFT_SIZE);
+      if(visBars <= 10) visBars = 52;
+      if(shiftPct <= 5.0) shiftPct = 25.0;
+      int marginBars = (int)MathFloor(visBars * (shiftPct / 100.0)) - 1;
+      if(marginBars < 6) marginBars = 6;
+      if(marginBars > 20) marginBars = 20;
 
-      if(m_anchorMode == VP_ANCHOR_RIGHT_MARGIN)
-        {
-         // Pinned to right margin: right edge shifted ahead of current candle
-         baseEnd = now + (m_maxBarWidth + 4) * barSecs;
-         projectLeft = true; // bars project leftward from baseEnd
-        }
-      else if(m_anchorMode == VP_ANCHOR_RANGE_BG)
-        {
-         baseStart = rates[copied - 1].time;
-         projectLeft = false;
-        }
-      else // VP_ANCHOR_ENTRY_BAR
-        {
-         baseStart = (anchorTime > 0) ? anchorTime : now;
-         projectLeft = false;
-        }
+      int histW = MathMin(m_maxBarWidth, MathMax(4, marginBars / 2));
+      datetime baseEnd   = now + marginBars * barSecs;
+      datetime lineStart = now - 20 * barSecs;
+      datetime lineEnd   = baseEnd;
+      datetime lblTime   = now + MathMax(1, marginBars - histW - 2) * barSecs;
 
-      // Draw Key Levels: POC, VAH, VAL
-      datetime lineStart = (m_anchorMode == VP_ANCHOR_RANGE_BG) ? rates[copied - 1].time : (now - 24 * barSecs);
-      datetime lineEnd   = now + (m_maxBarWidth + 8) * barSecs;
-
-      // 1. Draw POC Line (Golden Amber)
       color pocClr = (m_theme == VP_THEME_INSTITUTIONAL) ? C'245,158,11' : C'255,191,0';
-      string pocName = XAU_VP_PREFIX + "poc";
-      ObjectCreate(0, pocName, OBJ_TREND, 0, lineStart, pocPrice, lineEnd, pocPrice);
-      ObjectSetInteger(0, pocName, OBJPROP_COLOR, pocClr);
-      ObjectSetInteger(0, pocName, OBJPROP_WIDTH, 2);
-      ObjectSetInteger(0, pocName, OBJPROP_STYLE, STYLE_SOLID);
-      ObjectSetInteger(0, pocName, OBJPROP_RAY_RIGHT, false);
-      ObjectSetInteger(0, pocName, OBJPROP_BACK, true);
-      ObjectSetInteger(0, pocName, OBJPROP_SELECTABLE, false);
+      color vaClr  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'88,115,152' : C'100,149,237';
+      color vahClr = vaClr;
+      color valClr = vaClr;
 
-      string pocLbl = pocName + "_lbl";
-      if(ObjectCreate(0, pocLbl, OBJ_TEXT, 0, lineEnd, pocPrice))
+      if(drawRails)
         {
-         ObjectSetString(0, pocLbl, OBJPROP_TEXT, " POC " + DoubleToString(pocPrice, 2));
-         ObjectSetInteger(0, pocLbl, OBJPROP_COLOR, pocClr);
-         ObjectSetInteger(0, pocLbl, OBJPROP_FONTSIZE, 8);
-         ObjectSetInteger(0, pocLbl, OBJPROP_ANCHOR, ANCHOR_LEFT);
-         ObjectSetInteger(0, pocLbl, OBJPROP_SELECTABLE, false);
-         ObjectSetInteger(0, pocLbl, OBJPROP_HIDDEN, true);
+         // 1. POC line (thin solid amber, clean label without price)
+         DrawRail(XAU_VP_PREFIX + "poc", lineStart, lineEnd, snap.poc,
+                  pocClr, STYLE_SOLID, 1,
+                  "POC", lblTime, 7);
+
+         // 2. VAH line (unified VA slate-blue, dashed when BUY trigger active)
+         string vahTag = (activeWaveDir == SIGNAL_BUY) ? "VAH > BUY" : "VAH";
+         DrawRail(XAU_VP_PREFIX + "vah", lineStart, lineEnd, snap.vah,
+                  vahClr, (activeWaveDir == SIGNAL_BUY ? STYLE_DASH : STYLE_DOT), 1,
+                  vahTag, lblTime, 7);
+
+         // 3. VAL line (same unified VA slate-blue as VAH, dashed when SELL trigger active)
+         string valTag = (activeWaveDir == SIGNAL_SELL) ? "VAL < SELL" : "VAL";
+         DrawRail(XAU_VP_PREFIX + "val", lineStart, lineEnd, snap.val,
+                  valClr, (activeWaveDir == SIGNAL_SELL ? STYLE_DASH : STYLE_DOT), 1,
+                  valTag, lblTime, 7);
         }
 
-      // 2. Draw VAH Line
-      color vaClr = (m_theme == VP_THEME_INSTITUTIONAL) ? C'80,120,165' : C'100,149,237';
-      string vahName = XAU_VP_PREFIX + "vah";
-      ObjectCreate(0, vahName, OBJ_TREND, 0, lineStart, vahPrice, lineEnd, vahPrice);
-      ObjectSetInteger(0, vahName, OBJPROP_COLOR, vaClr);
-      ObjectSetInteger(0, vahName, OBJPROP_WIDTH, 1);
-      ObjectSetInteger(0, vahName, OBJPROP_STYLE, STYLE_DOT);
-      ObjectSetInteger(0, vahName, OBJPROP_RAY_RIGHT, false);
-      ObjectSetInteger(0, vahName, OBJPROP_BACK, true);
-      ObjectSetInteger(0, vahName, OBJPROP_SELECTABLE, false);
-
-      string vahLbl = vahName + "_lbl";
-      if(ObjectCreate(0, vahLbl, OBJ_TEXT, 0, lineEnd, vahPrice))
+      if(drawHistogram)
         {
-         ObjectSetString(0, vahLbl, OBJPROP_TEXT, " VAH " + DoubleToString(vahPrice, 2));
-         ObjectSetInteger(0, vahLbl, OBJPROP_COLOR, vaClr);
-         ObjectSetInteger(0, vahLbl, OBJPROP_FONTSIZE, 7);
-         ObjectSetInteger(0, vahLbl, OBJPROP_ANCHOR, ANCHOR_LEFT);
-         ObjectSetInteger(0, vahLbl, OBJPROP_SELECTABLE, false);
-         ObjectSetInteger(0, vahLbl, OBJPROP_HIDDEN, true);
-        }
+         color clrVaIn  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'36,48,68'  : C'30,100,180';
+         color clrVaOut = (m_theme == VP_THEME_INSTITUTIONAL) ? C'24,30,42'  : C'38,50,68';
+         color clrPocBg = (m_theme == VP_THEME_INSTITUTIONAL) ? C'115,82,24' : C'150,112,20';
+         color clrBuy   = (m_theme == VP_THEME_INSTITUTIONAL) ? C'28,74,58'  : C'34,115,74';
+         color clrSell  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'88,34,42'  : C'140,42,50';
 
-      // 3. Draw VAL Line
-      string valName = XAU_VP_PREFIX + "val";
-      ObjectCreate(0, valName, OBJ_TREND, 0, lineStart, valPrice, lineEnd, valPrice);
-      ObjectSetInteger(0, valName, OBJPROP_COLOR, vaClr);
-      ObjectSetInteger(0, valName, OBJPROP_WIDTH, 1);
-      ObjectSetInteger(0, valName, OBJPROP_STYLE, STYLE_DOT);
-      ObjectSetInteger(0, valName, OBJPROP_RAY_RIGHT, false);
-      ObjectSetInteger(0, valName, OBJPROP_BACK, true);
-      ObjectSetInteger(0, valName, OBJPROP_SELECTABLE, false);
-
-      string valLbl = valName + "_lbl";
-      if(ObjectCreate(0, valLbl, OBJ_TEXT, 0, lineEnd, valPrice))
-        {
-         ObjectSetString(0, valLbl, OBJPROP_TEXT, " VAL " + DoubleToString(valPrice, 2));
-         ObjectSetInteger(0, valLbl, OBJPROP_COLOR, vaClr);
-         ObjectSetInteger(0, valLbl, OBJPROP_FONTSIZE, 7);
-         ObjectSetInteger(0, valLbl, OBJPROP_ANCHOR, ANCHOR_LEFT);
-         ObjectSetInteger(0, valLbl, OBJPROP_SELECTABLE, false);
-         ObjectSetInteger(0, valLbl, OBJPROP_HIDDEN, true);
-        }
-
-      // Colors for histogram
-      color clrVaIn  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'38,55,80'  : C'30,144,255';
-      color clrVaOut = (m_theme == VP_THEME_INSTITUTIONAL) ? C'24,30,42'  : C'50,65,85';
-      color clrBuy   = (m_theme == VP_THEME_INSTITUTIONAL) ? C'34,115,74' : C'46,139,87';
-      color clrSell  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'140,42,50' : C'178,34,34';
-
-      // 4. Draw Histogram Bars
-      for(int b = 0; b < m_bins; b++)
-        {
-         if(binVol[b] <= 0 || maxBinVol <= 0) continue;
-         double pLo = minPrice + b * binSize;
-         double pHi = pLo + binSize;
-
-         int widthInBars = (int)MathRound((binVol[b] / maxBinVol) * m_maxBarWidth);
-         if(widthInBars < 1) widthInBars = 1;
-
-         bool inVA = (b >= lowIdx && b <= highIdx);
-
-         if(m_showDelta && binVol[b] > 0)
+         for(int b = 0; b < snap.bins; b++)
            {
-            double buyRatio = binBuyVol[b] / binVol[b];
-            int buyBars = (int)MathRound(widthInBars * buyRatio);
-            int sellBars = widthInBars - buyBars;
-            if(buyBars < 0) buyBars = 0;
-            if(sellBars < 0) sellBars = 0;
+            if(snap.binVol[b] <= 0.0) continue;
+            double pLo = snap.minPrice + b * snap.binSize;
+            double pHi = pLo + snap.binSize;
 
-            if(projectLeft)
+            int widthInBars = (int)MathRound((snap.binVol[b] / snap.maxBinVol) * histW);
+            if(widthInBars < 1) widthInBars = 1;
+            if(widthInBars > histW) widthInBars = histW;
+
+            bool inVA = (b >= snap.loBin && b <= snap.hiBin);
+
+            if(m_showDelta)
               {
+               double buyRatio = snap.binBuyVol[b] / snap.binVol[b];
+               int buyBars  = (int)MathRound(widthInBars * buyRatio);
+               int sellBars = widthInBars - buyBars;
+               if(buyBars < 0) buyBars = 0;
+               if(sellBars < 0) sellBars = 0;
+
                datetime tSellEnd   = baseEnd;
                datetime tSellStart = baseEnd - sellBars * barSecs;
                datetime tBuyEnd    = tSellStart;
@@ -478,34 +408,28 @@ public:
               }
             else
               {
-               datetime tBuyStart  = baseStart;
-               datetime tBuyEnd    = baseStart + buyBars * barSecs;
-               datetime tSellStart = tBuyEnd;
-               datetime tSellEnd   = baseStart + widthInBars * barSecs;
-
-               if(buyBars > 0)
-                  DrawRect(XAU_VP_PREFIX + "b_" + (string)b, tBuyStart, pHi, tBuyEnd, pLo, clrBuy);
-               if(sellBars > 0)
-                  DrawRect(XAU_VP_PREFIX + "s_" + (string)b, tSellStart, pHi, tSellEnd, pLo, clrSell);
+               color barClr = (b == snap.pocBin) ? clrPocBg : (inVA ? clrVaIn : clrVaOut);
+               datetime tStart = baseEnd - widthInBars * barSecs;
+               DrawRect(XAU_VP_PREFIX + "bar_" + (string)b, tStart, pHi, baseEnd, pLo, barClr);
               }
-           }
-         else
-           {
-            color barClr = (b == pocBin) ? pocClr : (inVA ? clrVaIn : clrVaOut);
-            datetime tStart, tEnd;
-            if(projectLeft)
-              {
-               tEnd   = baseEnd;
-               tStart = baseEnd - widthInBars * barSecs;
-              }
-            else
-              {
-               tStart = baseStart;
-               tEnd   = baseStart + widthInBars * barSecs;
-              }
-            DrawRect(XAU_VP_PREFIX + "bar_" + (string)b, tStart, pHi, tEnd, pLo, barClr);
            }
         }
+
+      m_lastDrawBar  = now;
+      m_lastWaveDir  = (int)activeWaveDir;
+      m_lastDrawHist = drawHistogram;
+      ChartRedraw(0);
+     }
+
+   // Backward-compatible wrapper (computes snapshot and renders using current m_enabled)
+   void DrawOnEntry(datetime anchorTime = 0, double entryPrice = 0.0, int lookback = 0,
+                    ENUM_SIGNAL activeWaveDir = SIGNAL_NONE)
+     {
+      int useLookback = (lookback > 0) ? lookback : m_lookback;
+      SVpSnapshot snap;
+      snap.Reset();
+      if(!ComputeSnapshot(snap, useLookback, m_bins, m_valAreaPct)) return;
+      DrawFromSnapshot(snap, activeWaveDir, true, m_enabled, true);
      }
   };
 

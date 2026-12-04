@@ -129,7 +129,57 @@ async function toggleAiFromPill(){
   } catch(e){}
 }
 
+let _dockOpen = false;
+let _dockActiveTab = 'deals';
+
+function syncDrawerQuickTriggers(){
+  const btn = $('ledgerToggleBtn');
+  const dot = $('ltbDot');
+  const lbl = $('ltbLabel');
+  const badge = $('headerDealCount');
+  if(!btn) return;
+  btn.classList.toggle('is-open', _dockOpen);
+  btn.title = _dockOpen ? 'Back to Chart (Esc)' : 'Open Trade Panels';
+  if(dot) dot.textContent = _dockOpen ? '↑' : '●';
+  if(lbl) lbl.textContent = _dockOpen ? 'Chart' : 'Open';
+  if(badge) badge.style.display = _dockOpen ? 'none' : 'inline-flex';
+}
+
+function openDockDrawer(tabId){
+  if(tabId) switchDockTab(tabId);
+  _dockOpen = true;
+  const stage = $('cockpitStage');
+  const drawer = $('dockDrawer');
+  if(stage) stage.classList.add('ledger-open');
+  if(drawer) drawer.setAttribute('aria-hidden', 'false');
+  syncDrawerQuickTriggers();
+}
+
+function closeDockDrawer(){
+  _dockOpen = false;
+  const stage = $('cockpitStage');
+  const drawer = $('dockDrawer');
+  if(stage) stage.classList.remove('ledger-open');
+  if(drawer) drawer.setAttribute('aria-hidden', 'true');
+  syncDrawerQuickTriggers();
+  requestAnimationFrame(()=>{
+    renderSrBoxes();
+    if(_lastVpData) renderVolumeProfile(_lastVpData);
+    if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
+  });
+}
+
+function toggleDockDrawer(tabId){
+  if(_dockOpen && (!tabId || tabId === _dockActiveTab)) closeDockDrawer();
+  else openDockDrawer(tabId || _dockActiveTab);
+}
+
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Escape' && _dockOpen) closeDockDrawer();
+});
+
 function switchDockTab(tabId){
+  _dockActiveTab = tabId;
   document.querySelectorAll('.dock-tab-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.dock === tabId);
   });
@@ -137,15 +187,120 @@ function switchDockTab(tabId){
     const el = $('dock-' + id);
     if(el) el.style.display = (id === tabId) ? 'block' : 'none';
   });
-  $('dockSigControls').style.display = (tabId === 'signals') ? 'block' : 'none';
-  if($('dockTradeControls')) $('dockTradeControls').style.display = (tabId === 'trades') ? 'flex' : 'none';
-  if(tabId === 'signals') signals();
-  if(tabId === 'trades') renderTradesTable(_trades);
+  const showSig = (tabId === 'signals');
+  const showTr = (tabId === 'trades');
+  if($('dockSigControls')) $('dockSigControls').style.display = showSig ? 'block' : 'none';
+  if($('dockTradeControls')) $('dockTradeControls').style.display = showTr ? 'flex' : 'none';
+  if(showSig) signals();
+  if(showTr) renderTradesTable(_trades);
+  syncDrawerQuickTriggers();
+}
+
+let _lastStateSnapshot = null;
+
+function evalVpEnergy(vp, dir, px){
+  if(!vp || !Number.isFinite(px) || px <= 0) return '';
+  const val = Number(vp.val || 0), poc = Number(vp.poc || 0), vah = Number(vp.vah || 0);
+  if(!(val > 0 && poc > 0 && vah > 0)) return '';
+  if(dir === 'BUY') return px > vah ? 'HIGH' : (px >= poc ? 'MED' : 'LOW');
+  if(dir === 'SELL') return px < val ? 'HIGH' : (px <= poc ? 'MED' : 'LOW');
+  return (px >= val && px <= vah) ? 'MED' : 'HIGH';
+}
+
+function updateChartStatusHud(){
+  const pill = $('chartStatusHud');
+  const txt = $('chartStatusText');
+  if(!pill || !txt) return;
+
+  const s = _lastStateSnapshot;
+  const lane = _activeTab || (_activeAsset === 'BTCUSD' ? 'iziBit15' : 'iziGold15');
+  const hbs = (s && s.heartbeats) || {};
+  const hbEntry = hbs[_activeAsset] || null;
+  const h = (hbEntry && hbEntry.heartbeat) || (s && s.heartbeat && (!s.heartbeat.symbol || s.heartbeat.symbol.includes(_activeAsset.slice(0,3))) ? s.heartbeat : null);
+  const age = (hbEntry && hbEntry.age_s != null) ? hbEntry.age_s : (s ? s.age_s : null);
+
+  // Active asset's open positions
+  const allPos = (s && Array.isArray(s.all_positions) && s.all_positions.length)
+    ? s.all_positions
+    : ((h && Array.isArray(h.positions)) ? h.positions : []);
+  const isBtc = _activeAsset === 'BTCUSD';
+  const myPos = allPos.filter(p => isBtc ? (p.symbol && p.symbol.includes('BTC')) : (!p.symbol || !p.symbol.includes('BTC')));
+
+  // Live price & HalfTrend wave direction
+  const candles = (_pcData && Array.isArray(_pcData.candles)) ? _pcData.candles : [];
+  const lastC = candles.length ? candles[candles.length - 1] : null;
+  const px = (h && Number.isFinite(Number(h.bar_c)) && Number(h.bar_c) > 0)
+    ? Number(h.bar_c)
+    : (lastC ? Number(lastC.close || lastC.c || 0) : 0);
+
+  let waveDir = '';
+  const ht = _pcData && _pcData.ov && Array.isArray(_pcData.ov.halftrend) ? _pcData.ov.halftrend : null;
+  if(ht){
+    for(let i = ht.length - 1; i >= 0; i--){
+      if(ht[i] != null && ht[i][1] != null){
+        waveDir = ht[i][1] === 0 ? 'BUY' : (ht[i][1] === 1 ? 'SELL' : '');
+        break;
+      }
+    }
+  }
+  const dirForVp = myPos.length > 0 ? String(myPos[0].direction || waveDir).toUpperCase() : waveDir;
+  const vpE = evalVpEnergy(_lastVpData, dirForVp, px);
+
+  pill.className = 'chart-status-hud';
+  let line = '';
+
+  if(!s || (!h && (age == null || age > 30))){
+    line = `${lane} · EA OFFLINE`;
+  } else if(myPos.length > 0){
+    let totLots = 0, totPl = 0;
+    for(const p of myPos){
+      totLots += Number(p.lots || 0);
+      totPl += Number(p.profit || 0);
+    }
+    const oldest = myPos[0];
+    const dir = String(oldest.direction || 'BUY').toUpperCase();
+    const entry = Number(oldest.open_price || oldest.entry || 0);
+    const sl = Number(oldest.sl || 0);
+    let slState = 'SL';
+    if(entry > 0 && sl > 0){
+      const tol = isBtc ? 18 : 0.6;
+      if((dir === 'BUY' && sl > entry + tol) || (dir === 'SELL' && sl < entry - tol)) slState = 'TRAIL';
+      else if(Math.abs(sl - entry) <= tol) slState = 'BE';
+    }
+    let rStr = '';
+    if(entry > 0 && sl > 0 && px > 0 && Math.abs(entry - sl) > 0){
+      const rVal = ((dir === 'BUY') ? (px - entry) : (entry - px)) / Math.abs(entry - sl);
+      rStr = `  ${rVal >= 0 ? '+' : ''}${rVal.toFixed(2)}R`;
+    }
+    const signP = totPl >= 0 ? '+' : '-';
+    const vpSfx = vpE ? `  VP:${vpE}` : '';
+    line = `${lane} · ${dir} ${totLots.toFixed(2)} (${myPos.length})${rStr}  ${signP}$${Math.abs(totPl).toFixed(2)}  [${slState}]${vpSfx}`;
+  } else if(h && h.kill_switch){
+    line = `${lane} · HALTED: drawdown limit`;
+  } else if(s.entries_paused || (s.governor && s.governor.entries_paused)){
+    line = `${lane} · PAUSED`;
+  } else if(h && h.news && h.news.blackout){
+    line = `${lane} · BLOCKED: USD news blackout`;
+  } else if(!isBtc && _isWeekend){
+    line = `${lane} · MARKET CLOSED`;
+  } else if(h && h.window_open === false){
+    line = `${lane} · SLEEP (04-22 srv)`;
+  } else if(waveDir === 'BUY' || waveDir === 'SELL'){
+    const vpSfx = vpE ? ` · VP ${vpE}` : '';
+    const modeSfx = (s.mode === 'manual') ? ' · MANUAL' : '';
+    line = `${lane} · ${waveDir}${vpSfx}${modeSfx}`;
+  } else {
+    line = `${lane} · FLAT — waiting for flip`;
+  }
+
+  txt.textContent = line;
+  pill.title = line;
 }
 
 async function state(){
   try {
     const s=await j('/api/state');
+    _lastStateSnapshot = s;
     svcOk();
     $('stale').style.display=(s.age_s==null||s.age_s>30)?'flex':'none';
 
@@ -258,7 +413,11 @@ async function state(){
 
     // Show all open trades across all assets together in the Open Deals dock, regardless of active tab
     const posCount = allPositions.length;
-    $('dockDealCount').textContent = posCount;
+    if($('dockDealCount')) $('dockDealCount').textContent = posCount;
+    if($('headerDealCount')){
+      $('headerDealCount').textContent = posCount;
+      $('headerDealCount').className = posCount > 0 ? 'chip chip-pos' : 'chip chip-muted';
+    }
     $('closeAll').disabled = posCount === 0;
 
     // Build Live Deals Cards for Dock Pane (all open positions across XAU and BTC together)
@@ -290,7 +449,7 @@ async function state(){
       $('liveDealsList').innerHTML = `<span class="chip chip-muted" style="padding:6px 12px;font-size:12px">Flat</span>`;
     }
 
-    if(!h) return;
+    if(!h) { updateChartStatusHud(); return; }
 
     // Floating PnL across both assets together (regardless of selected tab)
     const goldFloating = (goldPositions && goldPositions.length > 0)
@@ -306,41 +465,38 @@ async function state(){
     const dec = isBtcDesk ? 1 : 2;
     const deskColor = isBtcDesk ? 'var(--accent-cyan)' : 'var(--gold-primary)';
 
+    const deskIcon = isBtcDesk
+      ? `<span class="hud-icon-btc">₿</span>`
+      : `<span class="hud-icon-gold" aria-hidden="true"></span>`;
+
     $('strip').innerHTML = `
-      <div class="hud-card">
-        <div class="hud-header"><span>Price</span><span style="color:${deskColor}">●</span></div>
-        <div class="hud-val-row">
-          <span class="hud-hero-val mono" style="color:${deskColor};">$${h.bar_c ? fmt(h.bar_c, dec) : '—'}</span>
-          <span class="chip chip-muted mono">${h.spread_points != null ? fmt(h.spread_points, 0) + 'pt' : '—'}</span>
-        </div>
-        <div class="hud-sub-row">
-          <span class="chip ${isBtcDesk ? 'chip-pos' : (_isWeekend ? 'chip-neg' : (h.window_open?'chip-pos':'chip-muted'))}">${isBtcDesk ? 'Open' : (_isWeekend ? 'Closed' : (h.window_open?'Open':'Closed'))}</span>
-          <span>·</span>
-          <span>${esc(h.active_strategy || _activeTab)}</span>
-        </div>
+      <div class="hud-card hud-card-inline hud-price-inline">
+        ${deskIcon}
+        <span class="hud-hero-val mono" style="color:${deskColor};">$${h.bar_c ? fmt(h.bar_c, dec) : '—'}</span>
+        <span class="chip chip-muted mono">${h.spread_points != null ? fmt(h.spread_points, 0) + 'pt' : '—'}</span>
+        <span class="chip ${isBtcDesk ? 'chip-pos' : (_isWeekend ? 'chip-neg' : (h.window_open?'chip-pos':'chip-muted'))}">${isBtcDesk ? 'Open' : (_isWeekend ? 'Closed' : (h.window_open?'Open':'Closed'))}</span>
       </div>
 
-      <div class="hud-card" style="min-width:0; justify-content:center; padding:10px 14px;">
-        <div style="display:grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items:center; text-align:center; width:100%;">
-          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Gold (XAUUSD) Floating PnL">
-            <span style="font-size:18px; line-height:1;">🥇</span>
-            <span class="hud-hero-val mono ${goldFloating>=0?'pos':'neg'}" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">${goldFloating>=0?'+':''}$${fmt(goldFloating,2)}</span>
+      <div class="hud-card hud-card-inline hud-pnl-card">
+        <div class="hud-pnl-row">
+          <div class="hud-pnl-item" title="Total Floating PnL">
+            <span class="hud-icon-dollar">$</span>
+            <span class="hud-pnl-val mono ${totalFloating>=0?'pos':'neg'}">${totalFloating>=0?'+':''}$${fmt(totalFloating,2)}</span>
           </div>
-          <div style="width:1px; height:48px; background:var(--border-subtle);"></div>
-          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Bitcoin (BTCUSD) Floating PnL">
-            <span style="font-size:18px; line-height:1; color:#38bdf8; font-weight:700;">₿</span>
-            <span class="hud-hero-val mono ${btcFloating>=0?'pos':'neg'}" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">${btcFloating>=0?'+':''}$${fmt(btcFloating,2)}</span>
+          <div class="hud-pnl-div"></div>
+          <div class="hud-pnl-item" title="Gold (XAUUSD) Floating PnL">
+            <span class="hud-icon-gold" aria-hidden="true"></span>
+            <span class="hud-pnl-val mono ${goldFloating>=0?'pos':'neg'}">${goldFloating>=0?'+':''}$${fmt(goldFloating,2)}</span>
           </div>
-          <div style="width:1px; height:48px; background:var(--border-subtle);"></div>
-          <div style="display:flex; flex-direction:column; align-items:center; gap:12px;" title="Total Floating PnL">
-            <span style="font-size:18px; line-height:1;">💰</span>
-            <span class="hud-hero-val mono ${totalFloating>=0?'pos':'neg'}" style="font-size:22px; font-weight:800; letter-spacing:-0.03em;">${totalFloating>=0?'+':''}$${fmt(totalFloating,2)}</span>
+          <div class="hud-pnl-div"></div>
+          <div class="hud-pnl-item" title="Bitcoin (BTCUSD) Floating PnL">
+            <span class="hud-icon-btc">₿</span>
+            <span class="hud-pnl-val mono ${btcFloating>=0?'pos':'neg'}">${btcFloating>=0?'+':''}$${fmt(btcFloating,2)}</span>
           </div>
         </div>
       </div>
 
-      <div class="hud-card">
-        <div class="hud-header"><span>Actions</span><span style="color:${deskColor}">⚡</span></div>
+      <div class="hud-card hud-card-inline">
         <div class="hud-action-group">
           <button type="button" id="tabBuyBtn" class="btn-quick-buy" onclick="quickOpenOrder('BUY')">Buy</button>
           <button type="button" id="tabSellBtn" class="btn-quick-sell" onclick="quickOpenOrder('SELL')">Sell</button>
@@ -348,6 +504,7 @@ async function state(){
         </div>
       </div>
     `;
+    updateChartStatusHud();
   } catch(e) {
     svcFailed(e);
   }
@@ -548,6 +705,7 @@ function renderStratTabs(){
       <button type="button" class="tab-btn${_activeTab==='iziGold5'?' active':''}" data-tab="iziGold5">M5</button>
     `;
   }
+  updateChartStatusHud();
 }
 
 function updateAssetHeaderUI(){
@@ -1104,7 +1262,7 @@ function initChart(){
   const noLbl={priceLineVisible:false,lastValueVisible:false};
 
   S.ema9=chart.addLineSeries(Object.assign({color:'rgba(148,163,184,0.6)',lineWidth:1},noLbl));
-  S.ema21=chart.addLineSeries(Object.assign({color:'rgba(148,163,184,0.8)',lineWidth:1},noLbl));
+  S.ema21=chart.addLineSeries(Object.assign({color:'#3d8da1',lineWidth:1},noLbl));
   S.ema55=chart.addLineSeries(Object.assign({color:'#f5c542',lineWidth:2},noLbl));
   S.ema200=chart.addLineSeries(Object.assign({color:'#a78bfa',lineWidth:2},noLbl));
   S.ht=chart.addLineSeries(Object.assign({color:'#38bdf8',lineWidth:2},noLbl));
@@ -1133,6 +1291,15 @@ function initChart(){
     if(_lastVpData) requestAnimationFrame(()=>renderVolumeProfile(_lastVpData));
     if(_lastBasketData) requestAnimationFrame(()=>renderRiskRewardTool(_lastBasketData));
   });
+  if(typeof ResizeObserver !== 'undefined' && $('chartWrap')){
+    new ResizeObserver(()=>{
+      requestAnimationFrame(()=>{
+        renderSrBoxes();
+        if(_lastVpData) renderVolumeProfile(_lastVpData);
+        if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
+      });
+    }).observe($('chartWrap'));
+  }
 
   initRealtimeStream();
 }
@@ -1642,6 +1809,7 @@ async function refreshChartAndTrades(){
       setLine(S.bb_lower,ov.bb_lower);
       candleSeries.setMarkers(buildMarkers(candles,trades));
       renderVolumeProfile(ov.volume_profile);
+      updateChartStatusHud();
       renderPreview();
       updatePreviewButton();
       try{ const bk=await j('/api/basket?symbol='+encodeURIComponent(_activeAsset)); if(bk) renderBasketBand(bk); }catch(e){}
@@ -1720,7 +1888,7 @@ function zoomToTrade(ts){
   if(!chart||!_pcData||!_pcData.candles.length) return;
   const t=barTime(_pcData.candles,ts), span=90*barSec();
   chart.timeScale().setVisibleRange({from:t-span,to:t+span});
-  $('pricePanel').scrollIntoView({behavior:'smooth',block:'start'});
+  if(_dockOpen) closeDockDrawer();
 }
 
 async function stats(){

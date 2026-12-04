@@ -42,9 +42,10 @@ private:
    int      m_barsSinceFlip; // 0 = the flip (arrow) bar itself
    bool     m_signalDead;    // strict window missed -> ignore until next flip
    bool     m_fired;         // one entry per Half Trend flip
-   bool     m_srBlocked;     // entry deferred by opposing S/R wall; waiting for clearance/breakthrough
+   bool     m_srBlocked;     // entry deferred by opposing S/R wall or Stage 7 VP; waiting for clearance
    int      m_srBlockedDir;
    long     m_srBlockedWave;
+   double   m_srClearanceMaxChaseAtr;
    datetime m_lastProcessed;
 
    bool     m_catchupEnabled;
@@ -163,6 +164,8 @@ private:
    int      m_ema9Handle;
    int      m_ema21Handle;
    int      m_ema200Handle;
+   bool     m_showEma9;
+   bool     m_showEma21;
 
    datetime m_prevPaintBar;
    double   m_prevHt;
@@ -172,7 +175,7 @@ private:
    double   m_prevEma200;
 
    void DrawSeg(string prefix, datetime t1, double v1, datetime t2, double v2,
-                color clr, int width)
+                color clr, int width, ENUM_LINE_STYLE style = STYLE_SOLID)
      {
       if(t1 == 0 || v1 == 0 || v2 == 0) return;
       // CRITICAL GUARD: strictly require forward chronological progression (t1 < t2).
@@ -196,9 +199,11 @@ private:
       if(!ObjectCreate(0, name, OBJ_TREND, 0, t1, v1, t2, v2)) return;
       ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
       ObjectSetInteger(0, name, OBJPROP_WIDTH, width);
+      ObjectSetInteger(0, name, OBJPROP_STYLE, style);
       ObjectSetInteger(0, name, OBJPROP_RAY_LEFT, false);
       ObjectSetInteger(0, name, OBJPROP_RAY_RIGHT, false);
       ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
       ObjectSetInteger(0, name, OBJPROP_BACK, true);
       // rolling window: drop the segment that just left the 500-bar window
       datetime old = t2 - 500 * PeriodSeconds(m_tf);
@@ -206,12 +211,13 @@ private:
      }
 
    void PaintContextEma(int handle, string prefix, color clr, int shift,
-                        datetime bt, double &prevVal)
+                        datetime bt, double &prevVal, ENUM_LINE_STYLE style = STYLE_SOLID,
+                        int width = 1)
      {
       double buf[];
       if(CopyBuffer(handle, 0, shift, 1, buf) != 1) return;
       if(buf[0] <= 0 || buf[0] == EMPTY_VALUE) return;   // MA not yet formed
-      DrawSeg(prefix, m_prevPaintBar, prevVal, bt, buf[0], clr, 1);
+      DrawSeg(prefix, m_prevPaintBar, prevVal, bt, buf[0], clr, width, style);
       prevVal = buf[0];
      }
 
@@ -240,11 +246,12 @@ private:
       DrawSeg("xau_ht_", m_prevPaintBar, m_prevHt, bt, ht, htClr, 2);
       if(emaVal > 0)
          DrawSeg("xau_ema_", m_prevPaintBar, m_prevEma, bt, emaVal, C'245,197,66', 2);
-      // 9/21 are context-only tints so they read on inspection without
-      // cluttering the chart
-      PaintContextEma(m_ema9Handle,   "xau_ema9_",   C'136,136,136', shift, bt, m_prevEma9);
-      PaintContextEma(m_ema21Handle,  "xau_ema21_",  C'136,136,136', shift, bt, m_prevEma21);
-      PaintContextEma(m_ema200Handle, "xau_ema200_", C'167,139,250', shift, bt, m_prevEma200);
+      // Context EMAs: EMA9 off by default (unused by strategy); EMA21 muted cyan solid width 1 (core wave pullback/exit line)
+      if(m_showEma9)
+         PaintContextEma(m_ema9Handle,   "xau_ema9_",   C'136,136,136', shift, bt, m_prevEma9,   STYLE_DOT, 1);
+      if(m_showEma21)
+         PaintContextEma(m_ema21Handle,  "xau_ema21_",  C'61,141,161',  shift, bt, m_prevEma21,  STYLE_SOLID, 1);
+      PaintContextEma(m_ema200Handle, "xau_ema200_", C'167,139,250', shift, bt, m_prevEma200, STYLE_SOLID, 1);
       m_prevPaintBar = bt; m_prevHt = ht;
       if(emaVal > 0) m_prevEma = emaVal;
      }
@@ -479,10 +486,12 @@ public:
         m_lastSrAgree(-1), m_lastSrTier(""),
         m_waveId(0), m_emaConfirmed(false), m_reentryCount(0),
         m_srBlocked(false), m_srBlockedDir(SIGNAL_NONE), m_srBlockedWave(0),
+        m_srClearanceMaxChaseAtr(2.00),
         m_inProbation(false), m_probationBars(0), m_isFakeEntry(false),
         m_pyramidModel(false), m_pastImpulseOk(false), m_pastEmaAligned(false), m_pastAdxOk(false),
         m_pastDirCount(0), m_flipMid(0.0),
         m_mandatoryFlipExit(false), m_probationLots(0.0), m_adxHandle(INVALID_HANDLE),
+        m_showEma9(false), m_showEma21(true),
         m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
         m_prevEma9(0), m_prevEma21(0), m_prevEma200(0),
         m_plSrWaveGuard(true), m_plSrStopIntact(true), m_plSrClear(true),
@@ -502,6 +511,8 @@ public:
       if(m_htfConfirm)
          m_htfEmaHandle = iMA(_Symbol, m_htfTf, m_htfEmaLen, 0, MODE_EMA, PRICE_CLOSE);
      }
+
+   void SetShowContextEmas(bool show9, bool show21) { m_showEma9 = show9; m_showEma21 = show21; }
 
    // True when the higher timeframe agrees with `dir` (or when the check is
    // off / unavailable). Reads shift 1 -- the last COMPLETED HTF bar -- so a
@@ -811,14 +822,12 @@ public:
       m_lastSrAgree = m_srZones.Verdict(wanted, px, room, m_srTiers, m_lastSrTier);
       if(m_lastSrAgree == 0)
         {
+         // Option B S/R Modulator: never hard-block fresh HalfTrend flips;
+         // enter at 0.65x probe size (0.02 on 0.03) when SrEnforced(), and let
+         // Stage 5 H4 pyramid guard protect heavy adds until price clears the wall.
          PrintFormat("%s: %s near S/R wall (%s within %.2f ATR) — %s",
                      m_id, (wanted == SIGNAL_BUY ? "BUY" : "SELL"), m_lastSrTier, m_srRoomAtr,
-                     SrEnforced() ? "BLOCKING" : "entering anyway");
-         if(SrEnforced())
-           {
-            m_lastRefusalReason = "S/R wall " + m_lastSrTier;
-            return false;
-           }
+                     SrEnforced() ? "entering 0.65x probe" : "entering full size");
         }
       return true;
      }
@@ -832,6 +841,22 @@ public:
          GlobalVariableSet(ReentryCountKey(), (double)m_reentryCount);
         }
      }
+
+   // Marks the current wave as deferred by Stage 7 VP (inside VA / HVN) so Stage 4.1
+   // CheckSrBlockClearance stays armed to enter once price clears the VA (within max chase).
+   virtual void MarkVpDeferred(ENUM_SIGNAL dir) override
+     {
+      if(m_waveId <= 0 || (dir != SIGNAL_BUY && dir != SIGNAL_SELL)) return;
+      m_srBlocked     = true;
+      m_srBlockedDir  = dir;
+      m_srBlockedWave = m_waveId;
+      m_fired         = true;
+      GlobalVariableSet(SrBlockedKey(),     1.0);
+      GlobalVariableSet(SrBlockedWaveKey(), (double)m_waveId);
+      GlobalVariableSet(SrBlockedDirKey(),  (double)dir);
+     }
+
+   void SetSrClearanceMaxChase(double maxChaseAtr) { m_srClearanceMaxChaseAtr = maxChaseAtr; }
 
    // Module 1: Primary 0.03 Flip Entry & EMA55 Crossover Latch (CFlipEntryModule)
    ENUM_SIGNAL EvaluateFlipSignal()
@@ -865,7 +890,9 @@ public:
       return CFlipEntryModule::CheckLiveEma55Crossover(
          m_trend, m_tf, GetSafeEma(0), GetSafeEma(1), m_id, m_emaLen, m_waveId, m_emaConfirmed);
      }
-   virtual long WaveId() const override { return m_waveId; }
+   virtual long   WaveId() const override          { return m_waveId; }
+   virtual double WaveOriginPrice() const override { return m_confirmClose; }
+   virtual double GetEma55(int shift = 1) override { return GetSafeEma(shift); }
 
    virtual void SetSrClearanceFlags(bool waveGuard, bool stopIntact, bool srClear) override
      {
@@ -907,9 +934,11 @@ public:
          m_id, m_trend, m_waveId, currentPx, effAtr, waveStopPx,
          m_srZones, SrEnforced(), m_srRoomAtr, m_srTiers,
          ActiveWaveKey(), LastStoppedWaveKey(), SrReentryArmedKey(), SrBlockedKey(),
+         SrBlockedWaveKey(),
          m_srBlocked, m_srBlockedDir, m_srBlockedWave,
          m_fired, m_lastRawSignal, m_lastRefusalReason, outSl,
-         m_plSrWaveGuard, m_plSrStopIntact, m_plSrClear);
+         m_plSrWaveGuard, m_plSrStopIntact, m_plSrClear,
+         m_confirmClose, m_srClearanceMaxChaseAtr);
      }
 
    virtual ENUM_SIGNAL CheckTrendContinuousReentry(datetime lastExitTime, double &outSl) override
@@ -1024,6 +1053,15 @@ public:
       ChartRedraw();
      }
 
+   static bool IsIndicatorSegName(string name)
+     {
+      return (StringFind(name, "xau_ht_") == 0 ||
+              StringFind(name, "xau_ema_") == 0 ||
+              StringFind(name, "xau_ema9_") == 0 ||
+              StringFind(name, "xau_ema21_") == 0 ||
+              StringFind(name, "xau_ema200_") == 0);
+     }
+
    void PurgeCorruptLines()
      {
       int maxGapSec = PeriodSeconds(m_tf) * 4;
@@ -1031,7 +1069,7 @@ public:
       for(int i = total - 1; i >= 0; i--)
         {
          string name = ObjectName(0, i, 0, OBJ_TREND);
-         if(StringFind(name, "xau_") == 0)
+         if(IsIndicatorSegName(name))
            {
             datetime t1 = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME, 0);
             datetime t2 = (datetime)ObjectGetInteger(0, name, OBJPROP_TIME, 1);
@@ -1043,34 +1081,117 @@ public:
         }
      }
 
+   // Pure paint-only history replay using strictly LOCAL state variables.
+   // NEVER mutates live strategy members (m_trend, m_fired, m_waveId, m_reentryCount, etc.)
+   // so EnsurePainted()/EnablePaint() can never reset m_fired or re-fire a stale HalfTrend flip.
    void RepaintHistory()
      {
       if(!m_paint) return;
       ClearPaint(); // Always wipe all existing segments before replaying history!
       int avail = Bars(_Symbol, m_tf) - m_amplitude - 2;
       int from = MathMin(m_warmupBars, MathMax(avail, 1));
-      m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
-      m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
-      m_trend = -1;
+      int maxGapSec = PeriodSeconds(m_tf) * 4;
+
+      int      lTrend = -1, lNextTrend = 0;
+      double   lMaxLow = 0.0, lMinHigh = 0.0;
+      datetime lPrevBar = 0;
+      double   lPrevHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma200 = 0.0;
+
       for(int s = from; s >= 1; s--)
         {
-         ProcessClosedBar(s);
+         double hi[], lo[], cl[];
+         if(CopyHigh(_Symbol, m_tf, s, m_amplitude, hi) != m_amplitude) continue;
+         if(CopyLow(_Symbol, m_tf, s, m_amplitude, lo)  != m_amplitude) continue;
+         if(CopyClose(_Symbol, m_tf, s, 1, cl) != 1) continue;
+
+         double highPrice = hi[ArrayMaximum(hi)];
+         double lowPrice  = lo[ArrayMinimum(lo)];
+         double highma = 0.0, lowma = 0.0;
+         for(int i = 0; i < m_amplitude; i++) { highma += hi[i]; lowma += lo[i]; }
+         highma /= m_amplitude;
+         lowma  /= m_amplitude;
+         double close    = cl[0];
+         double prevLow  = iLow(_Symbol, m_tf, s + 1);
+         double prevHigh = iHigh(_Symbol, m_tf, s + 1);
+
+         if(lTrend < 0)
+           {
+            lTrend = 0; lNextTrend = 0;
+            lMaxLow = prevLow; lMinHigh = prevHigh;
+           }
+         if(lNextTrend == 1)
+           {
+            lMaxLow = MathMax(lowPrice, lMaxLow);
+            if(highma < lMaxLow && close < prevLow)
+              { lTrend = 1; lNextTrend = 0; lMinHigh = highPrice; }
+           }
+         else
+           {
+            lMinHigh = MathMin(highPrice, lMinHigh);
+            if(lowma > lMinHigh && close > prevHigh)
+              { lTrend = 0; lNextTrend = 1; lMaxLow = lowPrice; }
+           }
+
+         datetime bt = iTime(_Symbol, m_tf, s);
+         if(bt == 0) continue;
+         if(lPrevBar != 0 && (lPrevBar >= bt || (bt - lPrevBar) > maxGapSec))
+           {
+            lPrevBar = 0; lPrevHt = 0.0; lPrevEma = 0.0;
+            lPrevEma9 = 0.0; lPrevEma21 = 0.0; lPrevEma200 = 0.0;
+           }
+
+         double ht = (lTrend == 0) ? lMaxLow : lMinHigh;
+         color htClr = (lTrend == 0) ? C'30,144,255' : C'255,69,0';
+         DrawSeg("xau_ht_", lPrevBar, lPrevHt, bt, ht, htClr, 2);
+
+         double emaVal = GetSafeEma(s);
+         if(emaVal > 0.0)
+            DrawSeg("xau_ema_", lPrevBar, lPrevEma, bt, emaVal, C'245,197,66', 2);
+
+         double buf[];
+         if(m_showEma9 && CopyBuffer(m_ema9Handle, 0, s, 1, buf) == 1 && buf[0] > 0.0 && buf[0] != EMPTY_VALUE)
+           {
+            DrawSeg("xau_ema9_", lPrevBar, lPrevEma9, bt, buf[0], C'136,136,136', 1, STYLE_DOT);
+            lPrevEma9 = buf[0];
+           }
+         if(m_showEma21 && CopyBuffer(m_ema21Handle, 0, s, 1, buf) == 1 && buf[0] > 0.0 && buf[0] != EMPTY_VALUE)
+           {
+            DrawSeg("xau_ema21_", lPrevBar, lPrevEma21, bt, buf[0], C'61,141,161', 1, STYLE_SOLID);
+            lPrevEma21 = buf[0];
+           }
+         if(CopyBuffer(m_ema200Handle, 0, s, 1, buf) == 1 && buf[0] > 0.0 && buf[0] != EMPTY_VALUE)
+           {
+            DrawSeg("xau_ema200_", lPrevBar, lPrevEma200, bt, buf[0], C'167,139,250', 1, STYLE_SOLID);
+            lPrevEma200 = buf[0];
+           }
+
+         lPrevBar = bt;
+         lPrevHt  = ht;
+         if(emaVal > 0.0) lPrevEma = emaVal;
         }
-      ChartRedraw();
+
+      // Sync paint chain anchor to the latest painted closed bar so live PaintBar() continues seamlessly
+      m_prevPaintBar = lPrevBar;
+      m_prevHt       = lPrevHt;
+      m_prevEma      = lPrevEma;
+      m_prevEma9     = lPrevEma9;
+      m_prevEma21    = lPrevEma21;
+      m_prevEma200   = lPrevEma200;
+      ChartRedraw(0);
      }
 
    virtual void EnsurePainted() override
      {
       if(!m_paint) return;
       PurgeCorruptLines();
-      bool hasHt = false;
-      int total = ObjectsTotal(0, 0, OBJ_TREND);
-      for(int i = 0; i < total; i++)
-        {
-         string name = ObjectName(0, i, 0, OBJ_TREND);
-         if(StringFind(name, "xau_ht_") == 0) { hasHt = true; break; }
-        }
-      if(!hasHt)
+      // Check bar 2 (or bar 1 once processed) so we don't repaint redundantly in the split-second before Evaluate()
+      datetime checkBar = (m_lastProcessed > 0) ? m_lastProcessed : iTime(_Symbol, m_tf, 1);
+      if(checkBar <= 0) return;
+      string htName  = "xau_ht_"  + (string)(long)checkBar;
+      string emaName = "xau_ema_" + (string)(long)checkBar;
+      bool hasRecentHt  = (ObjectFind(0, htName) >= 0);
+      bool hasRecentEma = (ObjectFind(0, emaName) >= 0);
+      if(!hasRecentHt || (!hasRecentEma && BarsCalculated(m_emaHandle) > 0))
         {
          RepaintHistory();
         }

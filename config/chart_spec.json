@@ -3,12 +3,14 @@
   "theme": {
     "background": "#131722",
     "grid": "#2a2e39",
-    "foreground": "#c9d1d9"
+    "foreground": "#c9d1d9",
+    "candle_bull": "#26a69a",
+    "candle_bear": "#ef5350"
   },
   "series": {
     "halftrend": { "up": "#1e90ff", "down": "#ff4500", "width": 2, "label": "HalfTrend" },
     "ema9": { "color": "#888888", "width": 1, "label": "EMA 9" },
-    "ema21": { "color": "#888888", "width": 1, "label": "EMA 21" },
+    "ema21": { "color": "#3d8da1", "width": 1, "label": "EMA 21" },
     "ema_trade": { "color": "#f5c542", "width": 2, "label": "EMA {n}" },
     "ema200": { "color": "#a78bfa", "width": 2, "label": "EMA 200" }
   },
@@ -23,8 +25,8 @@
     "outline": { "fill": false, "width": 1, "style": "dashed" }
   },
   "trade_boxes": {
-    "risk": { "color": "#e74c3c", "alpha": 0.12 },
-    "profit": { "color": "#2ecc71", "alpha": 0.12 }
+    "risk": { "color": "#e74c3c", "alpha": 0.14 },
+    "profit": { "color": "#2ecc71", "alpha": 0.14 }
   },
   "preview": {
     "enabled_default": false,

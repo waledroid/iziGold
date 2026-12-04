@@ -76,7 +76,8 @@
     "sr_wall_watcher": {
       "enabled": true,
       "adds_only": true,
-      "h4_only": true
+      "h4_only": true,
+      "m15_extended": true
     },
     "banker_harvest": true,
     "half_atr_breakeven": false,

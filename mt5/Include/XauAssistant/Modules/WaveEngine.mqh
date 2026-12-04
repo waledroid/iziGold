@@ -1,0 +1,457 @@
+// WaveEngine.mqh — Grand Wave Analytics & Decision Engine (CWaveEngine).
+// Unifies every HalfTrend flip wave from birth (INCEPTION) through breakout wait
+// (WAITING_BREAK), trend expansion (EXPANSION), EMA21 pullback resumption (PULLBACK),
+// to exhaustion/invalidation (BROKEN).
+//
+// Solves all four structural failure modes in one clean 5-phase brain:
+//   1. Stale overnight flips refused by trading window NEVER re-fire blindly at 04:00
+//      (barsAlive > 2 or reversed past origin -> BROKEN/PULLBACK, never INCEPTION).
+//   2. Fresh flips slamming directly into an opposing H4 brick wall (<= 0.30 ATR)
+//      defer to WAITING_BREAK and only enter if price actually clears the wall within <= 2.0 ATR.
+//   3. Fresh flips sitting directly on an extreme HVN congestion shelf (>= 2.50x avg density)
+//      defer to WAITING_BREAK until price breaks out of the shelf within <= 2.0 ATR.
+//   4. Restart-safe GlobalVariable persistence of peakPrice and waitBreakLevel per symbol.
+#ifndef XAU_MODULE_WAVE_ENGINE_MQH
+#define XAU_MODULE_WAVE_ENGINE_MQH
+
+#include <XauAssistant/Strategy.mqh>
+#include <XauAssistant/SrZones.mqh>
+#include <XauAssistant/EntryPipeline/Stage7VolumeProfile.mqh>
+
+enum ENUM_WAVE_PHASE
+  {
+   WAVE_PHASE_NONE          = 0,  // No active wave yet
+   WAVE_PHASE_INCEPTION     = 1,  // Fresh flip (barsAlive <= 2), clean runway -> enter immediately
+   WAVE_PHASE_WAITING_BREAK = 2,  // Deferred by H4 wall or HVN >= 2.5x shelf -> wait for breakout
+   WAVE_PHASE_EXPANSION     = 3,  // Wave advancing past EMA55 -> ride & pyramid
+   WAVE_PHASE_PULLBACK      = 4,  // Flat mid-wave, holding EMA55 -> unified EMA21 pullback re-entry
+   WAVE_PHASE_BROKEN        = 5   // Reversed past origin, stopped out, expired, or broken EMA55 -> dead
+  };
+
+struct SWaveState
+  {
+   long            waveId;
+   ENUM_SIGNAL     dir;
+   double          originPrice;
+   double          peakPrice;
+   double          waitBreakLevel;
+   int             barsAlive;
+   double          currentAdvAtr;
+   double          peakAdvAtr;
+   double          pullbackAtr;
+   bool            ema55Aligned;
+   bool            ema21Side;
+   bool            dirBar;
+   bool            stoppedOnWave;
+   bool            waitingBreak;
+   string          waitReason;
+   ENUM_VP_ENERGY  vpEnergy;
+   double          vpDensity;
+   bool            h4WallAhead;
+   double          h4WallEdge;
+   double          h4FarEdge;
+   ENUM_WAVE_PHASE phase;
+
+   void Reset()
+     {
+      waveId         = 0;
+      dir            = SIGNAL_NONE;
+      originPrice    = 0.0;
+      peakPrice      = 0.0;
+      waitBreakLevel = 0.0;
+      barsAlive      = 0;
+      currentAdvAtr  = 0.0;
+      peakAdvAtr     = 0.0;
+      pullbackAtr    = 0.0;
+      ema55Aligned   = false;
+      ema21Side      = false;
+      dirBar         = false;
+      stoppedOnWave  = false;
+      waitingBreak   = false;
+      waitReason     = "";
+      vpEnergy       = VP_ENERGY_HIGH;
+      vpDensity      = 1.0;
+      h4WallAhead    = false;
+      h4WallEdge     = 0.0;
+      h4FarEdge      = 0.0;
+      phase          = WAVE_PHASE_NONE;
+     }
+  };
+
+class CWaveEngine
+  {
+private:
+   SWaveState m_state;
+   double     m_extremeHvnCap;   // Extreme HVN shelf cap (default 2.50x avg bin density)
+   double     m_h4RoomAtr;       // Opposing H4 wall inception buffer (default 0.30 ATR)
+   double     m_maxChaseAtr;     // Max chase from wave originPrice for WAITING_BREAK (default 2.00 ATR)
+
+   string KeyPrefix() const
+     {
+      return "XAU_WE_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol + "_";
+     }
+   string WaveIdKey()     const { return KeyPrefix() + "WID"; }
+   string PeakPxKey()     const { return KeyPrefix() + "PEAK"; }
+   string WaitActiveKey() const { return KeyPrefix() + "WACT"; }
+   string WaitLevelKey()  const { return KeyPrefix() + "WLVL"; }
+
+   void PersistState()
+     {
+      GlobalVariableSet(WaveIdKey(),     (double)m_state.waveId);
+      GlobalVariableSet(PeakPxKey(),     m_state.peakPrice);
+      GlobalVariableSet(WaitActiveKey(), m_state.waitingBreak ? 1.0 : 0.0);
+      GlobalVariableSet(WaitLevelKey(),  m_state.waitBreakLevel);
+     }
+
+   void RestoreIfSameWave(long wid)
+     {
+      if(wid <= 0) return;
+      if((long)GlobalVariableGet(WaveIdKey()) == wid)
+        {
+         double pk = GlobalVariableGet(PeakPxKey());
+         if(pk > 0.0) m_state.peakPrice = pk;
+         m_state.waitingBreak   = (GlobalVariableGet(WaitActiveKey()) >= 0.5);
+         m_state.waitBreakLevel = GlobalVariableGet(WaitLevelKey());
+        }
+     }
+
+public:
+   CWaveEngine()
+      : m_extremeHvnCap(2.50),
+        m_h4RoomAtr(0.30),
+        m_maxChaseAtr(2.00)
+     {
+      m_state.Reset();
+     }
+
+   void Init(double extremeHvnCap = 2.50, double h4RoomAtr = 0.30, double maxChaseAtr = 2.00)
+     {
+      m_extremeHvnCap = (extremeHvnCap >= 1.80) ? extremeHvnCap : 2.50;
+      m_h4RoomAtr     = (h4RoomAtr > 0.0)       ? h4RoomAtr     : 0.30;
+      m_maxChaseAtr   = (maxChaseAtr > 0.0)     ? maxChaseAtr   : 2.00;
+      m_state.Reset();
+     }
+
+   const SWaveState State() const { return m_state; }
+   ENUM_WAVE_PHASE  Phase() const { return m_state.phase; }
+   bool             IsWaitingBreak() const { return m_state.waitingBreak; }
+   double           PeakPrice() const { return m_state.peakPrice; }
+
+   string PhaseTag() const
+     {
+      switch(m_state.phase)
+        {
+         case WAVE_PHASE_INCEPTION:     return "INC";
+         case WAVE_PHASE_WAITING_BREAK: return (m_state.waitReason != "" ? ("WAIT " + m_state.waitReason) : "WAIT");
+         case WAVE_PHASE_EXPANSION:     return "EXP";
+         case WAVE_PHASE_PULLBACK:      return "PULLBACK";
+         case WAVE_PHASE_BROKEN:        return "BROKEN";
+         default:                       return "";
+        }
+     }
+
+   // Continuously updates SWaveState on every bar & tick from live market, strategy, S/R, and VP.
+   void Update(CStrategy *active,
+               CSrZoneSet *srZones,
+               CStage7VolumeProfile &vp,
+               double atrVal,
+               double adxVal,
+               bool hasOpenPos,
+               bool waveStopped)
+     {
+      if(active == NULL)
+        {
+         m_state.Reset();
+         return;
+        }
+
+      long wid        = active.WaveId();
+      ENUM_SIGNAL dir = active.TrendDirection();
+      if(wid <= 0 || (dir != SIGNAL_BUY && dir != SIGNAL_SELL))
+        {
+         m_state.Reset();
+         return;
+        }
+
+      ENUM_TIMEFRAMES tf = (active.TradeTf() != PERIOD_CURRENT) ? active.TradeTf() : Period();
+      int barSec = MathMax(PeriodSeconds(tf), 60);
+      double origin = active.WaveOriginPrice();
+      double c1 = iClose(_Symbol, tf, 1);
+      double o1 = iOpen(_Symbol, tf, 1);
+      double h1 = iHigh(_Symbol, tf, 1);
+      double l1 = iLow(_Symbol, tf, 1);
+      double livePx = (dir == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                                          : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      if(origin <= 0.0) origin = c1;
+
+      // New HalfTrend wave birth -> reset wave state cleanly
+      if(wid != m_state.waveId || dir != m_state.dir)
+        {
+         m_state.Reset();
+         m_state.waveId      = wid;
+         m_state.dir         = dir;
+         m_state.originPrice = origin;
+         m_state.peakPrice   = (dir == SIGNAL_BUY) ? MathMax(origin, MathMax(h1, livePx))
+                                                   : ((origin > 0.0 && l1 > 0.0) ? MathMin(origin, MathMin(l1, livePx)) : origin);
+         RestoreIfSameWave(wid);
+         PersistState();
+        }
+      else
+        {
+         if(origin > 0.0) m_state.originPrice = origin;
+         // Update wave high-water mark (peakPrice)
+         double prevPeak = m_state.peakPrice;
+         if(dir == SIGNAL_BUY)
+           {
+            double cand = MathMax(h1, livePx);
+            if(cand > m_state.peakPrice) m_state.peakPrice = cand;
+           }
+         else
+           {
+            double cand = (l1 > 0.0 && livePx > 0.0) ? MathMin(l1, livePx) : livePx;
+            if(cand > 0.0 && (m_state.peakPrice <= 0.0 || cand < m_state.peakPrice))
+               m_state.peakPrice = cand;
+           }
+         if(MathAbs(m_state.peakPrice - prevPeak) > _Point)
+            GlobalVariableSet(PeakPxKey(), m_state.peakPrice);
+        }
+
+      // 1. Wave age (closed bars elapsed since flip timestamp)
+      datetime bar1Time = iTime(_Symbol, tf, 1);
+      m_state.barsAlive = (bar1Time >= (datetime)wid) ? (int)((bar1Time - (datetime)wid) / barSec) : 0;
+
+      // 2. Wave excursion metrics (in ATR)
+      double effAtr = (atrVal > 0.0) ? atrVal : (10.0 * _Point);
+      if(m_state.originPrice > 0.0 && livePx > 0.0)
+        {
+         m_state.currentAdvAtr = (dir == SIGNAL_BUY)
+                                 ? (livePx - m_state.originPrice) / effAtr
+                                 : (m_state.originPrice - livePx) / effAtr;
+         m_state.peakAdvAtr    = (dir == SIGNAL_BUY)
+                                 ? (m_state.peakPrice - m_state.originPrice) / effAtr
+                                 : (m_state.originPrice - m_state.peakPrice) / effAtr;
+         m_state.pullbackAtr   = MathMax(0.0, m_state.peakAdvAtr - m_state.currentAdvAtr);
+        }
+
+      // 3. EMA55 / EMA21 structural health
+      double ema55 = active.GetEma55(1);
+      double ema21 = active.GetEma21(1);
+      m_state.ema55Aligned = (ema55 <= 0.0) || ((dir == SIGNAL_BUY) ? (c1 > ema55) : (c1 < ema55));
+      m_state.ema21Side    = (ema21 <= 0.0) || ((dir == SIGNAL_BUY) ? (c1 > ema21) : (c1 < ema21));
+      m_state.dirBar       = (dir == SIGNAL_BUY) ? (c1 > o1) : (c1 < o1);
+      m_state.stoppedOnWave = waveStopped;
+
+      // 4. Live VP energy & HVN density
+      double sc = 1.0; bool allowPyr = true, hb = false; string vpWhy = "";
+      double evalPx = (dir == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
+                                          : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(evalPx <= 0.0) evalPx = livePx;
+      m_state.vpEnergy  = vp.EvaluateEnergy(dir, evalPx, adxVal, false, sc, allowPyr, hb, vpWhy);
+      m_state.vpDensity = vp.BinDensityAt(evalPx);
+
+      // 5. Opposing H4 brick wall check (0.30 ATR)
+      m_state.h4WallAhead = false;
+      m_state.h4WallEdge  = 0.0;
+      m_state.h4FarEdge   = 0.0;
+      if(srZones != NULL && effAtr > 0.0)
+        {
+         string wTier = "";
+         double wEdge = 0.0, wFar = 0.0;
+         if(srZones.VerdictWithEdge(dir, evalPx, m_h4RoomAtr * effAtr, "H4", wTier, wEdge, wFar) == 0)
+           {
+            m_state.h4WallAhead = true;
+            m_state.h4WallEdge  = wEdge;
+            m_state.h4FarEdge   = wFar;
+           }
+        }
+
+      // 6. Classify single authoritative Wave Phase
+      if(hasOpenPos)
+        {
+         m_state.waitingBreak = false;
+         m_state.waitReason   = "";
+         m_state.phase        = WAVE_PHASE_EXPANSION;
+         return;
+        }
+
+      if(m_state.stoppedOnWave)
+        {
+         m_state.waitingBreak = false;
+         m_state.phase        = WAVE_PHASE_BROKEN;
+         return;
+        }
+
+      if(m_state.waitingBreak)
+        {
+         // Expire waiting-break if wave already chased > maxChaseAtr or reversed deeply past origin
+         if(m_state.currentAdvAtr > m_maxChaseAtr || m_state.currentAdvAtr < -1.00)
+           {
+            m_state.waitingBreak = false;
+            m_state.waitReason   = "";
+            PersistState();
+            m_state.phase = WAVE_PHASE_BROKEN;
+           }
+         else
+           {
+            m_state.phase = WAVE_PHASE_WAITING_BREAK;
+           }
+         return;
+        }
+
+      // Fresh flip window (<= 2 closed bars old)
+      if(m_state.barsAlive <= 2)
+        {
+         m_state.phase = WAVE_PHASE_INCEPTION;
+         return;
+        }
+
+      // Mid-wave while flat: if wave already ran and reversed past origin or lost EMA55 -> BROKEN
+      if(!m_state.ema55Aligned || (m_state.peakAdvAtr >= 1.00 && m_state.currentAdvAtr < -0.25))
+        {
+         m_state.phase = WAVE_PHASE_BROKEN;
+         return;
+        }
+
+      // Healthy mid-wave holding EMA55 while flat -> PULLBACK (ready for unified Stage 4.2 resumption)
+      m_state.phase = WAVE_PHASE_PULLBACK;
+     }
+
+   // Evaluates a fresh Stage 3 Primary Flip through the Wave Brain.
+   // Returns true if clean INCEPTION (enter now); returns false if stale, broken, or
+   // deferred into WAITING_BREAK (H4 brick wall or extreme >= 2.50x HVN congestion shelf).
+   bool EvaluateInceptionEntry(ENUM_SIGNAL sig,
+                               double entryPx,
+                               double atrVal,
+                               bool enforceH4Wall,
+                               bool enforceExtremeHvn,
+                               string &outWhy)
+     {
+      outWhy = "";
+      if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return false;
+      if(m_state.stoppedOnWave)
+        {
+         outWhy = "wave already stopped out";
+         m_state.phase = WAVE_PHASE_BROKEN;
+         return false;
+        }
+
+      // 1. Stale-flip guard (fixes overnight 01:15 flip firing blindly at 04:00!)
+      if(m_state.barsAlive > 2)
+        {
+         outWhy = StringFormat("stale wave flip (%d bars old) — requires Pullback confirmation", m_state.barsAlive);
+         m_state.phase = m_state.ema55Aligned ? WAVE_PHASE_PULLBACK : WAVE_PHASE_BROKEN;
+         return false;
+        }
+
+      // 2. Opposing H4 brick wall directly ahead (<= 0.30 ATR) -> defer to WAITING_BREAK
+      if(enforceH4Wall && m_state.h4WallAhead)
+        {
+         double breakLvl = m_state.h4FarEdge;
+         if(breakLvl <= 0.0) breakLvl = m_state.peakPrice;
+         if(sig == SIGNAL_BUY  && m_state.peakPrice > breakLvl) breakLvl = m_state.peakPrice;
+         if(sig == SIGNAL_SELL && m_state.peakPrice > 0.0 && m_state.peakPrice < breakLvl) breakLvl = m_state.peakPrice;
+
+         m_state.waitingBreak   = true;
+         m_state.waitBreakLevel = breakLvl;
+         m_state.waitReason     = "H4";
+         m_state.phase          = WAVE_PHASE_WAITING_BREAK;
+         PersistState();
+         outWhy = StringFormat("Wave INCEPTION deferred — opposing H4 wall (break > %.2f)", breakLvl);
+         return false;
+        }
+
+      // 3. Extreme HVN congestion shelf (>= 2.50x avg bin density, e.g. 3.07x floor) -> defer to WAITING_BREAK
+      if(enforceExtremeHvn && m_state.vpDensity >= m_extremeHvnCap)
+        {
+         double buf = (atrVal > 0.0) ? (0.20 * atrVal) : (10.0 * _Point);
+         double breakLvl = (sig == SIGNAL_BUY) ? (MathMax(entryPx, m_state.peakPrice) + buf)
+                                               : (MathMin(entryPx, (m_state.peakPrice > 0.0 ? m_state.peakPrice : entryPx)) - buf);
+         m_state.waitingBreak   = true;
+         m_state.waitBreakLevel = breakLvl;
+         m_state.waitReason     = "HVN";
+         m_state.phase          = WAVE_PHASE_WAITING_BREAK;
+         PersistState();
+         outWhy = StringFormat("Wave INCEPTION deferred — extreme HVN shelf (%.2fx >= %.2fx, break %.2f)",
+                               m_state.vpDensity, m_extremeHvnCap, breakLvl);
+         return false;
+        }
+
+      // Clean INCEPTION -> enter immediately
+      m_state.waitingBreak = false;
+      m_state.waitReason   = "";
+      m_state.phase        = WAVE_PHASE_INCEPTION;
+      PersistState();
+      return true;
+     }
+
+   // Checks whether a deferred WAITING_BREAK wave has genuinely broken out past waitBreakLevel
+   // within maxChaseAtr (<= 2.00 ATR) and cleared the blocking H4 wall / HVN shelf.
+   ENUM_SIGNAL CheckWaitingBreakout(double livePx, double atrVal, string &outReason)
+     {
+      outReason = "";
+      if(!m_state.waitingBreak || m_state.waveId <= 0 || m_state.stoppedOnWave) return SIGNAL_NONE;
+      if(m_state.dir != SIGNAL_BUY && m_state.dir != SIGNAL_SELL) return SIGNAL_NONE;
+      if(livePx <= 0.0 || atrVal <= 0.0) return SIGNAL_NONE;
+
+      // Expire if wave already ran too far from flip origin
+      if(m_state.currentAdvAtr > m_maxChaseAtr)
+        {
+         m_state.waitingBreak = false;
+         m_state.waitReason   = "";
+         m_state.phase        = WAVE_PHASE_BROKEN;
+         PersistState();
+         PrintFormat("WaveEngine: 🛑 WAITING_BREAK expired on wave #%I64d — chased +%.2f ATR > %.2f ATR max",
+                     m_state.waveId, m_state.currentAdvAtr, m_maxChaseAtr);
+         return SIGNAL_NONE;
+        }
+
+      // Must actually break past the recorded wall/shelf breakout level
+      bool clearedLevel = (m_state.waitBreakLevel <= 0.0) ||
+                          ((m_state.dir == SIGNAL_BUY) ? (livePx > m_state.waitBreakLevel)
+                                                       : (livePx < m_state.waitBreakLevel));
+      if(!clearedLevel) return SIGNAL_NONE;
+
+      // Must also have cleared the opposing H4 wall and extreme HVN shelf
+      if(m_state.h4WallAhead || m_state.vpDensity >= m_extremeHvnCap)
+         return SIGNAL_NONE;
+
+      string via = (m_state.waitReason != "") ? m_state.waitReason : "wall";
+      outReason = StringFormat("Wave WAITING_BREAK cleared (%s @ %.2f)", via, m_state.waitBreakLevel);
+      m_state.waitingBreak = false;
+      m_state.waitReason   = "";
+      m_state.phase        = WAVE_PHASE_EXPANSION;
+      PersistState();
+      return m_state.dir;
+     }
+
+   // Gate for Stage 4.2 Same-Wave Pullback Re-Entry: blocks broken/stopped waves or brick walls.
+   bool AllowPullbackReentry(bool enforceH4Wall, bool enforceExtremeHvn, string &outWhy)
+     {
+      outWhy = "";
+      if(m_state.stoppedOnWave || m_state.phase == WAVE_PHASE_BROKEN)
+        {
+         outWhy = "wave BROKEN / stopped out";
+         return false;
+        }
+      if(enforceH4Wall && m_state.h4WallAhead)
+        {
+         outWhy = "opposing H4 wall ahead";
+         return false;
+        }
+      if(enforceExtremeHvn && m_state.vpDensity >= m_extremeHvnCap)
+        {
+         outWhy = StringFormat("extreme HVN shelf (%.2fx)", m_state.vpDensity);
+         return false;
+        }
+      return true;
+     }
+
+   void ClearWait()
+     {
+      m_state.waitingBreak = false;
+      m_state.waitReason   = "";
+      PersistState();
+     }
+  };
+
+#endif

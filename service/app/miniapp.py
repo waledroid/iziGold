@@ -35,8 +35,9 @@ from app import chart_spec, miniapp_auth, overlays, preview
 from app.config import settings
 from app.models import Candle
 from app.reports import (_empty_report, _fetch_closed_baskets, _group_baskets,
-                          _report_day, _report_month, _server_date,
-                          _server_hhmm, _server_offset_s, _summarize_baskets)
+                          _norm_symbol, _report_day, _report_month, _server_date,
+                          _server_hhmm, _server_offset_s, _summarize_baskets,
+                          _table_cols)
 from app.sr_zones import zone_dicts, zones_from_m5, zones_from_m15, zones_from_rings
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -315,7 +316,8 @@ def _open_trades_db_ro() -> sqlite3.Connection:
 
 
 @app.get("/api/trades")
-def trades(limit: int = TRADES_DEFAULT_LIMIT, _=Depends(require_viewer)):
+def trades(limit: int = TRADES_DEFAULT_LIMIT, symbol: str | None = None,
+           _=Depends(require_viewer)):
     """Last `limit` trade-log rows + server-grouped baskets for the
     mini-app's past-trade markers. Fail-open like every other read here:
     ANY error (db missing, table missing, locked, garbage row) returns
@@ -324,9 +326,13 @@ def trades(limit: int = TRADES_DEFAULT_LIMIT, _=Depends(require_viewer)):
     try:
         conn = _open_trades_db_ro()
         try:
+            cols = _table_cols(conn, "trades")
+            sym_expr = "symbol" if "symbol" in cols else "''"
+            strat_expr = "strategy_id" if "strategy_id" in cols else "''"
             cur = conn.execute(
-                "SELECT id, ts, event, direction, lots, price, profit, final "
-                "FROM trades ORDER BY id DESC LIMIT ?",
+                "SELECT id, ts, event, direction, lots, price, profit, final, "
+                + sym_expr + ", " + strat_expr
+                + " FROM trades ORDER BY id DESC LIMIT ?",
                 (min(max(int(limit), 0), TRADES_MAX_LIMIT),))
             raw = cur.fetchall()
         finally:
@@ -334,9 +340,13 @@ def trades(limit: int = TRADES_DEFAULT_LIMIT, _=Depends(require_viewer)):
         raw.reverse()  # ascending id order for basket grouping
         rows = [
             {"id": r[0], "ts": r[1], "event": r[2], "direction": r[3],
-             "lots": r[4], "price": r[5], "profit": r[6], "final": r[7]}
+             "lots": r[4], "price": r[5], "profit": r[6], "final": r[7],
+             "symbol": _norm_symbol(r[8], r[9]), "strategy_id": r[9] or ""}
             for r in raw
         ]
+        if symbol and str(symbol).upper() != "ALL":
+            want = _norm_symbol(symbol)
+            rows = [r for r in rows if r["symbol"] == want]
         baskets = _group_baskets(rows)
         return {"trades": rows, "baskets": baskets}
     except Exception:
@@ -514,12 +524,12 @@ def deals(symbol: str = "XAUUSD", _=Depends(require_viewer)):
     except Exception:
         return out
 
-    def _matches_sym(s_val: str) -> bool:
+    def _matches_sym(s_val: str, strat_val: str = "") -> bool:
         if sym == "ALL":
             return True
-        return ("BTC" in str(s_val or "").upper()) == (sym == "BTCUSD")
+        return _norm_symbol(s_val, strat_val) == sym
 
-    mine = [b for b in baskets if _matches_sym(b.get("symbol") or "")]
+    mine = [b for b in baskets if _matches_sym(b.get("symbol") or "", b.get("strategy_id") or "")]
     today = _server_date(now)
     monday = today - _dt.timedelta(days=today.weekday())
     def _period(pred):
@@ -542,7 +552,7 @@ def deals(symbol: str = "XAUUSD", _=Depends(require_viewer)):
 
     ev_out = []
     for r in raw_events:
-        if not _matches_sym(r[3]):
+        if not _matches_sym(r[3], r[4]):
             continue
         ts_v = int(r[1] or 0)
         ev_out.append({
@@ -551,7 +561,7 @@ def deals(symbol: str = "XAUUSD", _=Depends(require_viewer)):
             "day": _server_date(ts_v).isoformat(),
             "time": _server_hhmm(ts_v),
             "event": str(r[2] or ""),
-            "symbol": str(r[3] or ""),
+            "symbol": _norm_symbol(r[3], r[4]),
             "strategy_id": str(r[4] or ""),
             "direction": str(r[5] or ""),
             "lots": float(r[6] or 0.0),

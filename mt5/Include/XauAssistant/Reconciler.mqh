@@ -167,23 +167,6 @@ public:
          return;
         }
       long watermark = (long)GlobalVariableGet(ReconKey());
-      // Replay guard (incident 2026-08-31): the service's own record of the
-      // newest reported close ticket bounds the replay from below. A
-      // watermark rolled back by a hard terminal kill (see
-      // AdvanceReconWatermark) would otherwise re-report every close the
-      // service already has — 25 replays, 4 duplicate Telegram alerts that
-      // day. Fail-open: -1 (service down / endpoint missing) changes
-      // nothing, and the guard can only RAISE the watermark, never lower
-      // it. The raised value is persisted+flushed so the guard holds even
-      // if the service is unreachable on a later pass.
-      long svcTicket = (m_ui != NULL) ? m_ui.GetLastCloseTicket() : -1;
-      if(svcTicket > watermark)
-        {
-         watermark = svcTicket;
-         GlobalVariableSet(ReconKey(), (double)svcTicket);
-         GlobalVariablesFlush();
-         PrintFormat("XauAssistant: reconcile watermark raised to service's last close ticket %I64d", svcTicket);
-        }
       if(!HistorySelect(TimeCurrent() - 30 * 86400, TimeCurrent() + 60))
         {
          if(TimeCurrent() - m_lastReconWarn > 3600)
@@ -192,6 +175,38 @@ public:
             m_lastReconWarn = TimeCurrent();
            }
          return;   // fail-open: retry on the next pass
+        }
+      // Compute broker's actual newest closing deal for this symbol+magic so a
+      // corrupted position/order ticket (e.g. 2.1B vs 1.7B deal tickets) can
+      // never poison the deal watermark and blind offline SL/TP reconciliation.
+      long newestBrokerDeal = 0;
+      for(int d = HistoryDealsTotal() - 1; d >= 0; d--)
+        {
+         ulong t = HistoryDealGetTicket(d);
+         if(t == 0) continue;
+         if(HistoryDealGetString(t, DEAL_SYMBOL) != _Symbol) continue;
+         if(HistoryDealGetInteger(t, DEAL_MAGIC) != m_magic) continue;
+         if(HistoryDealGetInteger(t, DEAL_ENTRY) != DEAL_ENTRY_OUT) continue;
+         if((long)t > newestBrokerDeal) newestBrokerDeal = (long)t;
+        }
+      if(newestBrokerDeal > 0 && watermark > newestBrokerDeal)
+        {
+         PrintFormat("XauAssistant: healing poisoned reconcile watermark %I64d -> newest broker deal %I64d",
+                     watermark, newestBrokerDeal);
+         watermark = newestBrokerDeal;
+         GlobalVariableSet(ReconKey(), (double)watermark);
+         GlobalVariablesFlush();
+        }
+      // Replay guard (incident 2026-08-31): the service's own record of the
+      // newest reported close deal ticket for this symbol bounds replay from below,
+      // ignoring any value above newestBrokerDeal (guards against legacy position tickets).
+      long svcTicket = (m_ui != NULL) ? m_ui.GetLastCloseTicket() : -1;
+      if(svcTicket > watermark && (newestBrokerDeal <= 0 || svcTicket <= newestBrokerDeal))
+        {
+         watermark = svcTicket;
+         GlobalVariableSet(ReconKey(), (double)svcTicket);
+         GlobalVariablesFlush();
+         PrintFormat("XauAssistant: reconcile watermark raised to service's last close ticket %I64d", svcTicket);
         }
       // Build the backlog of unreported own closing deals from the SAME
       // HistorySelect window, tracking a running net own volume (symbol +

@@ -90,10 +90,22 @@ public:
         {
          double targetR = (active != NULL) ? active.TargetRatioMultiplier() : 1.0;
          m_boxes.OnOpen(ticket, dir, price, sl, targetR);
-         if(m_vp != NULL) m_vp.DrawOnEntry(TimeCurrent(), price);
+         if(m_vp != NULL)
+           {
+            ENUM_SIGNAL wDir = (dir == "BUY") ? SIGNAL_BUY : ((dir == "SELL") ? SIGNAL_SELL : SIGNAL_NONE);
+            m_vp.DrawOnEntry(TimeCurrent(), price, 0, wDir);
+           }
+        }
+      else if(event == "add")
+        {
+         int openLegs = 0;
+         for(int pi = 0; pi < PositionsTotal(); pi++)
+            if(PositionGetTicket(pi) > 0 && PositionGetString(POSITION_SYMBOL) == _Symbol)
+               openLegs++;
+         m_boxes.OnPyramidAdd(price, dir, MathMax(1, openLegs - 1));
         }
       else if(event == "close" && basketGone)
-         m_boxes.OnClose(price);
+         m_boxes.OnClose(price, profit);
       if(event == "close" && active != NULL && basketGone)
         {
          ENUM_SIGNAL closedDir = (dir == "BUY")  ? SIGNAL_BUY  :

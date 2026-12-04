@@ -102,6 +102,7 @@ public:
    // a position (blocked, no lots, order-send failure) and no basket is
    // open afterward — i.e. the rejection left nothing tracking the signal.
    virtual void        OnEntryRejected(ENUM_SIGNAL dir) {}
+   virtual void        MarkVpDeferred(ENUM_SIGNAL dir) {}
    // Last raw un-gated signal and refusal reason (for telemetry/alerts when a setup is refused by a guard)
    virtual ENUM_SIGNAL LastRawSignal() const { return SIGNAL_NONE; }
    virtual string      LastRefusalReason() const { return ""; }
@@ -120,6 +121,8 @@ public:
    // Continuous Trading & EMA-gated pyramiding state
    virtual bool        EmaConfirmed() { return false; }
    virtual double      GetEma21(int shift = 1) { return 0.0; }
+   virtual double      GetEma55(int shift = 1) { return 0.0; }
+   virtual double      WaveOriginPrice() const { return 0.0; }
    virtual long        WaveId() const { return 0; }
    virtual ENUM_SIGNAL CheckWaveReentry(long lastStoppedWave, datetime lastSlTime, double &outSl) { outSl = 0.0; return SIGNAL_NONE; }
    virtual ENUM_SIGNAL CheckTrendContinuousReentry(datetime lastExitTime, double &outSl) { outSl = 0.0; return SIGNAL_NONE; }

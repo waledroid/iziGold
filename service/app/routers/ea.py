@@ -667,12 +667,26 @@ async def notify(req: NotifyRequest):
 
 
 @router.get("/api/last-close-ticket")
-async def last_close_ticket():
-    """Newest close-deal ticket this service has recorded."""
+async def last_close_ticket(symbol: str | None = None):
+    """Newest close-deal ticket this service has recorded (optionally scoped by symbol).
+
+    Excludes any close rows that mistakenly recorded an open/add order/position ticket
+    so position-ticket IDs never poison the MT5 deal-ticket reconciler watermark.
+    """
     app = _get_app()
-    row = app.state.db.conn.execute(
-        "SELECT MAX(ticket) FROM trades WHERE event='close' AND ticket>0"
-    ).fetchone()
+    sym = (symbol or "").strip().upper()
+    if sym:
+        row = app.state.db.conn.execute(
+            "SELECT MAX(ticket) FROM trades WHERE event='close' AND ticket>0 "
+            "AND UPPER(COALESCE(symbol, ''))=? "
+            "AND ticket NOT IN (SELECT ticket FROM trades WHERE event IN ('open','add') AND ticket>0)",
+            (sym,),
+        ).fetchone()
+    else:
+        row = app.state.db.conn.execute(
+            "SELECT MAX(ticket) FROM trades WHERE event='close' AND ticket>0 "
+            "AND ticket NOT IN (SELECT ticket FROM trades WHERE event IN ('open','add') AND ticket>0)"
+        ).fetchone()
     return {"ticket": int(row[0]) if row and row[0] else 0}
 
 

@@ -157,3 +157,96 @@ def test_basket_legs_and_group_baskets_agree_on_the_same_legs(client):
     from app.reports import _htf_flag, _ema200_flag
     assert _htf_flag(b1["entries"]) is True
     assert _ema200_flag(b1["entries"]) is False
+
+
+def test_group_baskets_and_reports_isolate_concurrent_symbols(client):
+    """Regression: concurrent XAUUSD and BTCUSD baskets must NEVER cross-merge
+    entries, partial closes, final closes, or P/L across symbols."""
+    import time
+    from app import main
+    from app.reports import _fetch_closed_baskets, _group_baskets, build_periodic_summary
+    from app.trade_report import _basket_legs
+
+    db = main.app.state.db
+    now = int(time.time())
+
+    # Interleave a BTCUSD SELL basket and an XAUUSD SELL basket (exact shape of
+    # the live bug where XAUUSD's close closed BTCUSD's basket and dropped BTCUSD's close)
+    btc_open = client.post("/trade-event", json=_trade(
+        symbol="BTCUSD", strategy_id="iziBit15", direction="SELL",
+        price=52520.20, lots=0.03, ticket=901, reason="signal SELL")).json()["id"]
+    xau_open = client.post("/trade-event", json=_trade(
+        symbol="XAUUSD", strategy_id="iziGold15", direction="SELL",
+        price=3733.51, lots=0.03, ticket=902, reason="signal SELL")).json()["id"]
+    xau_add = client.post("/trade-event", json=_trade(
+        event="add", symbol="XAUUSD", strategy_id="iziGold15", direction="SELL",
+        price=3728.94, lots=0.05, ticket=903, reason="pyramid add #1")).json()["id"]
+    client.post("/trade-event", json=_trade(
+        event="close", symbol="XAUUSD", strategy_id="iziGold15", direction="SELL",
+        price=3716.16, lots=0.05, profit=63.90, final=False, ticket=904,
+        reason="1.75 ATR banker pyramid TP"))
+    btc_add = client.post("/trade-event", json=_trade(
+        event="add", symbol="BTCUSD", strategy_id="iziBit15", direction="SELL",
+        price=51667.34, lots=0.03, ticket=905, reason="pyramid add #1")).json()["id"]
+    client.post("/trade-event", json=_trade(
+        event="close", symbol="BTCUSD", strategy_id="iziBit15", direction="SELL",
+        price=52308.77, lots=0.03, profit=-19.24, final=False, ticket=906,
+        reason="VP LOW energy peel"))
+    xau_close = client.post("/trade-event", json=_trade(
+        event="close", symbol="XAUUSD", strategy_id="iziGold15", direction="SELL",
+        price=3648.86, lots=0.03, profit=253.80, final=True, ticket=907,
+        reason="remote exit")).json()["id"]
+    btc_close = client.post("/trade-event", json=_trade(
+        event="close", symbol="BTCUSD", strategy_id="iziBit15", direction="SELL",
+        price=51431.68, lots=0.03, profit=33.08, final=True, ticket=908,
+        reason="M15 S/R wall rejection")).json()["id"]
+
+    # Twins agree strictly per symbol
+    xau_legs = _basket_legs(db, xau_close)
+    btc_legs = _basket_legs(db, btc_close)
+    assert [l["price"] for l in xau_legs] == [3733.51, 3728.94]
+    assert [l["price"] for l in btc_legs] == [52520.20, 51667.34]
+
+    closed = _fetch_closed_baskets(db.conn, now - 3600, now + 3600)
+    assert len(closed) == 2
+    by_sym = {b["symbol"]: b for b in closed}
+    assert set(by_sym) == {"XAUUSD", "BTCUSD"}
+
+    xau = by_sym["XAUUSD"]
+    assert xau["entries"] == 2
+    assert xau["lots"] == pytest.approx(0.08)
+    assert 3700 < xau["entry"] < 3740
+    assert xau["exit"] == pytest.approx(3648.86)
+    assert xau["pl"] == pytest.approx(63.90 + 253.80)
+    assert xau["strategy_id"] == "iziGold15"
+
+    btc = by_sym["BTCUSD"]
+    assert btc["entries"] == 2
+    assert btc["lots"] == pytest.approx(0.06)
+    assert 51600 < btc["entry"] < 52600
+    assert btc["exit"] == pytest.approx(51431.68)
+    assert btc["pl"] == pytest.approx(-19.24 + 33.08)
+    assert btc["strategy_id"] == "iziBit15"
+
+    # Periodic summary (Telegram /report + Webapp /api/report) agrees with exact per-asset totals
+    periods = build_periodic_summary(db.conn, now_utc=now)
+    assert periods["today"]["trades"] == 2
+    assert periods["today"]["gold"]["trades"] == 1
+    assert periods["today"]["gold"]["pl"] == pytest.approx(317.70)
+    assert periods["today"]["btc"]["trades"] == 1
+    assert periods["today"]["btc"]["pl"] == pytest.approx(13.84)
+    assert periods["today"]["pl"] == pytest.approx(331.54)
+
+    # Also verify _group_baskets directly when rows have empty symbol but distinct strategy_id
+    raw_baskets = _group_baskets([
+        {"id": 1, "ts": now, "event": "open", "symbol": "", "strategy_id": "iziBit15",
+         "direction": "BUY", "lots": 0.03, "price": 50000.0},
+        {"id": 2, "ts": now + 1, "event": "open", "symbol": "", "strategy_id": "iziGold15",
+         "direction": "SELL", "lots": 0.03, "price": 3600.0},
+        {"id": 3, "ts": now + 2, "event": "close", "symbol": "", "strategy_id": "iziGold15",
+         "direction": "SELL", "lots": 0.03, "price": 3590.0, "profit": 30.0, "final": 1},
+        {"id": 4, "ts": now + 3, "event": "close", "symbol": "", "strategy_id": "iziBit15",
+         "direction": "BUY", "lots": 0.03, "price": 50500.0, "profit": 15.0, "final": 1},
+    ], cap=None)
+    assert len(raw_baskets) == 2
+    assert {b["symbol"]: b["pl"] for b in raw_baskets} == {"XAUUSD": 30.0, "BTCUSD": 15.0}

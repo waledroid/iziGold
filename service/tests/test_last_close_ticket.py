@@ -46,3 +46,29 @@ def test_returns_max_close_ticket_ignoring_aggregates_and_opens(client):
     _close(client, 1522440869)
     _close(client, 1520195809)
     assert client.get("/api/last-close-ticket").json() == {"ticket": 1522440869}
+
+
+def test_per_symbol_isolation_and_ignores_position_ticket_closes(client):
+    # Open/add position tickets (2.1B range) must not poison deal-ticket watermark (1.7B range)
+    client.post("/trade-event", json={
+        "event": "add", "strategy_id": "iziBit15", "symbol": "BTCUSD", "direction": "SELL",
+        "lots": 0.05, "price": 59950.0, "sl": 60100.0, "reason": "pyramid add #1",
+        "ticket": 2138956768, "profit": 0.0, "tp": 0.0, "final": False})
+    # Legacy close that mistakenly passed position ticket 2138956768
+    client.post("/trade-event", json={
+        "event": "close", "strategy_id": "iziBit15", "symbol": "BTCUSD", "direction": "SELL",
+        "lots": 0.05, "price": 59955.0, "sl": 0.0, "reason": "internal SL",
+        "ticket": 2138956768, "profit": -6.8, "tp": 0.0, "final": False})
+    # Real closing deal tickets per symbol
+    client.post("/trade-event", json={
+        "event": "close", "strategy_id": "iziBit15", "symbol": "BTCUSD", "direction": "SELL",
+        "lots": 0.03, "price": 59604.0, "sl": 0.0, "reason": "stop-loss",
+        "ticket": 1720444765, "profit": 14.5, "tp": 0.0, "final": True})
+    client.post("/trade-event", json={
+        "event": "close", "strategy_id": "iziGold15", "symbol": "XAUUSD", "direction": "SELL",
+        "lots": 0.03, "price": 3595.0, "sl": 0.0, "reason": "stop-loss",
+        "ticket": 1719854206, "profit": -47.5, "tp": 0.0, "final": True})
+
+    assert client.get("/api/last-close-ticket?symbol=XAUUSD").json() == {"ticket": 1719854206}
+    assert client.get("/api/last-close-ticket?symbol=BTCUSD").json() == {"ticket": 1720444765}
+    assert client.get("/api/last-close-ticket").json() == {"ticket": 1720444765}

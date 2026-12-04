@@ -124,6 +124,7 @@ public:
       Register(GetPointer(m_stage6.m_srWallWatcher));
       Register(GetPointer(m_stage6.m_srWallWatcher.m_addsOnly));
       Register(GetPointer(m_stage6.m_srWallWatcher.m_h4Only));
+      Register(GetPointer(m_stage6.m_srWallWatcher.m_m15Extended));
       Register(GetPointer(m_stage6.m_bankerHarvest));
       Register(GetPointer(m_stage6.m_halfAtrBreakeven));
       Register(GetPointer(m_stage6.m_trendTrail));

@@ -2,7 +2,8 @@
 //   stage6_exit_ride
 //     ├── stage6_exit_ride.sr_wall_watcher
 //     │     ├── stage6_exit_ride.sr_wall_watcher.adds_only       (close only 0.05 adds, spare 0.03 runner)
-//     │     └── stage6_exit_ride.sr_wall_watcher.h4_only         (react only to major H4 walls)
+//     │     ├── stage6_exit_ride.sr_wall_watcher.h4_only         (react only to major H4 walls on standard watcher)
+//     │     └── stage6_exit_ride.sr_wall_watcher.m15_extended    (full-basket M15 wall retrace exit when trade >= 1.50 ATR before wall)
 //     ├── stage6_exit_ride.banker_harvest                        (+1.75/+1.50 ATR Wide Banker adds TP harvest)
 //     ├── stage6_exit_ride.half_atr_breakeven                    (+0.50 ATR lock base 0.03 leg to breakeven)
 //     ├── stage6_exit_ride.trend_trail
@@ -20,14 +21,16 @@
 
 #include <XauAssistant/EntryPipeline/EntryNode.mqh>
 
-class CSrWallAddsOnlyNode : public CEntryNode { public: CSrWallAddsOnlyNode() : CEntryNode("stage6_exit_ride.sr_wall_watcher.adds_only", true) {} };
-class CSrWallH4OnlyNode   : public CEntryNode { public: CSrWallH4OnlyNode()   : CEntryNode("stage6_exit_ride.sr_wall_watcher.h4_only",   true) {} };
+class CSrWallAddsOnlyNode : public CEntryNode { public: CSrWallAddsOnlyNode() : CEntryNode("stage6_exit_ride.sr_wall_watcher.adds_only",    true) {} };
+class CSrWallH4OnlyNode   : public CEntryNode { public: CSrWallH4OnlyNode()   : CEntryNode("stage6_exit_ride.sr_wall_watcher.h4_only",      true) {} };
+class CSrWallM15ExtNode   : public CEntryNode { public: CSrWallM15ExtNode()   : CEntryNode("stage6_exit_ride.sr_wall_watcher.m15_extended", true) {} };
 
 class CSrWallWatcherGroup : public CEntryNode
   {
 public:
    CSrWallAddsOnlyNode m_addsOnly;
    CSrWallH4OnlyNode   m_h4Only;
+   CSrWallM15ExtNode   m_m15Extended;
 
    CSrWallWatcherGroup() : CEntryNode("stage6_exit_ride.sr_wall_watcher", true) {}
   };
@@ -75,6 +78,7 @@ public:
    bool UseSrWallWatcher() const       { return m_enabled && m_srWallWatcher.IsEnabled(); }
    bool SrWallAddsOnly() const         { return m_srWallWatcher.m_addsOnly.IsEnabled(); }
    bool SrWallH4Only() const           { return m_srWallWatcher.m_h4Only.IsEnabled(); }
+   bool SrWallM15Extended() const      { return m_srWallWatcher.m_m15Extended.IsEnabled(); }
    bool UseBankerHarvest() const       { return m_enabled && m_bankerHarvest.IsEnabled(); }
    bool UseHalfAtrBreakeven() const    { return m_enabled && m_halfAtrBreakeven.IsEnabled(); }
    bool UseTrendTrail() const          { return m_enabled && m_trendTrail.IsEnabled(); }

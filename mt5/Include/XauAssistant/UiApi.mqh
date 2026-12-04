@@ -352,7 +352,7 @@ public:
    // re-reporting closes the service already knows about.
    long GetLastCloseTicket()
      {
-      string body = m_t.Request("GET", "/api/last-close-ticket", "");
+      string body = m_t.Request("GET", "/api/last-close-ticket?symbol=" + _Symbol, "");
       if(body == "")
         {
          WarnThrottled(StringFormat("UiApi: last-close-ticket failed (transport=%s)", m_t.Mode()));

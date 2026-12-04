@@ -32,8 +32,7 @@ def MAIN_MENU_REPLY_KB(xau_paused: bool = False, btc_paused: bool = False, webap
     return {
         "keyboard": [
             [{"text": gold_btn}, {"text": btc_btn}],
-            [{"text": "📊 Status"}, {"text": "⚡ Trade"}, {"text": "📈 Report"}],
-            [{"text": "⚙️ Settings"}, {"text": "🤖 AI"}, {"text": "📈 Chart"}]
+            [{"text": "📊 Status"}, {"text": "⚡ Trade"}, {"text": "⚙️ Settings"}],
         ],
         "resize_keyboard": True,
         "is_persistent": True
@@ -79,8 +78,7 @@ def STATUS_INLINE_KB() -> dict:
     """Action deck attached to Live Status replies."""
     return kb([
         [("🔄 Refresh", "nav:status"), ("⚡ Quick Trade", "nav:trade")],
-        [("📈 P/L Report", "nav:report"), ("⚙️ Settings", "nav:mode")],
-        [("🤖 AI Hub", "nav:ai")]
+        [("⚙️ Settings", "nav:mode")],
     ])
 
 
@@ -177,6 +175,6 @@ def TRADE_ALERT_INLINE_KB(enabled: bool = True) -> dict:
     toggle_btn = ("🔕 Mute 15m Alert", "alert:off") if enabled else ("🔔 Enable 15m Alert", "alert:on")
     return kb([
         [("⚡ Quick Trade", "nav:trade"), ("📊 Live Status", "nav:status")],
-        [("📈 Live Chart", "chart:ref:XAUUSD:M15"), toggle_btn],
+        [toggle_btn],
     ])
 

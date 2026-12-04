@@ -1,17 +1,16 @@
-// TradeBoxes.mqh — risk/reward rectangles for the current basket, plus a
-// bounded history of past trades' boxes on the chart. Pure charting: reads
-// trade state passed in by the caller, never touches trading/risk state,
-// and every path is best-effort (missing data / missing object => skip,
-// never crash).
+// TradeBoxes.mqh — Strategy-accurate risk/reward & live management boxes on MT5.
+// Pure charting: reads trade state passed in by the caller, never touches trading/risk state.
 //
-// Semantics (docs/superpowers/specs/2026-08-03-trade-boxes-design.md):
-//  - red risk box:   entry <-> sl, open-time <-> right edge (open) / close
-//                     time (closed). Right edge tracks the current bar while
-//                     the basket stays open.
-//  - green profit box: entry <-> last-close (open) / entry <-> exit
-//                     (closed), drawn ONLY while/if favorable, else absent.
-//  - the box tracks the FIRST entry of the basket; pyramid "add" events
-//    draw no new box (arrows already mark them).
+// Spatial contract (zero-collision layout inside 25% right shift):
+//  - Candles <= bar 0 | S/R <= +3 | Active TradeBox: openBar .. bar 0 + 8 | VP: +10..+17
+//
+// Features:
+//  - Pre-blended Risk/Profit zones synced to config/chart_spec.json (alpha 0.14)
+//  - Live dynamic SL line & tag: SL (coral) -> BE (gold) -> TRAIL (cyan)
+//  - Real strategy milestones: +0.50 ATR (ADD1/TP) & +1.00 ATR (ADD2)
+//  - Live P&L / R-multiple badge pinned at right edge of Entry line
+//  - Clean closed-trade footprint: strips intermediate labels, leaves compact ±R outcome pill
+//  - Refined directional Entry arrows + compact Pyramid Add markers (+1 / +2)
 #ifndef XAU_TRADEBOXES_MQH
 #define XAU_TRADEBOXES_MQH
 
@@ -21,42 +20,45 @@
 class CTradeBoxes
   {
 private:
-   bool     m_active;    // a basket is currently open and being tracked
-   long     m_ticket;    // naming key, taken from the "open" event
-   string   m_dir;       // "BUY" / "SELL"
+   bool     m_active;     // a basket is currently open and being tracked
+   long     m_ticket;     // naming key, taken from the "open" event
+   string   m_dir;        // "BUY" / "SELL"
    double   m_entry;
-   double   m_sl;
+   double   m_sl;         // current live SL
+   double   m_initialSl;  // initial SL (for R-multiple denominator & original risk box)
+   double   m_atrVal;     // entry ATR snapshot for milestone lines
    datetime m_openTime;
 
-   color RiskColor()   { return C'75,25,32'; }   // Visible deep crimson fill for dark theme
-   color ProfitColor() { return C'20,65,40'; }   // Visible emerald fill for dark theme
+   // Pre-blended against #131722 at alpha=0.14 (pinned to config/chart_spec.json, enforced by test_chart_spec.py)
+   color RiskColor()   { return C'49,30,38'; }
+   color ProfitColor() { return C'23,48,45'; }
 
-   string RiskName()   { return RiskNameFor(m_ticket); }
-   string ProfitName() { return ProfitNameFor(m_ticket); }
-   string TpName()     { return TpNameFor(m_ticket); }
-   string Tp2Name()    { return Tp2NameFor(m_ticket); }
-   string SlName()     { return SlNameFor(m_ticket); }
-   string EntryName()  { return EntryNameFor(m_ticket); }
-   string TpLabelName()    { return TpLabelNameFor(m_ticket); }
-   string Tp2LabelName()   { return Tp2LabelNameFor(m_ticket); }
-   string SlLabelName()    { return SlLabelNameFor(m_ticket); }
-   string BadgeName()  { return BadgeNameFor(m_ticket); }
-   string ArrowName()  { return ArrowNameFor(m_ticket); }
-   static string RiskNameFor(long ticket)   { return XAU_TR_PREFIX + (string)ticket + "_r"; }
-   static string ProfitNameFor(long ticket) { return XAU_TR_PREFIX + (string)ticket + "_g"; }
-   static string TpNameFor(long ticket)     { return XAU_TR_PREFIX + (string)ticket + "_tp"; }
-   static string Tp2NameFor(long ticket)    { return XAU_TR_PREFIX + (string)ticket + "_tp2"; }
-   static string SlNameFor(long ticket)     { return XAU_TR_PREFIX + (string)ticket + "_sl"; }
-   static string EntryNameFor(long ticket)  { return XAU_TR_PREFIX + (string)ticket + "_en"; }
-   static string TpLabelNameFor(long ticket)    { return XAU_TR_PREFIX + (string)ticket + "_tplbl"; }
-   static string Tp2LabelNameFor(long ticket)   { return XAU_TR_PREFIX + (string)ticket + "_tp2lbl"; }
-   static string SlLabelNameFor(long ticket)    { return XAU_TR_PREFIX + (string)ticket + "_sllbl"; }
-   static string EntryLabelNameFor(long ticket) { return XAU_TR_PREFIX + (string)ticket + "_enlbl"; }
-   static string BadgeNameFor(long ticket)  { return XAU_TR_PREFIX + (string)ticket + "_b"; }
-   static string ArrowNameFor(long ticket)  { return XAU_TR_PREFIX + (string)ticket + "_arr"; }
+   string RiskName()      { return RiskNameFor(m_ticket); }
+   string ProfitName()    { return ProfitNameFor(m_ticket); }
+   string TpName()        { return TpNameFor(m_ticket); }
+   string Tp2Name()       { return Tp2NameFor(m_ticket); }
+   string SlName()        { return SlNameFor(m_ticket); }
+   string EntryName()     { return EntryNameFor(m_ticket); }
+   string TpLabelName()   { return TpLabelNameFor(m_ticket); }
+   string Tp2LabelName()  { return Tp2LabelNameFor(m_ticket); }
+   string SlLabelName()   { return SlLabelNameFor(m_ticket); }
+   string BadgeName()     { return BadgeNameFor(m_ticket); }
+   string ArrowName()     { return ArrowNameFor(m_ticket); }
 
-   // Creates the rectangle on first use, otherwise just moves its anchors —
-   // avoids ObjectDelete/ObjectCreate churn every bar.
+   static string RiskNameFor(long ticket)      { return XAU_TR_PREFIX + (string)ticket + "_r"; }
+   static string ProfitNameFor(long ticket)    { return XAU_TR_PREFIX + (string)ticket + "_g"; }
+   static string TpNameFor(long ticket)        { return XAU_TR_PREFIX + (string)ticket + "_tp"; }
+   static string Tp2NameFor(long ticket)       { return XAU_TR_PREFIX + (string)ticket + "_tp2"; }
+   static string SlNameFor(long ticket)        { return XAU_TR_PREFIX + (string)ticket + "_sl"; }
+   static string EntryNameFor(long ticket)     { return XAU_TR_PREFIX + (string)ticket + "_en"; }
+   static string TpLabelNameFor(long ticket)   { return XAU_TR_PREFIX + (string)ticket + "_tplbl"; }
+   static string Tp2LabelNameFor(long ticket)  { return XAU_TR_PREFIX + (string)ticket + "_tp2lbl"; }
+   static string SlLabelNameFor(long ticket)   { return XAU_TR_PREFIX + (string)ticket + "_sllbl"; }
+   static string EntryLabelNameFor(long ticket){ return XAU_TR_PREFIX + (string)ticket + "_enlbl"; }
+   static string BadgeNameFor(long ticket)     { return XAU_TR_PREFIX + (string)ticket + "_b"; }
+   static string ArrowNameFor(long ticket)     { return XAU_TR_PREFIX + (string)ticket + "_arr"; }
+   static string AddMarkerFor(long ticket, int n) { return XAU_TR_PREFIX + (string)ticket + "_add" + (string)n; }
+
    void DrawRect(string name, datetime t1, double p1, datetime t2, double p2, color clr)
      {
       if(ObjectFind(0, name) < 0)
@@ -89,6 +91,7 @@ private:
          ObjectSetInteger(0, name, OBJPROP_RAY_RIGHT, false);
          ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+         ObjectSetInteger(0, name, OBJPROP_BACK, false);
          ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
          ObjectSetInteger(0, name, OBJPROP_WIDTH, width);
          ObjectSetInteger(0, name, OBJPROP_STYLE, style);
@@ -105,16 +108,17 @@ private:
         }
      }
 
-   void DrawTextLabel(string name, datetime t, double p, string txt, color clr)
+   void DrawTextLabel(string name, datetime t, double p, string txt, color clr, int fontSize = 7)
      {
       if(ObjectFind(0, name) < 0)
         {
          if(!ObjectCreate(0, name, OBJ_TEXT, 0, t, p)) return;
          ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+         ObjectSetInteger(0, name, OBJPROP_BACK, false);
          ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-         ObjectSetInteger(0, name, OBJPROP_FONTSIZE, 8);
-         ObjectSetString(0, name, OBJPROP_FONT, "Segoe UI");
+         ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
+         ObjectSetString(0, name, OBJPROP_FONT, "Consolas");
          ObjectSetString(0, name, OBJPROP_TEXT, txt);
          ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_LEFT);
         }
@@ -124,6 +128,7 @@ private:
          ObjectSetDouble(0, name, OBJPROP_PRICE, 0, p);
          ObjectSetString(0, name, OBJPROP_TEXT, txt);
          ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+         ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
         }
      }
 
@@ -140,8 +145,6 @@ private:
       if(p > 0.0) ObjectSetDouble(0, name, OBJPROP_PRICE, 0, p);
      }
 
-   // name = "xau_tr_<ticket>_r" or "xau_tr_<ticket>_g" -> ticket, or -1 if
-   // the name doesn't match the expected shape.
    static long ParseTicket(string name)
      {
       int start = StringLen(XAU_TR_PREFIX);
@@ -150,10 +153,6 @@ private:
       return StringToInteger(StringSubstr(name, start, end - start));
      }
 
-   // Deletes box pairs for tickets older than the RETAIN_COUNT most recent.
-   // Ticket numbers are broker-assigned and monotonically increasing, so
-   // sorting the tickets found on the chart is a reliable age ordering with
-   // no persisted state needed (self-healing across EA/terminal restarts).
    void Prune()
      {
       long tickets[];
@@ -192,93 +191,157 @@ private:
          ObjectDelete(0, EntryLabelNameFor(tickets[i]));
          ObjectDelete(0, BadgeNameFor(tickets[i]));
          ObjectDelete(0, ArrowNameFor(tickets[i]));
+         for(int a = 1; a <= 4; a++)
+            ObjectDelete(0, AddMarkerFor(tickets[i], a));
         }
      }
 
-public:
-   CTradeBoxes() : m_active(false), m_ticket(0), m_dir(""), m_entry(0), m_sl(0), m_openTime(0) {}
+   void RenderActiveLayout(datetime t2)
+     {
+      if(m_sl <= 0.0 || m_entry <= 0.0) return;
 
-   // Fires on the basket's FIRST entry only (TradeManager never emits "open"
-   // for pyramid adds — those are a separate "add" event this class ignores).
+      double refSl = (m_initialSl > 0.0) ? m_initialSl : m_sl;
+      double rDist = MathAbs(m_entry - refSl);
+      if(rDist <= 0.0) return;
+
+      bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
+      double slMult = isBtc ? 2.0 : 1.75;
+      double atrVal = (m_atrVal > 0.0) ? m_atrVal : (rDist / slMult);
+      double add1Price = (m_dir == "BUY") ? m_entry + 0.50 * atrVal : m_entry - 0.50 * atrVal;
+      double add2Price = (m_dir == "BUY") ? m_entry + 1.00 * atrVal : m_entry - 1.00 * atrVal;
+
+      // Subtle pre-blended Risk and Target zones bounded strictly within the TradeBox lane (bar 0..+8)
+      DrawRect(RiskName(),   m_openTime, MathMax(m_entry, m_sl),      t2, MathMin(m_entry, m_sl),      RiskColor());
+      DrawRect(ProfitName(), m_openTime, MathMax(m_entry, add2Price), t2, MathMin(m_entry, add2Price), ProfitColor());
+
+      // Milestone & management rails
+      DrawTrendLine(TpName(),    m_openTime, add2Price, t2, add2Price, C'38,166,154',  STYLE_DOT,  1);
+      DrawTrendLine(Tp2Name(),   m_openTime, add1Price, t2, add1Price, C'245,197,66',  STYLE_DOT,  1);
+      DrawTrendLine(EntryName(), m_openTime, m_entry,   t2, m_entry,   C'148,163,184', STYLE_DOT,  1);
+
+      // Dynamic SL styling: SL (coral) -> BE (gold) -> TRAIL (cyan)
+      color  slClr = C'239,83,80';
+      string slTag = " SL";
+      bool isBe = (MathAbs(m_sl - m_entry) <= 0.08 * atrVal);
+      bool isTrail = ((m_dir == "BUY" && m_sl > m_entry + 0.08 * atrVal) ||
+                      (m_dir == "SELL" && m_sl < m_entry - 0.08 * atrVal));
+      if(isTrail)
+        {
+         slClr = C'56,189,248';
+         slTag = " TRAIL";
+        }
+      else if(isBe)
+        {
+         slClr = C'245,197,66';
+         slTag = " BE";
+        }
+      DrawTrendLine(SlName(), m_openTime, m_sl, t2, m_sl, slClr, STYLE_DASH, 2);
+
+      // Compact labels docked neatly at right edge of TradeBox (never reaching VP lane at +10..+17)
+      datetime lblT = t2 - 2 * PeriodSeconds(PERIOD_CURRENT);
+      if(lblT < m_openTime) lblT = m_openTime;
+      DrawTextLabel(TpLabelName(),  lblT, add2Price, " +1.0A", C'38,166,154', 7);
+      DrawTextLabel(Tp2LabelName(), lblT, add1Price, " +0.5A", C'245,197,66', 7);
+      DrawTextLabel(SlLabelName(),  lblT, m_sl,      slTag,    slClr,         7);
+     }
+
+public:
+   CTradeBoxes() : m_active(false), m_ticket(0), m_dir(""), m_entry(0), m_sl(0), m_initialSl(0), m_atrVal(0), m_openTime(0) {}
+
+   double InitialRiskDist() const
+     {
+      if(!m_active || m_entry <= 0.0 || m_initialSl <= 0.0) return 0.0;
+      return MathAbs(m_entry - m_initialSl);
+     }
+
+   double EntryPrice() const { return m_entry; }
+   bool   IsActive()   const { return m_active; }
+
    void OnOpen(long ticket, string dir, double entry, double sl, double targetR = 0.5)
      {
       m_active   = true;
       m_ticket   = (ticket > 0) ? ticket : (long)TimeCurrent();
       m_dir      = dir;
       m_entry    = entry;
-      m_sl       = sl;
       m_openTime = iTime(_Symbol, PERIOD_CURRENT, 0);
-      datetime t2 = m_openTime + 8 * PeriodSeconds(PERIOD_CURRENT);
-      if(sl > 0)
-        {
-         bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
-         double slMult = isBtc ? 2.0 : 1.75;
-         string initialRKey = "XAU_INITIAL_R_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol;
-         double initR = GlobalVariableGet(initialRKey);
-         if(initR > 0.0 && (sl <= 0 || MathAbs(entry - sl) < 0.5 * initR))
-           {
-            sl = (dir == "BUY") ? entry - initR : entry + initR;
-           }
 
-         double rDist = MathAbs(entry - sl);
-         if(rDist > 0)
-           {
-            double atrVal = (initR > 0.0) ? (initR / slMult) : (rDist / slMult);
-            double tp1Price = (dir == "BUY") ? entry + 0.5 * atrVal : entry - 0.5 * atrVal;
-            double tp2Price = (dir == "BUY") ? entry + 1.0 * atrVal : entry - 1.0 * atrVal;
+      bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
+      double slMult = isBtc ? 2.0 : 1.75;
+      string initialRKey = "XAU_INITIAL_R_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol;
+      double initR = GlobalVariableGet(initialRKey);
+      if(initR > 0.0 && (sl <= 0.0 || MathAbs(entry - sl) < 0.5 * initR))
+         sl = (dir == "BUY") ? entry - initR : entry + initR;
 
-            // Pure shaded Risk (Red) and Target (Green) zones up to 1.0 ATR - TradingView style
-            DrawRect(RiskName(), m_openTime, MathMax(entry, sl), t2, MathMin(entry, sl), RiskColor());
-            DrawRect(ProfitName(), m_openTime, MathMax(entry, tp2Price), t2, MathMin(entry, tp2Price), ProfitColor());
+      m_sl        = sl;
+      m_initialSl = sl;
+      m_atrVal    = (initR > 0.0) ? (initR / slMult) : ((sl > 0.0) ? (MathAbs(entry - sl) / slMult) : 0.0);
 
-            // Target, SL, and Entry projection lines:
-            // 1.0 ATR upper TP boundary (Solid Green)
-            DrawTrendLine(TpName(), m_openTime, tp2Price, t2, tp2Price, C'46,204,113', STYLE_SOLID, 2);
-            // 0.5 ATR intermediate TP harvest (Dashed Yellow)
-            DrawTrendLine(Tp2Name(), m_openTime, tp1Price, t2, tp1Price, C'245,197,66', STYLE_DASH, 2);
-            // SL (Dashed Red)
-            DrawTrendLine(SlName(), m_openTime, sl, t2, sl, C'231,76,60', STYLE_DASH, 2);
-            // Entry (Dotted Gray)
-            DrawTrendLine(EntryName(), m_openTime, entry, t2, entry, C'180,180,180', STYLE_DOT, 1);
+      datetime t2 = m_openTime + 7 * PeriodSeconds(PERIOD_CURRENT);
+      RenderActiveLayout(t2);
 
-            // Canvas labels at the right edge: clean TP1, TP0, SL
-            DrawTextLabel(TpLabelName(), t2, tp2Price, "  TP1", C'46,204,113');
-            DrawTextLabel(Tp2LabelName(), t2, tp1Price, "  TP0", C'245,197,66');
-            DrawTextLabel(SlLabelName(), t2, sl, "  SL", C'231,76,60');
-           }
-         else
-           {
-            DrawRect(RiskName(), m_openTime, MathMax(entry, sl), t2, MathMin(entry, sl), RiskColor());
-           }
-        }
-
-      // Draw Yellow Up-Arrow (BUY) or Pink Down-Arrow (SELL) at entry candle with breathing room
-      // NOTE: Never call iATR() + IndicatorRelease() here because MQL5 shares indicator handles
-      // across the EA when parameters match (_Symbol, PERIOD_M15, 14), which would release
-      // g_atrHandle and m_atrHandle for the entire EA!
+      // Refined entry arrow: clean teal (BUY) / coral (SELL), proportioned outside wick
       string arrowName = ArrowName();
-      int arrowCode = (dir == "BUY") ? 233 : 234;
-      color arrowColor = (dir == "BUY") ? clrYellow : clrDeepPink;
-      double barRange = iHigh(_Symbol, PERIOD_CURRENT, 0) - iLow(_Symbol, PERIOD_CURRENT, 0);
+      int arrowCode    = (dir == "BUY") ? 233 : 234;
+      color arrowColor = (dir == "BUY") ? C'38,166,154' : C'239,83,80';
+      double barRange  = iHigh(_Symbol, PERIOD_CURRENT, 0) - iLow(_Symbol, PERIOD_CURRENT, 0);
       if(barRange <= 0.0)
          barRange = iHigh(_Symbol, PERIOD_CURRENT, 1) - iLow(_Symbol, PERIOD_CURRENT, 1);
-      double atrDist = (barRange > 0.0) ? 0.5 * barRange : ((sl > 0.0) ? 0.15 * MathAbs(entry - sl) : 10 * _Point);
-      if(atrDist <= 0.0) atrDist = 10 * _Point;
-
-      double arrowPrice = (dir == "BUY") ? (iLow(_Symbol, PERIOD_CURRENT, 0) - atrDist)
-                                         : (iHigh(_Symbol, PERIOD_CURRENT, 0) + atrDist);
+      double pad = (m_atrVal > 0.0) ? 0.35 * m_atrVal : ((barRange > 0.0) ? 0.5 * barRange : 15 * _Point);
+      double arrowPrice = (dir == "BUY") ? (iLow(_Symbol, PERIOD_CURRENT, 0) - pad)
+                                         : (iHigh(_Symbol, PERIOD_CURRENT, 0) + pad);
 
       ObjectDelete(0, arrowName);
       if(ObjectCreate(0, arrowName, OBJ_ARROW, 0, m_openTime, arrowPrice))
         {
          ObjectSetInteger(0, arrowName, OBJPROP_ARROWCODE, arrowCode);
          ObjectSetInteger(0, arrowName, OBJPROP_COLOR, arrowColor);
-         ObjectSetInteger(0, arrowName, OBJPROP_WIDTH, 3);
+         ObjectSetInteger(0, arrowName, OBJPROP_WIDTH, 2);
+         ObjectSetInteger(0, arrowName, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, arrowName, OBJPROP_HIDDEN, true);
          ObjectSetString(0, arrowName, OBJPROP_TOOLTIP, StringFormat("Entry %s @ %.2f", dir, entry));
         }
 
       Prune();
       ChartRedraw(0);
+     }
+
+   // Marks a pyramid add leg cleanly on the chart without spawning a new box
+   void OnPyramidAdd(double addPrice, string dir, int legNum)
+     {
+      if(!m_active || m_ticket <= 0) return;
+      datetime tNow = iTime(_Symbol, PERIOD_CURRENT, 0);
+      if(tNow <= 0) return;
+      string name = AddMarkerFor(m_ticket, legNum);
+      double pad = (m_atrVal > 0.0) ? 0.25 * m_atrVal : 12 * _Point;
+      double py  = (dir == "BUY") ? (iLow(_Symbol, PERIOD_CURRENT, 0) - pad)
+                                  : (iHigh(_Symbol, PERIOD_CURRENT, 0) + pad);
+      color clr  = (dir == "BUY") ? C'56,189,248' : C'251,146,60';
+      DrawTextLabel(name, tNow, py, StringFormat("+%d", legNum), clr, 8);
+      ChartRedraw(0);
+     }
+
+   // Live dynamic update: ratchets SL line/tag (SL -> BE -> TRAIL) and updates live ±R/$ badge
+   void OnTickUpdate(double liveSl, double basketPnl, double rMultiple)
+     {
+      if(!m_active || m_ticket <= 0) return;
+      datetime barTime = iTime(_Symbol, PERIOD_CURRENT, 0);
+      if(barTime <= 0) return;
+      datetime t2 = barTime + 7 * PeriodSeconds(PERIOD_CURRENT);
+
+      bool slChanged = (liveSl > 0.0 && MathAbs(liveSl - m_sl) >= _Point);
+      if(slChanged)
+        {
+         m_sl = liveSl;
+         RenderActiveLayout(t2);
+        }
+
+      string signR = (rMultiple >= 0.0) ? "+" : "";
+      string signP = (basketPnl >= 0.0) ? "+" : "-";
+      string badge = StringFormat(" %s%.2fR (%s$%.2f)", signR, rMultiple, signP, MathAbs(basketPnl));
+      color bClr   = (basketPnl >= 0.0) ? C'52,211,153' : C'248,113,113';
+      datetime lblT = t2 - 2 * PeriodSeconds(PERIOD_CURRENT);
+      if(lblT < m_openTime) lblT = m_openTime;
+      DrawTextLabel(BadgeName(), lblT, m_entry, badge, bClr, 8);
      }
 
    void RecoverLastTradeFromHistory(long magic)
@@ -291,6 +354,7 @@ public:
       long lastPosId = -1;
       datetime exitTime = 0;
       double exitPrice = 0;
+      double exitProfit = 0;
 
       for(int i = totalDeals - 1; i >= 0; i--)
         {
@@ -301,9 +365,10 @@ public:
          long entryType = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
          if(entryType == DEAL_ENTRY_OUT)
            {
-            lastPosId = (long)HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
-            exitTime = (datetime)HistoryDealGetInteger(dealTicket, DEAL_TIME);
-            exitPrice = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
+            lastPosId  = (long)HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
+            exitTime   = (datetime)HistoryDealGetInteger(dealTicket, DEAL_TIME);
+            exitPrice  = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
+            exitProfit = HistoryDealGetDouble(dealTicket, DEAL_PROFIT);
             break;
            }
         }
@@ -350,37 +415,30 @@ public:
       bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
       double slMult = isBtc ? 2.0 : 1.75;
       if(initR > 0.0 && (sl <= 0 || MathAbs(entryPrice - sl) < 0.5 * initR))
-        {
          sl = (dir == "BUY") ? entryPrice - initR : entryPrice + initR;
-        }
-
       if(sl <= 0) return;
 
       int inShift = iBarShift(_Symbol, PERIOD_CURRENT, entryTime, false);
       datetime openBar = (inShift >= 0) ? iTime(_Symbol, PERIOD_CURRENT, inShift) : entryTime;
       int outShift = iBarShift(_Symbol, PERIOD_CURRENT, exitTime, false);
       datetime exitBar = (outShift >= 0) ? iTime(_Symbol, PERIOD_CURRENT, outShift) + PeriodSeconds(PERIOD_CURRENT) : exitTime;
-      datetime minExit = openBar + 4 * PeriodSeconds(PERIOD_CURRENT);
+      datetime minExit = openBar + 3 * PeriodSeconds(PERIOD_CURRENT);
       if(exitBar < minExit) exitBar = minExit;
 
       double rDist = MathAbs(entryPrice - sl);
       if(rDist <= 0) return;
       double atrVal = (initR > 0.0) ? (initR / slMult) : (rDist / slMult);
-      double tp1Price = (dir == "BUY") ? entryPrice + 0.5 * atrVal : entryPrice - 0.5 * atrVal;
-      double tp2Price = (dir == "BUY") ? entryPrice + 1.0 * atrVal : entryPrice - 1.0 * atrVal;
+      double targetPrice = (dir == "BUY") ? entryPrice + 1.0 * atrVal : entryPrice - 1.0 * atrVal;
 
       long tk = lastPosId;
-      DrawRect(RiskNameFor(tk), openBar, MathMax(entryPrice, sl), exitBar, MathMin(entryPrice, sl), RiskColor());
-      DrawRect(ProfitNameFor(tk), openBar, MathMax(entryPrice, tp2Price), exitBar, MathMin(entryPrice, tp2Price), ProfitColor());
+      DrawRect(RiskNameFor(tk),   openBar, MathMax(entryPrice, sl),          exitBar, MathMin(entryPrice, sl),          RiskColor());
+      DrawRect(ProfitNameFor(tk), openBar, MathMax(entryPrice, targetPrice), exitBar, MathMin(entryPrice, targetPrice), ProfitColor());
+      DrawTrendLine(EntryNameFor(tk), openBar, entryPrice, exitBar, entryPrice, C'148,163,184', STYLE_DOT, 1);
 
-      DrawTrendLine(TpNameFor(tk), openBar, tp2Price, exitBar, tp2Price, C'46,204,113', STYLE_SOLID, 2);
-      DrawTrendLine(Tp2NameFor(tk), openBar, tp1Price, exitBar, tp1Price, C'245,197,66', STYLE_DASH, 2);
-      DrawTrendLine(SlNameFor(tk), openBar, sl, exitBar, sl, C'231,76,60', STYLE_DASH, 2);
-      DrawTrendLine(EntryNameFor(tk), openBar, entryPrice, exitBar, entryPrice, C'180,180,180', STYLE_DOT, 1);
-
-      DrawTextLabel(TpLabelNameFor(tk), exitBar, tp2Price, "  TP1", C'46,204,113');
-      DrawTextLabel(Tp2LabelNameFor(tk), exitBar, tp1Price, "  TP0", C'245,197,66');
-      DrawTextLabel(SlLabelNameFor(tk), exitBar, sl, "  SL", C'231,76,60');
+      double moveR = ((dir == "BUY") ? (exitPrice - entryPrice) : (entryPrice - exitPrice)) / rDist;
+      string outTxt = StringFormat(" %s%.2fR", (moveR >= 0.0 ? "+" : ""), moveR);
+      color  outClr = (exitProfit >= 0.0) ? C'52,211,153' : C'248,113,113';
+      DrawTextLabel(BadgeNameFor(tk), exitBar, exitPrice, outTxt, outClr, 7);
 
       Prune();
       ChartRedraw(0);
@@ -419,45 +477,20 @@ public:
       m_dir      = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
       m_entry    = entry;
       m_sl       = sl;
+
+      bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
+      double slMult = isBtc ? 2.0 : 1.75;
+      string initialRKey = "XAU_INITIAL_R_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol;
+      double initR = GlobalVariableGet(initialRKey);
+      m_initialSl = (initR > 0.0) ? ((m_dir == "BUY") ? entry - initR : entry + initR) : sl;
+      if(m_sl <= 0.0) m_sl = m_initialSl;
+      m_atrVal = (initR > 0.0) ? (initR / slMult) : ((m_initialSl > 0.0) ? (MathAbs(entry - m_initialSl) / slMult) : 0.0);
+
       int shift = (openTime > 0) ? iBarShift(_Symbol, PERIOD_CURRENT, openTime, false) : 0;
       m_openTime = (shift >= 0) ? iTime(_Symbol, PERIOD_CURRENT, shift) : iTime(_Symbol, PERIOD_CURRENT, 0);
       datetime tNow = iTime(_Symbol, PERIOD_CURRENT, 0);
-      datetime t2 = tNow + 8 * PeriodSeconds(PERIOD_CURRENT);
-      if(m_sl > 0)
-        {
-         bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
-         double slMult = isBtc ? 2.0 : 1.75;
-         string initialRKey = "XAU_INITIAL_R_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol;
-         double initR = GlobalVariableGet(initialRKey);
-         if(initR > 0.0 && (m_sl <= 0 || MathAbs(m_entry - m_sl) < 0.5 * initR))
-           {
-            m_sl = (m_dir == "BUY") ? m_entry - initR : m_entry + initR;
-           }
-
-         double rDist = MathAbs(m_entry - m_sl);
-         if(rDist > 0)
-           {
-            double atrVal = (initR > 0.0) ? (initR / slMult) : (rDist / slMult);
-            double tp1Price = (m_dir == "BUY") ? m_entry + 0.5 * atrVal : m_entry - 0.5 * atrVal;
-            double tp2Price = (m_dir == "BUY") ? m_entry + 1.0 * atrVal : m_entry - 1.0 * atrVal;
-
-            DrawRect(RiskName(), m_openTime, MathMax(m_entry, m_sl), t2, MathMin(m_entry, m_sl), RiskColor());
-            DrawRect(ProfitName(), m_openTime, MathMax(m_entry, tp2Price), t2, MathMin(m_entry, tp2Price), ProfitColor());
-
-            DrawTrendLine(TpName(), m_openTime, tp2Price, t2, tp2Price, C'46,204,113', STYLE_SOLID, 2);
-            DrawTrendLine(Tp2Name(), m_openTime, tp1Price, t2, tp1Price, C'245,197,66', STYLE_DASH, 2);
-            DrawTrendLine(SlName(), m_openTime, m_sl, t2, m_sl, C'231,76,60', STYLE_DASH, 2);
-            DrawTrendLine(EntryName(), m_openTime, m_entry, t2, m_entry, C'180,180,180', STYLE_DOT, 1);
-
-            DrawTextLabel(TpLabelName(), t2, tp2Price, "  TP1", C'46,204,113');
-            DrawTextLabel(Tp2LabelName(), t2, tp1Price, "  TP0", C'245,197,66');
-            DrawTextLabel(SlLabelName(), t2, m_sl, "  SL", C'231,76,60');
-           }
-         else
-           {
-            DrawRect(RiskName(), m_openTime, MathMax(m_entry, m_sl), t2, MathMin(m_entry, m_sl), RiskColor());
-           }
-        }
+      datetime t2   = tNow + 7 * PeriodSeconds(PERIOD_CURRENT);
+      RenderActiveLayout(t2);
       Prune();
       ChartRedraw(0);
      }
@@ -468,7 +501,9 @@ public:
       if(!m_active) return;
       datetime barTime = iTime(_Symbol, PERIOD_CURRENT, 0);
       if(barTime <= 0) return;
-      datetime t2 = barTime + 8 * PeriodSeconds(PERIOD_CURRENT);
+      datetime t2 = barTime + 7 * PeriodSeconds(PERIOD_CURRENT);
+      datetime lblT = t2 - 2 * PeriodSeconds(PERIOD_CURRENT);
+      if(lblT < m_openTime) lblT = m_openTime;
 
       if(m_sl > 0)
         {
@@ -479,35 +514,46 @@ public:
          ExtendRightEdge(SlName(), t2);
          ExtendRightEdge(EntryName(), t2);
 
-         MoveLabel(TpLabelName(), t2, 0.0);
-         MoveLabel(Tp2LabelName(), t2, 0.0);
-         MoveLabel(SlLabelName(), t2, 0.0);
+         MoveLabel(TpLabelName(),  lblT, 0.0);
+         MoveLabel(Tp2LabelName(), lblT, 0.0);
+         MoveLabel(SlLabelName(),  lblT, 0.0);
+         MoveLabel(BadgeName(),    lblT, 0.0);
         }
       ChartRedraw(0);
      }
 
-   // Fires once, on the basket-FINAL close
-   void OnClose(double exitPrice)
+   // Fires once, on the basket-FINAL close — leaves a clean bounded box + compact ±R tag
+   void OnClose(double exitPrice, double realizedPnl = 0.0)
      {
       if(!m_active) return;
       datetime closeTime = TimeCurrent();
       int exitShift = iBarShift(_Symbol, PERIOD_CURRENT, closeTime, false);
       datetime exitBar = (exitShift >= 0) ? iTime(_Symbol, PERIOD_CURRENT, exitShift) + PeriodSeconds(PERIOD_CURRENT) : closeTime;
-      datetime minExit = m_openTime + 4 * PeriodSeconds(PERIOD_CURRENT);
+      datetime minExit = m_openTime + 3 * PeriodSeconds(PERIOD_CURRENT);
       if(exitBar < minExit) exitBar = minExit;
 
       if(m_sl > 0)
         {
          ExtendRightEdge(RiskName(), exitBar);
          ExtendRightEdge(ProfitName(), exitBar);
-         ExtendRightEdge(TpName(), exitBar);
-         ExtendRightEdge(Tp2Name(), exitBar);
-         ExtendRightEdge(SlName(), exitBar);
          ExtendRightEdge(EntryName(), exitBar);
+         // Strip noisy active milestone lines/labels from archived trade
+         ObjectDelete(0, TpName());
+         ObjectDelete(0, Tp2Name());
+         ObjectDelete(0, SlName());
+         ObjectDelete(0, TpLabelName());
+         ObjectDelete(0, Tp2LabelName());
+         ObjectDelete(0, SlLabelName());
 
-         MoveLabel(TpLabelName(), exitBar, 0.0);
-         MoveLabel(Tp2LabelName(), exitBar, 0.0);
-         MoveLabel(SlLabelName(), exitBar, 0.0);
+         double rDist = MathAbs(m_entry - ((m_initialSl > 0.0) ? m_initialSl : m_sl));
+         double moveR = (rDist > 0.0 && exitPrice > 0.0)
+                          ? (((m_dir == "BUY") ? (exitPrice - m_entry) : (m_entry - exitPrice)) / rDist)
+                          : 0.0;
+         string outTxt = (MathAbs(realizedPnl) > 0.005)
+                           ? StringFormat(" %s%.2fR (%s$%.2f)", (moveR >= 0.0 ? "+" : ""), moveR, (realizedPnl >= 0.0 ? "+" : "-"), MathAbs(realizedPnl))
+                           : StringFormat(" %s%.2fR", (moveR >= 0.0 ? "+" : ""), moveR);
+         color  outClr = (moveR >= 0.0) ? C'52,211,153' : C'248,113,113';
+         DrawTextLabel(BadgeName(), exitBar, (exitPrice > 0.0 ? exitPrice : m_entry), outTxt, outClr, 7);
         }
 
       m_active = false;

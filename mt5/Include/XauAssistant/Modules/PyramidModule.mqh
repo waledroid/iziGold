@@ -41,12 +41,13 @@ public:
                double p2 = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
                if(trade.PositionClose(add2Tk))
                  {
+                  long dealTk2 = (long)trade.ResultDeal();
                   GlobalVariableSet(add2TkKey, 0);
                   PrintFormat("TradeManager: [Module 3: Pyramid] 🛡️ Internal SL hit for Pyramid Add #2 (#%I64u, %.2f lots) at %.2f (Add #1 entry E1=%.2f) — closed Add #2",
                               add2Tk, v2, currentPx, e1);
                   if(sink != NULL)
                      sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", v2, currentPx, 0.0,
-                                       "internal SL (add1 entry)", (long)add2Tk, p2, 0.0,
+                                       "internal SL (add1 entry)", dealTk2, p2, 0.0,
                                        false, entryModeStr);
                  }
               }
@@ -72,12 +73,13 @@ public:
                double p1 = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
                if(trade.PositionClose(add1Tk))
                  {
+                  long dealTk1 = (long)trade.ResultDeal();
                   GlobalVariableSet(add1TkKey, 0);
                   PrintFormat("TradeManager: [Module 3: Pyramid] 🛡️ Internal SL hit for Pyramid Add #1 (#%I64u, %.2f lots) at %.2f (Initial entry E0=%.2f) — closed Add #1",
                               add1Tk, v1, currentPx, oldestOpenPx);
                   if(sink != NULL)
                      sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", v1, currentPx, 0.0,
-                                       "internal SL (base entry)", (long)add1Tk, p1, 0.0,
+                                       "internal SL (base entry)", dealTk1, p1, 0.0,
                                        false, entryModeStr);
                  }
               }
@@ -85,22 +87,23 @@ public:
         }
      }
 
-   // 2. Wide Banker EMA55-gated 0.05-lot pyramid additions:
+   // 2. Wide Banker EMA55-gated pyramid additions:
    //    - Add #1 (0.05 lots at +0.50 ATR) -> internal SL = E0 (0.50 ATR breathing room)
-   //    - Add #2 (0.05 lots at +1.00 ATR) -> internal SL = E1 (0.50 ATR breathing room)
-   //    - Harvested at +1.75 ATR (2-add) or +1.50 ATR (1-add) for positive 2:1 / 2.5:1 R:R
+   //    - Add #2 (0.10 lots at +1.00 ATR) -> internal SL = E1 (0.50 ATR breathing room)
+   //    - Harvested at +1.75 ATR (2-add) or +1.50 ATR (1-add) for positive R:R
    static void EvaluatePyramidAdds(CTrade &trade, CTradeEventSink *sink,
                                    bool isBuy, double currentPx, double atr_value, double totalAdv,
                                    double oldestOpenPx, double oldestSl,
                                    bool bankerDone, bool emaConfirmed,
                                    CSrZoneSet *srZones, double srPyramidRoomAtr, string srTiers,
-                                   double addLots,
+                                   double add1Lots,
                                    string add1TkKey, string add1PxKey, string add1FiredKey,
                                    string add2TkKey, string add2PxKey, string add2FiredKey,
                                    string lastEntryPxKey, double &lastEntryPrice,
                                    bool allowAdd1 = true, bool allowAdd2 = true,
                                    bool requireEma55Gate = true, bool useSrGuard = true,
-                                   double harvestAtr = 1.75)
+                                   double harvestAtr = 1.75,
+                                   double add2Lots = 0.0)
      {
       double capAtr = (harvestAtr > 0.0) ? harvestAtr : (allowAdd2 ? 1.75 : 1.50);
       if(bankerDone || (requireEma55Gate && !emaConfirmed) || atr_value <= 0.0 || totalAdv >= capAtr * atr_value)
@@ -133,13 +136,16 @@ public:
 
       if(wantSlot <= 0) return;
 
-      // S/R Wall Impact Guard
-      if(useSrGuard && srZones != NULL && atr_value > 0.0)
+      double slotLots = (wantSlot == 2 && add2Lots > 0.0) ? add2Lots : add1Lots;
+      if(slotLots <= 0.0) return;
+
+      // S/R Wall Impact Guard (H4 major walls only within 0.50 ATR — protects 0.05/0.10 adds without choking H1/M15 momentum)
+      if(useSrGuard && srZones != NULL && atr_value > 0.0 && StringFind(srTiers, "H4") >= 0)
         {
          string wallTier = "";
          ENUM_SIGNAL pdir = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
-         double roomPts = (srPyramidRoomAtr > 0.0 ? srPyramidRoomAtr : 0.5) * atr_value;
-         if(srZones.Verdict(pdir, currentPx, roomPts, srTiers, wallTier) == 0)
+         double roomPts = (srPyramidRoomAtr > 0.0 ? srPyramidRoomAtr : 0.50) * atr_value;
+         if(srZones.Verdict(pdir, currentPx, roomPts, "H4", wallTier) == 0)
            {
             PrintFormat("TradeManager: [Module 3: Pyramid] Pyramid Add #%d BLOCKED upon opposing %s wall within %.2f ATR",
                         wantSlot, wallTier, srPyramidRoomAtr);
@@ -152,8 +158,8 @@ public:
                                          : NormalizeDouble(isBuy ? (oldestOpenPx - 1.0 * atr_value)
                                                                  : (oldestOpenPx + 1.0 * atr_value), _Digits);
       double askOrBid = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
-      bool addOk = isBuy ? trade.Buy(addLots, _Symbol, 0, brokerSl, 0.0)
-                         : trade.Sell(addLots, _Symbol, 0, brokerSl, 0.0);
+      bool addOk = isBuy ? trade.Buy(slotLots, _Symbol, 0, brokerSl, 0.0)
+                         : trade.Sell(slotLots, _Symbol, 0, brokerSl, 0.0);
       if(addOk)
         {
          ulong newTk = trade.ResultOrder();
@@ -174,10 +180,10 @@ public:
             GlobalVariableSet(add2FiredKey, 1.0);
            }
          PrintFormat("TradeManager: [Module 3: Pyramid] 🧱 Pyramid Add #%d (%.2f lots) opened at %.2f (adv=%.2f ATR >= %.2f ATR) | Internal SL=%.2f | EMA55 confirmed",
-                     wantSlot, addLots, fillPx, totalAdv / atr_value, triggerAtr, internalSl);
+                     wantSlot, slotLots, fillPx, totalAdv / atr_value, triggerAtr, internalSl);
          if(sink != NULL)
            {
-            sink.OnTradeEvent("add", isBuy ? "BUY" : "SELL", addLots, fillPx, internalSl,
+            sink.OnTradeEvent("add", isBuy ? "BUY" : "SELL", slotLots, fillPx, internalSl,
                               StringFormat("pyramid add #%d", wantSlot),
                               (long)newTk, 0.0, 0.0, true, "fixed");
            }

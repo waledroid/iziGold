@@ -19,46 +19,62 @@ from app.telegram import market_session_short
 BASKETS_MAX = 30
 
 
+def _norm_symbol(symbol: str | None = None, strategy_id: str | None = None) -> str:
+    """Canonical asset symbol ('XAUUSD' or 'BTCUSD', or upper-cased custom symbol)
+    so concurrent multi-asset baskets never collide."""
+    raw = str(symbol or "").strip().upper()
+    if raw:
+        if "BTC" in raw:
+            return "BTCUSD"
+        if "XAU" in raw or "GOLD" in raw:
+            return "XAUUSD"
+        return raw
+    strat = str(strategy_id or "").strip().lower()
+    if "bit" in strat or "btc" in strat:
+        return "BTCUSD"
+    return "XAUUSD"
+
+
 def _group_baskets(rows: list[dict], cap: int | None = BASKETS_MAX) -> list[dict]:
     """Mirrors `_basket_legs` in app/trade_report.py: a basket is the run of
-    'open'/'add' rows since the previous FINAL 'close' row, closed by the
-    next FINAL 'close'. Non-final closes (a single leg stopping out while
-    the rest of the basket survives) are ignored for boundary purposes --
-    they neither end a basket nor count as an entry -- but their profit
-    IS part of the basket's P/L (`pl` = sum of every close row's profit
-    inside the basket; the EA posts one close row per deal, so a
-    multi-leg exit lands as several rows, only the last flagged final).
-    `rows` must be ordered by id ascending. The trailing basket (still
-    open, no close row yet in the fetched window) gets `exit: None`.
+    'open'/'add' rows for the SAME symbol since that symbol's previous FINAL
+    'close' row, closed by that symbol's next FINAL 'close'. Non-final closes
+    (a single leg stopping out or partial TP harvest while the rest of the
+    basket survives) are ignored for boundary purposes -- they neither end a
+    basket nor count as an entry -- but their profit IS part of the basket's
+    P/L (`pl` = sum of every close row's profit inside that symbol's basket).
+    `rows` must be ordered by id ascending. Trailing still-open baskets (one
+    per active symbol) get `exit: None`.
     Capped to the last `cap` baskets (BASKETS_MAX for the chart markers;
     the Trades report passes None for "everything in the window").
 
     TWIN WARNING: `app/trade_report.py`'s `_basket_legs` implements this same
-    basket-boundary rule independently (it walks backward in SQL from one
-    just-inserted row id instead of grouping a whole fetched window, because
-    it only ever needs the ONE basket around a fresh trade-event). Both MUST
-    agree on which rows are legs of a basket, in what order -- that
+    per-symbol basket-boundary rule independently (it walks backward in SQL
+    from one just-inserted row id instead of grouping a whole fetched window,
+    because it only ever needs the ONE basket around a fresh trade-event).
+    Both MUST agree on which rows are legs of a basket, in what order -- that
     agreement is pinned by `tests/test_basket_twins.py::
     test_basket_legs_and_group_baskets_agree_on_the_same_legs`. They
     deliberately return different SHAPES: this function's entries carry
     `ts`/`htf_agree`/`ema200_agree` (needed for the report) and no `sl`/`tp`
-    (the mini-app's SQL never selects them), plus basket-level `entry_mode`/`strategy_id`/
-    `reason`/`direction` that `_basket_legs` has no reason to carry (it feeds
-    a single render/Telegram call, not a report table). If you change the
-    boundary rule here, change it there too, and vice versa."""
+    (the mini-app's SQL never selects them), plus basket-level `entry_mode`/
+    `strategy_id`/`reason`/`direction`/`symbol` that `_basket_legs` has no
+    reason to carry. If you change the boundary rule here, change it there
+    too, and vice versa."""
     baskets: list[dict] = []
-    current: dict | None = None
+    current_by_sym: dict[str, dict] = {}
     for r in rows:
         event = r.get("event")
+        sym = _norm_symbol(r.get("symbol"), r.get("strategy_id"))
         if event in ("open", "add"):
-            if current is None:
-                strat_id = r.get("strategy_id") or ""
-                sym = r.get("symbol") or ("BTCUSD" if "bit" in strat_id.lower() else "XAUUSD")
-                current = {"direction": r.get("direction"), "entries": [], "exit": None,
-                           "pl": 0.0, "entry_mode": (r.get("entry_mode") or "adr"),
-                           "strategy_id": r.get("strategy_id"), "reason": None,
-                           "symbol": sym}
-            current["entries"].append(
+            cur = current_by_sym.get(sym)
+            if cur is None:
+                cur = {"direction": r.get("direction"), "entries": [], "exit": None,
+                       "pl": 0.0, "entry_mode": (r.get("entry_mode") or "adr"),
+                       "strategy_id": r.get("strategy_id"), "reason": None,
+                       "symbol": sym}
+                current_by_sym[sym] = cur
+            cur["entries"].append(
                 {"ts": r.get("ts"), "price": r.get("price"),
                  "lots": r.get("lots"), "htf_agree": r.get("htf_agree"),
                  "ema200_agree": r.get("ema200_agree"),
@@ -66,21 +82,23 @@ def _group_baskets(rows: list[dict], cap: int | None = BASKETS_MAX) -> list[dict
                  "rsi_agree": r.get("rsi_agree"),
                  "sr_agree": r.get("sr_agree"), "sr_tier": r.get("sr_tier")})
         elif event == "close":
-            if current is None:
-                # a close with no open basket in the fetched window is a
-                # stray boundary marker (the basket it closed started before
-                # our window) -- nothing to attach it to, so it's dropped.
+            cur = current_by_sym.get(sym)
+            if cur is None:
+                # a close with no open basket for this symbol in the fetched
+                # window is a stray boundary marker (the basket it closed
+                # started before our window) -- drop it without touching any
+                # other symbol's active basket.
                 continue
             p = r.get("profit")
-            current["pl"] += p if isinstance(p, (int, float)) else 0.0
+            cur["pl"] += p if isinstance(p, (int, float)) else 0.0
             if r.get("final"):
-                current["exit"] = {"ts": r.get("ts"), "price": r.get("price"),
-                                   "profit": r.get("profit")}
-                current["reason"] = r.get("reason")
-                baskets.append(current)
-                current = None
-    if current is not None:
-        baskets.append(current)
+                cur["exit"] = {"ts": r.get("ts"), "price": r.get("price"),
+                               "profit": r.get("profit")}
+                cur["reason"] = r.get("reason")
+                baskets.append(cur)
+                del current_by_sym[sym]
+    for cur in current_by_sym.values():
+        baskets.append(cur)
     return baskets if cap is None else baskets[-cap:]
 
 
@@ -124,15 +142,18 @@ def _server_hhmm(ts_utc: int) -> str:
 
 
 def _server_day_bounds_utc(day: _dt.date) -> tuple[int, int]:
-    """[start, end) UTC epoch of one broker-calendar day."""
-    start = calendar.timegm((day.year, day.month, day.day, 0, 0, 0)) - _server_offset_s()
+    """[start, end) UTC epoch of one broker-calendar day (DST-aware, matching _server_date)."""
+    mid_utc = calendar.timegm((day.year, day.month, day.day, 12, 0, 0))
+    start = calendar.timegm((day.year, day.month, day.day, 0, 0, 0)) - _server_offset_s(mid_utc)
     return start, start + 86400
 
 
 def _server_month_bounds_utc(year: int, month: int) -> tuple[int, int]:
-    start = calendar.timegm((year, month, 1, 0, 0, 0)) - _server_offset_s()
+    start_mid = calendar.timegm((year, month, 1, 12, 0, 0))
+    start = calendar.timegm((year, month, 1, 0, 0, 0)) - _server_offset_s(start_mid)
     ny, nm = (year + 1, 1) if month == 12 else (year, month + 1)
-    end = calendar.timegm((ny, nm, 1, 0, 0, 0)) - _server_offset_s()
+    end_mid = calendar.timegm((ny, nm, 1, 12, 0, 0))
+    end = calendar.timegm((ny, nm, 1, 0, 0, 0)) - _server_offset_s(end_mid)
     return start, end
 
 
@@ -210,7 +231,8 @@ def _fetch_closed_baskets(conn: sqlite3.Connection, start_utc: int, end_utc: int
              "price": r[5], "profit": r[6], "final": r[7], "entry_mode": r[8],
              "reason": r[9], "strategy_id": r[10], "htf_agree": r[11],
              "ema200_agree": r[12], "news_blackout": r[13], "rsi_agree": r[14],
-             "sr_agree": r[15], "sr_tier": r[16], "symbol": r[17] or "XAUUSD"}
+             "sr_agree": r[15], "sr_tier": r[16],
+             "symbol": _norm_symbol(r[17], r[10])}
             for r in raw]
     baskets = [b for b in _group_baskets(rows, cap=None)
                if b.get("exit") and isinstance(b["exit"].get("ts"), (int, float))
@@ -220,22 +242,29 @@ def _fetch_closed_baskets(conn: sqlite3.Connection, start_utc: int, end_utc: int
     first_open = min((e["ts"] for b in baskets for e in b["entries"]
                       if isinstance(e.get("ts"), (int, float))), default=start_utc)
 
-    # -- entry-signal join: nearest active BUY/SELL signal (same direction)
+    # -- entry-signal join: nearest active BUY/SELL signal (same symbol & direction)
     #    whose bar open (bar_time is server time -> minus offset) sits at or
     #    just before the basket's first entry.
     signals: list[tuple] = []
     try:
         scols = _table_cols(conn, "signals")
         active_expr = "COALESCE(is_active, 1)" if "is_active" in scols else "1"
+        sym_expr = "symbol" if "symbol" in scols else "'XAUUSD'"
+        strat_expr = "strategy_id" if "strategy_id" in scols else "''"
         signals = conn.execute(
-            "SELECT bar_time, signal, direction, confidence, regime, verdict, ai_available"
-            " FROM signals WHERE signal IN ('BUY','SELL') AND " + active_expr + " = 1"
-            " AND bar_time >= ? AND bar_time < ? ORDER BY bar_time ASC",
+            "SELECT bar_time, signal, direction, confidence, regime, verdict, ai_available, "
+            + sym_expr + ", " + strat_expr
+            + " FROM signals WHERE signal IN ('BUY','SELL') AND " + active_expr + " = 1"
+            + " AND bar_time >= ? AND bar_time < ? ORDER BY bar_time ASC",
             (first_open - SIGNAL_JOIN_WINDOW_S + _server_offset_s(),
              end_utc + _server_offset_s() + 60)).fetchall()
     except Exception:
         signals = []
-    sig_utc = [(int(s[0]) - _server_offset_s(),) + tuple(s[1:]) for s in signals]
+    sig_utc = [
+        (int(s[0]) - _server_offset_s(), s[1], s[2], s[3], s[4], s[5], s[6],
+         _norm_symbol(s[7], s[8]))
+        for s in signals
+    ]
 
     # -- heartbeats for balance-after
     hbs: list[tuple] = []
@@ -272,14 +301,15 @@ def _fetch_closed_baskets(conn: sqlite3.Connection, start_utc: int, end_utc: int
         else:
             pxs = [e["price"] for e in entries if isinstance(e.get("price"), (int, float))]
             entry_px = (sum(pxs) / len(pxs)) if pxs else None
-        # signal join
+        # signal join (must match both symbol and direction)
+        b_sym = _norm_symbol(b.get("symbol"), b.get("strategy_id"))
         sig = None
         for s in reversed(sig_utc):
             if s[0] > open_ts + 60:
                 continue
             if s[0] < open_ts - SIGNAL_JOIN_WINDOW_S:
                 break
-            if s[1] == direction:
+            if s[1] == direction and s[7] == b_sym:
                 sig = s
                 break
         regime = sig[4] if sig else None

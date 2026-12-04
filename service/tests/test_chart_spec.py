@@ -57,10 +57,14 @@ def test_mt5_series_colours_match_spec():
     # Trade EMA (the 6th arg of the xau_ema_ DrawSeg call).
     trade = _rgb_of(text, r'"xau_ema_",\s*(?:[^,]*,){4}\s*' + _LIT)
     assert trade == chart_spec.hex_to_rgb(chart_spec.series_color("ema_trade"))
-    # Context EMAs (the token right after each xau_emaN_ string literal).
+    # Context EMAs (every occurrence — both live PaintBar and RepaintHistory backfill).
     for key in ("ema9", "ema21", "ema200"):
-        got = _rgb_of(text, r'"xau_' + key + r'_",\s*' + _LIT)
-        assert got == chart_spec.hex_to_rgb(chart_spec.series_color(key))
+        want = chart_spec.hex_to_rgb(chart_spec.series_color(key))
+        # PaintContextEma("xau_emaN_", C'...') and DrawSeg("xau_emaN_", ..., C'...')
+        matches = _rgb_all(text, r'"xau_' + key + r'_",(?:[^;\n]*?)' + _LIT)
+        assert matches, f"no colour literal found for {key}"
+        for got in matches:
+            assert got == want, f"{key} colour drift: {got} != {want}"
 
 
 def test_mt5_sr_boxes_match_spec():
@@ -122,3 +126,29 @@ def test_mt5_chart_panels_are_removed_by_default():
     text = EA.read_text(encoding="utf-8")
     assert _ea_bool(text, "ShowRsiPanel") is False
     assert _ea_bool(text, "ShowMacdPanel") is False
+
+
+def test_mt5_clean_chart_redesign_defaults():
+    """Redesigned MT5 chart defaults: HUD on, grid off, unused EMA9 off, subtle EMA21 on."""
+    text = EA.read_text(encoding="utf-8")
+    assert _ea_bool(text, "ShowChartHud") is True
+    assert _ea_bool(text, "ShowChartGrid") is False
+    assert _ea_bool(text, "ShowWindowLines") is True
+    assert _ea_bool(text, "ShowEma9") is False
+    assert _ea_bool(text, "ShowEma21") is True
+    assert _ea_bool(text, "ShowVpRails") is True
+    bull = _rgb_of(text, r"CHART_COLOR_CANDLE_BULL,\s*" + _LIT)
+    bear = _rgb_of(text, r"CHART_COLOR_CANDLE_BEAR,\s*" + _LIT)
+    assert bull == chart_spec.hex_to_rgb(chart_spec.load()["theme"]["candle_bull"])
+    assert bear == chart_spec.hex_to_rgb(chart_spec.load()["theme"]["candle_bear"])
+
+
+def test_mt5_template_auto_spawn_prefers_xau_assistant_not_legacy_izibot():
+    """Auto-spawned Gold/BTC charts must always attach XauAssistant.tpl, never legacy iziBot.tpl."""
+    text = EA.read_text(encoding="utf-8")
+    m = re.search(r"bool ApplyIziTemplate\(long chartId\)\s*\{(.*?)\}", text, re.S)
+    assert m is not None, "ApplyIziTemplate not found"
+    body = re.sub(r"//.*", "", m.group(1))
+    assert "iziBot.tpl" not in body, "ApplyIziTemplate must never load legacy iziBot.tpl"
+    assert "XauAssistant.tpl" in body
+    assert body.index("XauAssistant.tpl") < body.index("default.tpl")

@@ -89,7 +89,9 @@ public:
                GlobalVariableSet(srWatcherArmedKey, 0);
                if(!addsOnly)
                  {
-                  GlobalVariableSet(srExitPriceKey, currentPx);
+                  // Arm Breakout Re-Entry at peakPx (the actual wall peak that rejected price, not the lower retraced exit)
+                  double rearmPx = (peakPx > 0.0) ? peakPx : currentPx;
+                  GlobalVariableSet(srExitPriceKey, rearmPx);
                   GlobalVariableSet(srReentryArmedKey, 1.0);
                   GlobalVariableSet(srReentryDirKey, (double)pdir);
                  }
@@ -99,7 +101,122 @@ public:
                PrintFormat("TradeManager: [Module 4: ExitRide] 🛑 %s — %s",
                            outExitReason,
                            addsOnly ? "closing pyramid adds only, keeping 0.03 base runner"
-                                    : StringFormat("closing basket | Re-entry armed at %.2f", currentPx));
+                                    : StringFormat("closing basket | Re-entry armed above peak %.2f", peakPx));
+               return true;
+              }
+           }
+        }
+      return false;
+     }
+
+   // 1b. Extended-Wave M15 S/R Wall Exit (full basket + arms Stage 4 breakout re-entry):
+   //     - Arms ONLY when:
+   //         (a) price enters within 0.30 ATR of an opposing M15 S/R wall, AND
+   //         (b) the incoming trade has ALREADY traveled >= minAdvAtr (1.50 ATR) from entry
+   //             BEFORE entering the 0.30 ATR wall boundary (distBeforeZone >= minAdvAtr * ATR
+   //             and current totalAdv >= minAdvAtr * ATR).
+   //     - NEVER exits on first touch: tracks peakPx while pushing into/through the M15 wall.
+   //     - Clean breakout past farEdge + 0.30 ATR disarms watcher so real breakouts keep riding.
+   //     - Exits ONLY when price retraces back off peakPx (>= 0.35 ATR, or >= 0.30 ATR on a
+   //       rejecting candle) while basketProfit > 0 — closes full basket & arms Stage 4 re-entry.
+   static bool EvaluateM15ExtendedWallExit(CSrZoneSet *srZones,
+                                           bool isBuy, double currentPx, double oldestOpenPx,
+                                           double atr_value, double basketProfit,
+                                           string m15ArmedKey, string m15PeakKey, string m15FarKey,
+                                           string srExitPriceKey, string srReentryArmedKey, string srReentryDirKey,
+                                           string &outExitReason,
+                                           double minAdvAtr = 1.50)
+     {
+      outExitReason = "";
+      if(srZones == NULL || atr_value <= 0.0 || oldestOpenPx <= 0.0) return false;
+      double reqAtr = (minAdvAtr > 0.0) ? minAdvAtr : 1.50;
+
+      ENUM_SIGNAL pdir = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
+      string wallTier = "";
+      double wallEdge = 0.0, farEdge = 0.0;
+      int srVerdict = srZones.VerdictWithEdge(pdir, currentPx, 0.30 * atr_value, "M15", wallTier, wallEdge, farEdge);
+
+      double totalAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
+      double armed    = GlobalVariableGet(m15ArmedKey);
+
+      // Arm ONLY when entering 0.30 ATR of an M15 wall AFTER >= 1.50 ATR travel from entry
+      if(srVerdict == 0)
+        {
+         if(armed < 0.5)
+           {
+            double zoneTrigger    = isBuy ? (wallEdge - 0.30 * atr_value) : (wallEdge + 0.30 * atr_value);
+            double distBeforeZone = isBuy ? (zoneTrigger - oldestOpenPx)  : (oldestOpenPx - zoneTrigger);
+            if(distBeforeZone >= reqAtr * atr_value && totalAdv >= reqAtr * atr_value)
+              {
+               GlobalVariableSet(m15ArmedKey, 1.0);
+               GlobalVariableSet(m15PeakKey, currentPx);
+               GlobalVariableSet(m15FarKey, farEdge);
+               armed = 1.0;
+               PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Extended Watcher ARMED (adv=+%.2f ATR, distToWallZone=%.2f ATR >= %.2f | edge=%.2f, px=%.2f)",
+                           totalAdv / atr_value, distBeforeZone / atr_value, reqAtr, wallEdge, currentPx);
+              }
+           }
+         else
+           {
+            double peakPx = GlobalVariableGet(m15PeakKey);
+            if(isBuy && currentPx > peakPx)
+               GlobalVariableSet(m15PeakKey, currentPx);
+            else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx))
+               GlobalVariableSet(m15PeakKey, currentPx);
+           }
+        }
+
+      // If armed and price continues advancing past wall edge, keep peakPx fresh
+      if(armed >= 0.5)
+        {
+         double peakPx = GlobalVariableGet(m15PeakKey);
+         if(isBuy && currentPx > peakPx)
+            GlobalVariableSet(m15PeakKey, currentPx);
+         else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx))
+            GlobalVariableSet(m15PeakKey, currentPx);
+
+         // Disarm on clean breakout past farEdge + 0.30 ATR
+         double far = GlobalVariableGet(m15FarKey);
+         if(far > 0.0)
+           {
+            bool broken = isBuy ? (currentPx > far + 0.30 * atr_value) : (currentPx < far - 0.30 * atr_value);
+            if(broken)
+              {
+               GlobalVariableSet(m15ArmedKey, 0.0);
+               armed = 0.0;
+               PrintFormat("TradeManager: [Module 4: ExitRide] 🚀 Clean breakout past M15 wall! Price %.2f cleared far edge %.2f + 0.30 ATR — M15 Watcher disarmed",
+                           currentPx, far);
+              }
+           }
+        }
+
+      // Retrace-back rejection trigger (ONLY after arming inside 0.30 ATR of the M15 wall)
+      if(armed >= 0.5)
+        {
+         double peakPx = GlobalVariableGet(m15PeakKey);
+         if(peakPx > 0.0)
+           {
+            double retrace = isBuy ? (peakPx - currentPx) : (currentPx - peakPx);
+            double curO = iOpen(_Symbol, _Period, 0);
+            double curC = iClose(_Symbol, _Period, 0);
+            bool rejectingCandle = isBuy ? (curC < curO) : (curC > curO);
+
+            bool triggerReversal = (retrace >= 0.35 * atr_value) ||
+                                   (rejectingCandle && retrace >= 0.30 * atr_value);
+
+            if(triggerReversal && basketProfit > 0.0)
+              {
+               GlobalVariableSet(m15ArmedKey, 0.0);
+               // Arm Breakout Re-Entry at peakPx (must break past the rejecting peak, never re-enter under it)
+               double rearmPx = (peakPx > 0.0) ? peakPx : currentPx;
+               GlobalVariableSet(srExitPriceKey, rearmPx);
+               GlobalVariableSet(srReentryArmedKey, 1.0);
+               GlobalVariableSet(srReentryDirKey, (double)pdir);
+
+               outExitReason = StringFormat("M15 S/R wall rejection (extended +%.2f ATR, retraced %.2f ATR from peak %.2f)",
+                                            totalAdv / atr_value, retrace / atr_value, peakPx);
+               PrintFormat("TradeManager: [Module 4: ExitRide] 🛑 %s — closing full basket | Breakout re-entry armed above peak %.2f",
+                           outExitReason, rearmPx);
                return true;
               }
            }
@@ -152,11 +269,12 @@ public:
             double legPl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
             if(trade.PositionClose(tk))
               {
+               long dealTk = (long)trade.ResultDeal();
                bankedAdds++;
                bankedVol += v;
                if(sink != NULL)
                   sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", v, currentPx, 0.0,
-                                    StringFormat("%.2f ATR banker pyramid TP", targetAtr), (long)tk, legPl, 0.0,
+                                    StringFormat("%.2f ATR banker pyramid TP", targetAtr), dealTk, legPl, 0.0,
                                     false, entryModeStr);
               }
            }

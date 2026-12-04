@@ -2,11 +2,12 @@
 // TradeBoxes.mqh: reads CSrZoneSet, draws, never touches trading state,
 // every path best-effort. Support = LIGHT BLUE outline, resistance =
 // LIGHT YELLOW outline (owner 2026-09-05; outline-only since 2026-10-01).
-// One prefix,
-// "xau_sr_", so ObjectsDeleteAll clears everything; the whole set is
-// rebuilt only when the engine's version changes or a new chart bar opens
-// (right edge tracks the forming bar). Dead zones are DELETED, not kept as
-// history — a stale S/R box is misinformation.
+//
+// Redesign upgrades:
+//  - Right-edge discipline: ends cleanly at bar +3 (never slashes across TradeBoxes or VP)
+//  - Visual height cap enforced via m_maxVisualHeightPts anchored to barrier edge
+//  - Tier visual hierarchy on front barrier edge: H4 (2px solid), H1 (1px solid), M15 (1px dotted)
+//  - Anti-overlap vertical nudge for stacked S/R labels + proximity (!) warning tag
 #ifndef XAU_SRBOXES_MQH
 #define XAU_SRBOXES_MQH
 #include <XauAssistant/SrZones.mqh>
@@ -23,6 +24,8 @@ private:
    double      m_maxVisualHeightPts;
    int         m_drawnVersion;
    datetime    m_rightEdge;
+   double      m_placedLblPrices[16];
+   int         m_placedLblCount;
 
    color Outline(int role) const
      {
@@ -37,41 +40,87 @@ private:
       return XAU_SR_PREFIX + tier + "_" + (role == SR_ROLE_RES ? "R" : "S") + "_" + (string)(long)born;
      }
 
-   void DrawOne(string tier, const SrZone &z, datetime now)
+   double ResolveLabelPrice(double desiredPrice, int role, double minGap)
+     {
+      double p = desiredPrice;
+      if(minGap <= 0.0) return p;
+      for(int attempt = 0; attempt < 6; attempt++)
+        {
+         bool clash = false;
+         for(int i = 0; i < m_placedLblCount; i++)
+           {
+            if(MathAbs(p - m_placedLblPrices[i]) < minGap)
+              {
+               clash = true;
+               break;
+              }
+           }
+         if(!clash) break;
+         p += (role == SR_ROLE_RES) ? minGap : -minGap;
+        }
+      if(m_placedLblCount < 16)
+         m_placedLblPrices[m_placedLblCount++] = p;
+      return p;
+     }
+
+   void DrawOne(string tier, const SrZone &z, datetime now, double curPrice, double approxAtr)
      {
       string name = Name(tier, z.role, z.born);
       datetime startT = z.born;
       int barSecs = PeriodSeconds(_Period);
+      if(barSecs <= 0) barSecs = 900;
       if(m_maxSpanBars > 0)
         {
          datetime spanLimit = now - m_maxSpanBars * barSecs;
          if(startT < spanLimit) startT = spanLimit;
         }
 
+      // Clamp visual box depth anchored to the barrier edge facing current price
+      double boxHi = z.hi;
+      double boxLo = z.lo;
+      if(m_maxVisualHeightPts > 0.0 && _Point > 0.0)
+        {
+         double maxH = m_maxVisualHeightPts * _Point;
+         if(approxAtr > 0.0 && maxH < approxAtr * 0.25)
+            maxH = approxAtr * 0.25; // keep reasonable on high-tick assets like BTCUSD
+         if((boxHi - boxLo) > maxH)
+           {
+            if(z.role == SR_ROLE_RES) boxHi = boxLo + maxH;
+            else                      boxLo = boxHi - maxH;
+           }
+        }
+
       // Barrier edge facing current price (Resistance floor = z.lo, Support ceiling = z.hi)
-      double edge = (z.role == SR_ROLE_RES) ? z.lo : z.hi;
-      datetime rightT = now + 24 * barSecs; // extends past forming bar into right margin
+      double edge = (z.role == SR_ROLE_RES) ? boxLo : boxHi;
+      // Right-edge discipline: stop cleanly at +3 bars so TradeBox (+0..+7) and VP (+10..+17) stay uncluttered
+      datetime rightT = now + 3 * barSecs;
 
       color clr = Outline(z.role);
 
-      // 1. Crisp 3px height solid rectangle ribbon (OBJ_TREND with width=3)
+      // 1. Tier-weighted barrier edge (H4 = 2px solid, H1 = 1px solid, M15 = 1px dotted)
+      int ribbonW = 1;
+      ENUM_LINE_STYLE ribbonStyle = STYLE_SOLID;
+      if(tier == "H4")      { ribbonW = 2; ribbonStyle = STYLE_SOLID; }
+      else if(tier == "H1") { ribbonW = 1; ribbonStyle = STYLE_SOLID; }
+      else                  { ribbonW = 1; ribbonStyle = STYLE_DOT;   }
+
       string lineName = name + "_ribbon";
       ObjectDelete(0, lineName);
       if(ObjectCreate(0, lineName, OBJ_TREND, 0, startT, edge, rightT, edge))
         {
          ObjectSetInteger(0, lineName, OBJPROP_COLOR, clr);
-         ObjectSetInteger(0, lineName, OBJPROP_WIDTH, 3);          // EXACT 3 PIXELS THICK
-         ObjectSetInteger(0, lineName, OBJPROP_STYLE, STYLE_SOLID);
+         ObjectSetInteger(0, lineName, OBJPROP_WIDTH, ribbonW);
+         ObjectSetInteger(0, lineName, OBJPROP_STYLE, ribbonStyle);
          ObjectSetInteger(0, lineName, OBJPROP_RAY_RIGHT, false);
-         ObjectSetInteger(0, lineName, OBJPROP_BACK, false);        // Cleanly in front
+         ObjectSetInteger(0, lineName, OBJPROP_BACK, true);
          ObjectSetInteger(0, lineName, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, lineName, OBJPROP_HIDDEN, true);
         }
 
-      // 2. Zone body box showing the institutional zone depth
+      // 2. Zone body outline box (outline-only, dashed 1px — pinned to config/chart_spec.json)
       string boxName = name + "_box";
       ObjectDelete(0, boxName);
-      if(z.hi > z.lo && ObjectCreate(0, boxName, OBJ_RECTANGLE, 0, startT, z.hi, rightT, z.lo))
+      if(boxHi > boxLo && ObjectCreate(0, boxName, OBJ_RECTANGLE, 0, startT, boxHi, rightT, boxLo))
         {
          ObjectSetInteger(0, boxName, OBJPROP_COLOR, clr);
          ObjectSetInteger(0, boxName, OBJPROP_FILL, false);
@@ -82,20 +131,40 @@ private:
          ObjectSetInteger(0, boxName, OBJPROP_WIDTH, 1);
         }
 
-      // 3. Crisp text label pinned right at the live candle so it's always in view
+      // 3. Compact anti-overlap tier tag with proximity alert (!)
+      double dist = (z.role == SR_ROLE_RES) ? MathMax(0.0, boxLo - curPrice) : MathMax(0.0, curPrice - boxHi);
+      bool nearWall = (approxAtr > 0.0 && curPrice > 0.0 && dist <= 0.35 * approxAtr);
+      string tag = StringFormat(" %s %s·%d%s", tier, (z.role == SR_ROLE_RES ? "R" : "S"), z.touches, (nearWall ? " !" : ""));
+
+      double minGap = (approxAtr > 0.0) ? (0.35 * approxAtr) : 0.0;
+      double lblPrice = ResolveLabelPrice(edge, z.role, minGap);
+
       string lbl = name + "_lbl";
       ObjectDelete(0, lbl);
-      if(ObjectCreate(0, lbl, OBJ_TEXT, 0, now, edge))
+      if(ObjectCreate(0, lbl, OBJ_TEXT, 0, rightT, lblPrice))
         {
-         ObjectSetString(0, lbl, OBJPROP_TEXT,
-                         (z.role == SR_ROLE_RES ? "  R " : "  S ") + tier + " x" + (string)z.touches);
-         ObjectSetInteger(0, lbl, OBJPROP_COLOR, clr);
-         ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, 8);
+         ObjectSetString(0, lbl, OBJPROP_TEXT, tag);
+         ObjectSetInteger(0, lbl, OBJPROP_COLOR, nearWall ? C'251,191,36' : clr);
+         ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, 7);
+         ObjectSetString(0, lbl, OBJPROP_FONT, "Consolas");
          ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, (z.role == SR_ROLE_RES ? ANCHOR_LEFT_LOWER : ANCHOR_LEFT_UPPER));
          ObjectSetInteger(0, lbl, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, lbl, OBJPROP_HIDDEN, true);
          ObjectSetInteger(0, lbl, OBJPROP_BACK, false);
         }
+     }
+
+   double EstimateChartAtr() const
+     {
+      double sum = 0.0;
+      int n = 0;
+      for(int i = 1; i <= 14; i++)
+        {
+         double hi = iHigh(_Symbol, PERIOD_CURRENT, i);
+         double lo = iLow(_Symbol, PERIOD_CURRENT, i);
+         if(hi > lo) { sum += (hi - lo); n++; }
+        }
+      return (n > 0) ? (sum / n) : 0.0;
      }
 
 public:
@@ -106,7 +175,8 @@ public:
        m_maxSpanBars(160),
        m_maxVisualHeightPts(3.0),
        m_drawnVersion(-1),
-       m_rightEdge(0)
+       m_rightEdge(0),
+       m_placedLblCount(0)
      {}
 
    void Init(CSrZoneSet *zones, bool show, bool nearestOnly = true, int maxSpanBars = 160, double maxVisualHeightPts = 3.0)
@@ -118,6 +188,7 @@ public:
       m_maxVisualHeightPts = maxVisualHeightPts;
       m_drawnVersion       = -1;
       m_rightEdge          = 0;
+      m_placedLblCount     = 0;
       if(!m_show) Clear();
      }
 
@@ -129,13 +200,14 @@ public:
       if(now == 0) return;
       if(m_zones.Version() == m_drawnVersion && now == m_rightEdge) return;
       ObjectsDeleteAll(0, XAU_SR_PREFIX);
+      m_placedLblCount = 0;
 
       double curPrice = SymbolInfoDouble(_Symbol, SYMBOL_BID);
       if(curPrice <= 0) curPrice = iClose(_Symbol, PERIOD_CURRENT, 0);
+      double approxAtr = EstimateChartAtr();
 
       if(!m_nearestOnly)
         {
-         // Full legacy display: all zones
          for(int i = 0; i < m_zones.TierCount(); i++)
            {
             CSrZoneTier *t = m_zones.Tier(i);
@@ -143,13 +215,12 @@ public:
             for(int k = 0; k < t.Count(); k++)
               {
                SrZone z; t.Get(k, z);
-               DrawOne(t.Name(), z, now);
+               DrawOne(t.Name(), z, now, curPrice, approxAtr);
               }
            }
         }
       else
         {
-         // SOTA Clean display: only nearest active Resistance & Support per tier
          for(int i = 0; i < m_zones.TierCount(); i++)
            {
             CSrZoneTier *t = m_zones.Tier(i);
@@ -165,7 +236,6 @@ public:
                SrZone z; t.Get(k, z);
                if(z.role == SR_ROLE_RES)
                  {
-                  // Resistance: above or containing price
                   double dist = (curPrice <= z.hi) ? MathMax(0.0, z.lo - curPrice) : (curPrice - z.hi + 1000.0);
                   if(dist < minResDist)
                     {
@@ -175,7 +245,6 @@ public:
                  }
                else if(z.role == SR_ROLE_SUP)
                  {
-                  // Support: below or containing price
                   double dist = (curPrice >= z.lo) ? MathMax(0.0, curPrice - z.hi) : (z.lo - curPrice + 1000.0);
                   if(dist < minSupDist)
                     {
@@ -188,12 +257,12 @@ public:
             if(bestResIdx >= 0)
               {
                SrZone zRes; t.Get(bestResIdx, zRes);
-               DrawOne(t.Name(), zRes, now);
+               DrawOne(t.Name(), zRes, now, curPrice, approxAtr);
               }
             if(bestSupIdx >= 0)
               {
                SrZone zSup; t.Get(bestSupIdx, zSup);
-               DrawOne(t.Name(), zSup, now);
+               DrawOne(t.Name(), zSup, now, curPrice, approxAtr);
               }
            }
         }
@@ -208,6 +277,7 @@ public:
       ObjectsDeleteAll(0, XAU_SR_PREFIX);
       m_drawnVersion = -1;
       m_rightEdge = 0;
+      m_placedLblCount = 0;
      }
   };
 #endif
