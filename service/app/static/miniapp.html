@@ -1335,6 +1335,8 @@ body {
     }
   }
 
+  var _lastLiveHud = { paused: false, wavePhase: "", gateStatus: "", gateBlocked: false, vpEnergy: "", windowOpen: true };
+
   function updateMt5Hud() {
     var hud = document.getElementById("mt5Hud");
     var stripVp = document.getElementById("vpStripBadge");
@@ -1347,7 +1349,7 @@ body {
     if (openCount > 0) {
       dirForVp = String(_livePositions[0].direction || _lastWaveDir).toUpperCase();
     }
-    var vpE = evalVpEnergy(_lastVpSnap, dirForVp, px);
+    var vpE = _lastLiveHud.vpEnergy || evalVpEnergy(_lastVpSnap, dirForVp, px);
 
     if (stripVp) {
       stripVp.textContent = vpE ? ("VP " + vpE) : "VP —";
@@ -1381,8 +1383,16 @@ body {
       var vpSfx = vpE ? ("  VP:" + vpE) : "";
       hud.textContent = lane + " · " + dir + " " + totalLots.toFixed(2) + " (" + openCount + ")" + rStr + "  " + fmtMoney(totalPl) + "  [" + slState + "]" + vpSfx;
       hud.classList.add(totalPl >= 0 ? "is-pos" : "is-neg");
+    } else if (_lastLiveHud.paused) {
+      hud.textContent = lane + " · PAUSED";
+    } else if (_lastLiveHud.windowOpen === false) {
+      hud.textContent = lane + " · SLEEP (04-22 srv)";
+    } else if (_lastLiveHud.gateBlocked && _lastLiveHud.gateStatus) {
+      var dLbl = (_lastWaveDir === "BUY" || _lastWaveDir === "SELL") ? (_lastWaveDir + " ") : "";
+      hud.textContent = lane + " · " + dLbl + "blocked: " + _lastLiveHud.gateStatus;
     } else if (_lastWaveDir === "BUY" || _lastWaveDir === "SELL") {
-      hud.textContent = lane + " · WAVE " + _lastWaveDir + (vpE ? (" · VP " + vpE) : " · scanning");
+      var phSfx = _lastLiveHud.wavePhase ? (" [" + _lastLiveHud.wavePhase + "]") : "";
+      hud.textContent = lane + " · " + _lastWaveDir + phSfx + (vpE ? (" · VP " + vpE) : "");
       hud.classList.add(_lastWaveDir === "BUY" ? "is-buy" : "is-sell");
     } else {
       hud.textContent = lane + " · FLAT — waiting for flip";
@@ -1999,6 +2009,14 @@ body {
           if (spreadEl) spreadEl.textContent = sp.toFixed(1);
         }
         if (data.active_strategy) _lastActiveLane = data.active_strategy;
+        _lastLiveHud = {
+          paused: !!data.entries_paused,
+          wavePhase: String(data.wave_phase || ""),
+          gateStatus: String(data.gate_status || ""),
+          gateBlocked: !!data.gate_blocked,
+          vpEnergy: String(data.vp_energy || ""),
+          windowOpen: data.window_open
+        };
         _updateFormingCandle(data.bar || null, data.price);
         var eqEl = document.getElementById("accEquity");
         var balEl = document.getElementById("accBalance");

@@ -21,6 +21,7 @@ from pathlib import Path
 import MetaTrader5 as mt5
 
 SYMBOL = "XAUUSD"
+GOLD_CANDIDATES = ("XAUUSD", "XAUUSDm", "XAUUSDc", "XAUUSD.raw", "XAUUSD.r", "GOLD", "XAUUSD.a", "XAUUSDto")
 DEFAULT_MINIAPP_PORT = 9101
 TFS = {"M1": mt5.TIMEFRAME_M1, "M5": mt5.TIMEFRAME_M5,
        "M15": mt5.TIMEFRAME_M15, "M30": mt5.TIMEFRAME_M30,
@@ -93,6 +94,32 @@ def push(key: str, batch: dict) -> bool:
         return False
 
 
+def resolve_broker_symbol() -> str:
+    """Auto-detect the broker's Gold symbol name (e.g. XAUUSD, Exness XAUUSDm/XAUUSDc,
+    XAUUSD.raw, GOLD) so the feed bridge works across brokers without manual edits."""
+    global SYMBOL
+    pref = env_value("MT5_GOLD_SYMBOL", "").strip()
+    candidates = ([pref] if pref else []) + list(GOLD_CANDIDATES)
+    for cand in candidates:
+        try:
+            if mt5.symbol_select(cand, True) and mt5.symbol_info(cand) is not None:
+                SYMBOL = cand
+                return cand
+        except Exception:
+            continue
+    try:
+        for info in (mt5.symbols_get() or ()):
+            name = str(getattr(info, "name", "") or "")
+            up = name.upper()
+            if "XAU" in up or up == "GOLD":
+                if mt5.symbol_select(name, True):
+                    SYMBOL = name
+                    return name
+    except Exception:
+        pass
+    return SYMBOL
+
+
 def rates(tf_const, count) -> list:
     rows = mt5.copy_rates_from_pos(SYMBOL, tf_const, 0, count)
     if rows is None:
@@ -107,7 +134,7 @@ def tick_batch() -> dict:
     if t is None:
         return {}
     return {"tick": {"bid": t.bid, "ask": t.ask,
-                     "spread": round((t.ask - t.bid) * 100) / 100,
+                     "spread": round(float(t.ask) - float(t.bid), 3),
                      "time": int(t.time)}}
 
 
@@ -163,6 +190,7 @@ def _reconnect() -> None:
             print("mt5_feed: MT5 initialize failed, retrying:", mt5.last_error())
             last_print = time.time()
         time.sleep(5)
+    resolve_broker_symbol()
 
 
 def main() -> int:
@@ -184,6 +212,8 @@ def main() -> int:
                 last_print = now
             time.sleep(10)
     try:
+        sym = resolve_broker_symbol()
+        print(f"mt5_feed: resolved broker Gold symbol -> {sym}")
         if once:
             batch = {**tick_batch(), **bars_batch(2), **positions_batch(), **account_batch()}
             print(json.dumps({k: (v if k != "candles" else

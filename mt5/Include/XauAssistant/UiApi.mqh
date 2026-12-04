@@ -51,6 +51,16 @@ private:
       return (b > a) ? StringSubstr(body, a, b - a) : "";
      }
 
+   string JsonEscape(string s)
+     {
+      string out = s;
+      StringReplace(out, "\\", "\\\\");
+      StringReplace(out, "\"", "\\\"");
+      StringReplace(out, "\r", " ");
+      StringReplace(out, "\n", " ");
+      return out;
+     }
+
    double ExtractNumber(string body, string key)
      {
       string pat = "\"" + key + "\":";
@@ -154,7 +164,9 @@ public:
                          double &profitTargetPct_out, int &winStart_out,
                          int &winEnd_out, int &maxExpoMin_out,
                          double daily_loss_pct = 0.0, bool brake_reset = false,
-                        string newsJson = "", int newsBlackoutMin = 0)
+                        string newsJson = "", int newsBlackoutMin = 0,
+                        string wavePhase = "", string gateStatus = "",
+                        bool gateBlocked = false, string vpEnergy = "")
      {
       // Forming (bar 0) OHLC for the service's /chart real-time render.
       // Zeros on CopyRates failure -- the service treats 0 as "no forming
@@ -193,7 +205,11 @@ public:
                     ",\"heartbeat_sec\":" + (string)heartbeatSecIn +
                      ",\"daily_loss_pct\":" + DoubleToString(daily_loss_pct, 1) +
                      ",\"brake_reset\":" + (brake_reset ? "true" : "false") +
-                     ",\"symbol\":\"" + _Symbol + "\"";
+                     ",\"symbol\":\"" + _Symbol + "\"" +
+                     ",\"wave_phase\":\"" + JsonEscape(wavePhase) + "\"" +
+                     ",\"gate_status\":\"" + JsonEscape(gateStatus) + "\"" +
+                     ",\"gate_blocked\":" + (gateBlocked ? "true" : "false") +
+                     ",\"vp_energy\":\"" + JsonEscape(vpEnergy) + "\"";
       // Upcoming high-impact USD events (NewsGuard.UpcomingJson) + blackout
       // radius, for /news and the pre-blackout heads-up. Omitted entirely
       // when the guard is off/empty-handed — pydantic defaults cover it.

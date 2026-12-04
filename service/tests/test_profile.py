@@ -148,9 +148,10 @@ async def test_apply_telegram_concurrent_calls_leave_no_orphan_tasks(monkeypatch
         await asyncio.gather(main._apply_telegram(main.app),
                              main._apply_telegram(main.app))
 
-        live = {main.app.state.telegram_task, main.app.state.pinned_task}
+        live = {main.app.state.telegram_task, main.app.state.pinned_task,
+                main.app.state.trade_alert_task}
         assert None not in live
-        assert len(live) == 2                    # exactly one live pair
+        assert len(live) == 3                    # exactly one live triple
 
         orphans = [t for t in created if t not in live]
         assert orphans                            # one call really did supersede the other

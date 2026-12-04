@@ -112,7 +112,7 @@ public:
    // 1b. Extended-Wave M15 S/R Wall Exit (full basket + arms Stage 4 breakout re-entry):
    //     - Arms ONLY when:
    //         (a) price enters within 0.30 ATR of an opposing M15 S/R wall, AND
-   //         (b) the incoming trade has ALREADY traveled >= minAdvAtr (1.50 ATR) from entry
+   //         (b) the incoming trade has ALREADY traveled >= minAdvAtr (2.50 ATR) from entry
    //             BEFORE entering the 0.30 ATR wall boundary (distBeforeZone >= minAdvAtr * ATR
    //             and current totalAdv >= minAdvAtr * ATR).
    //     - NEVER exits on first touch: tracks peakPx while pushing into/through the M15 wall.
@@ -139,7 +139,7 @@ public:
       double totalAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
       double armed    = GlobalVariableGet(m15ArmedKey);
 
-      // Arm ONLY when entering 0.30 ATR of an M15 wall AFTER >= 1.50 ATR travel from entry
+      // Arm ONLY when entering 0.30 ATR of an M15 wall AFTER >= 2.50 ATR travel from entry
       if(srVerdict == 0)
         {
          if(armed < 0.5)

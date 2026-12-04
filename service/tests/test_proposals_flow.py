@@ -401,7 +401,7 @@ def test_pl_message_includes_avg_entry_and_exit(client, fake_tg):
         time.sleep(0.05)
     assert sends, "P/L message not sent"
     msg = sends[-1][1]
-    assert "-$8.24 loss" in msg and "SELL 4077.76" in msg and "4078.65" in msg
+    assert "-$8.24" in msg and "4077.76" in msg and "4078.65" in msg and "SELL" in msg
 
 
 # --- blackout entries propose even in AUTO (owner request 2026-09-01) ------

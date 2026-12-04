@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     # owner-authenticated actions and the per-market live snapshot. Compose
     # overrides this to http://main:9000 (container network).
     main_internal_url: str = "http://127.0.0.1:9000"
+    # Optional fixed broker server UTC offset in hours (e.g. "0" for Exness UTC+0).
+    # Leave blank for automatic NY-aligned EET/EEST (+2 winter / +3 summer, IC Markets).
+    broker_utc_offset_h: str = ""
 
     # --- DeepSeek supervisory agent (optional, modular) --------------------
     # The agent is an ASYNC layer on top of the strategy. When disabled, or
@@ -219,14 +222,40 @@ def is_weekend_market(dt_now: datetime | None = None) -> bool:
     return False
 
 
-def get_broker_utc_offset_hours(dt: datetime | None = None) -> int:
-    """Return the broker server UTC offset in hours (IC Markets EET/EEST convention).
+def canonical_symbol(symbol: str | None = None, strategy_id: str | None = None) -> str:
+    """Normalize broker-suffixed symbols (e.g. Exness XAUUSDm/BTCUSDm/XAUUSDc,
+    Raw XAUUSD.raw, GOLD) into canonical 'XAUUSD' / 'BTCUSD' keys for storage,
+    heartbeats, Webapp, Mini-App, and Telegram."""
+    raw = str(symbol or "").strip().upper()
+    if raw:
+        if "BTC" in raw:
+            return "BTCUSD"
+        if "XAU" in raw or "GOLD" in raw:
+            return "XAUUSD"
+        return raw
+    strat = str(strategy_id or "").strip().lower()
+    if "bit" in strat or "btc" in strat:
+        return "BTCUSD"
+    return "XAUUSD"
 
-    Forex/CFD brokers align daily 00:00 server time to 17:00 New York close:
-    - Summer (US DST): UTC+3 (EEST)
-    - Winter (Standard): UTC+2 (EET)
-    US DST starts 2nd Sunday in March, ends 1st Sunday in November.
+
+def get_broker_utc_offset_hours(dt: datetime | None = None) -> int:
+    """Return the broker server UTC offset in hours.
+
+    When BROKER_UTC_OFFSET_H is set (e.g. '0' for Exness UTC+0), honors that
+    fixed offset directly. Otherwise defaults to NY-aligned EET/EEST convention
+    (IC Markets: +3 summer US DST, +2 winter standard).
     """
+    import os
+    raw_override = os.getenv("BROKER_UTC_OFFSET_H", "").strip() or str(getattr(settings, "broker_utc_offset_h", "") or "").strip()
+    if raw_override != "":
+        try:
+            ov = int(raw_override)
+            if -12 <= ov <= 14:
+                return ov
+        except ValueError:
+            pass
+
     if dt is None:
         dt = datetime.now(timezone.utc)
     elif dt.tzinfo is None:
@@ -295,8 +324,8 @@ def get_market_status(symbol: str, dt_now: datetime | None = None) -> dict[str, 
             "is_crypto": False,
             "open": False,
             "reason": "weekend_closed",
-            "reopens_at": "Sunday 22:00 UTC",
-            "message": "Market Closed for Weekend • Reopens Sunday 22:00 UTC",
+            "reopens_at": "Sun 22:00 UTC",
+            "message": "XAU Closed · Reopens Sun 22:00 UTC",
         }
 
     if not is_gold_active_window(dt_now):
@@ -306,8 +335,8 @@ def get_market_status(symbol: str, dt_now: datetime | None = None) -> dict[str, 
             "is_crypto": False,
             "open": False,
             "reason": "outside_window",
-            "reopens_at": f"{start_hour:02d}:00 Server",
-            "message": f"Gold Session Closed ({end_hour:02d}:00-{start_hour:02d}:00) • Auto-routed to 24/7 Bitcoin",
+            "reopens_at": f"{start_hour:02d}:00 srv",
+            "message": f"XAU Sleep ({end_hour:02d}-{start_hour:02d} srv)",
         }
 
     return {

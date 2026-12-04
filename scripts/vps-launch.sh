@@ -16,7 +16,7 @@ LOG_TARGET=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    start|stop|restart|status|logs)
+    start|stop|restart|status|logs|watchdog|install-watchdog)
       CMD="$1"
       shift
       if [[ "$CMD" == "logs" && $# -gt 0 && "${1:0:1}" != "-" ]]; then
@@ -40,8 +40,10 @@ Commands:
   start          Start all vps-branch services (default; skips already running ones)
   stop           Stop all vps-branch services (gracefully closes MT5 via stop-mt5.sh)
   restart        Stop then start all services
-  status         Show process status and live /health + /healthz checks
-  logs [name]    Tail logs (main|miniapp|relay|ngrok|mt5|feed, or all if omitted)
+  status            Show process status and live /health + /healthz checks
+  logs [name]       Tail logs (main|miniapp|relay|ngrok|mt5|feed, or all if omitted)
+  watchdog          Check health and auto-restart any crashed service(s)
+  install-watchdog  Install idempotent cron jobs (2m watchdog + daily DB backup)
 
 Flags:
   --skip-mt5     Do not start Wine MT5 terminal or MT5 feed bridge
@@ -67,6 +69,13 @@ fi
 MINIAPP_PORT="${MINIAPP_PORT:-9101}"
 WINEPREFIX="${WINEPREFIX:-$HOME/.mt5}"
 DISP="${DISPLAY:-:0}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [[ -z "${XAUTHORITY:-}" ]]; then
+  _xauth_cand="$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* "$XDG_RUNTIME_DIR"/gdm/Xauthority "$HOME/.Xauthority" 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$_xauth_cand" ]]; then
+    export XAUTHORITY="$_xauth_cand"
+  fi
+fi
 
 detect_mt5_exe() {
   local cand
@@ -259,28 +268,39 @@ cmd_start() {
     exit 1
   fi
 
+  # Rotate any oversized (>5MB) service logs before starting
+  local lf sz
+  for lf in "$RUN_DIR"/vps-*.log; do
+    if [[ -f "$lf" ]]; then
+      sz="$(stat -c%s "$lf" 2>/dev/null || echo 0)"
+      if (( sz > 5242880 )); then
+        tail -c 262144 "$lf" > "${lf}.tmp" && mv -f "${lf}.tmp" "$lf"
+      fi
+    fi
+  done
+
   echo "==> Launching iziGold VPS stack (branch: $branch)..."
 
-  # 1. Main FastAPI service
+  # 1. Main FastAPI service (--no-access-log keeps logs focused on warnings/errors)
   if is_running main; then
     echo "  [main]    already running (PID $(get_pid_label main))"
   else
     (
       cd "$ROOT/service"
-      setsid nohup "$ROOT/service/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port 9000 \
+      setsid nohup "$ROOT/service/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port 9000 --no-access-log \
         </dev/null >"$RUN_DIR/vps-main.log" 2>&1 &
       echo $! > "$RUN_DIR/vps-main.pid"
     )
     echo "  [main]    started (PID $(cat "$RUN_DIR/vps-main.pid"))"
   fi
 
-  # 2. Telegram Mini-App service
+  # 2. Telegram Mini-App service (--no-access-log prevents 1s /api/push log bloat)
   if is_running miniapp; then
     echo "  [miniapp] already running (PID $(get_pid_label miniapp))"
   else
     (
       cd "$ROOT/service"
-      setsid nohup "$ROOT/service/.venv/bin/uvicorn" app.miniapp:app --host 127.0.0.1 --port "$MINIAPP_PORT" \
+      setsid nohup "$ROOT/service/.venv/bin/uvicorn" app.miniapp:app --host 127.0.0.1 --port "$MINIAPP_PORT" --no-access-log \
         </dev/null >"$RUN_DIR/vps-miniapp.log" 2>&1 &
       echo $! > "$RUN_DIR/vps-miniapp.pid"
     )
@@ -391,10 +411,52 @@ cmd_logs() {
   exec tail -f "$RUN_DIR"/vps-*.log
 }
 
+cmd_watchdog() {
+  local need_recover=0
+  local name
+  for name in main miniapp relay mt5 feed; do
+    if [[ "$SKIP_MT5" -eq 1 && ( "$name" == "mt5" || "$name" == "feed" ) ]]; then
+      continue
+    fi
+    if ! is_running "$name"; then
+      echo "$(date -Iseconds) [watchdog] $name is DOWN — recovering" >> "$RUN_DIR/vps-watchdog.log"
+      need_recover=1
+    fi
+  done
+  if [[ -n "${NGROK_DOMAIN:-}" && -n "${NGROK_AUTHTOKEN:-}" ]] && ! is_running ngrok; then
+    echo "$(date -Iseconds) [watchdog] ngrok is DOWN — recovering" >> "$RUN_DIR/vps-watchdog.log"
+    need_recover=1
+  fi
+  if [[ "$need_recover" -eq 1 ]]; then
+    cmd_start >> "$RUN_DIR/vps-watchdog.log" 2>&1
+  fi
+}
+
+cmd_install_watchdog() {
+  if ! command -v crontab >/dev/null 2>&1; then
+    echo "ERROR: crontab not found on this host." >&2
+    exit 1
+  fi
+  local wd_line="*/2 * * * * DISPLAY=$DISP WINEPREFIX=$WINEPREFIX bash $ROOT/scripts/vps-launch.sh watchdog # izigold-watchdog"
+  local bk_line="30 3 * * * bash $ROOT/scripts/backup-data.sh >/dev/null 2>&1 # izigold-backup"
+  local cur
+  cur="$(crontab -l 2>/dev/null || true)"
+  cur="$(printf '%s\n' "$cur" | grep -v '# izigold-watchdog' | grep -v '# izigold-backup' || true)"
+  {
+    [[ -n "$cur" ]] && printf '%s\n' "$cur"
+    printf '%s\n' "$wd_line"
+    printf '%s\n' "$bk_line"
+  } | crontab -
+  echo "Installed iziGold cron jobs (2-min watchdog + daily 03:30 DB backup)."
+  crontab -l | grep -E 'izigold-(watchdog|backup)'
+}
+
 case "$CMD" in
-  start)   cmd_start ;;
-  stop)    cmd_stop ;;
-  restart) cmd_stop; cmd_start ;;
-  status)  cmd_status ;;
-  logs)    cmd_logs ;;
+  start)            cmd_start ;;
+  stop)             cmd_stop ;;
+  restart)          cmd_stop; cmd_start ;;
+  status)           cmd_status ;;
+  logs)             cmd_logs ;;
+  watchdog)         cmd_watchdog ;;
+  install-watchdog) cmd_install_watchdog ;;
 esac

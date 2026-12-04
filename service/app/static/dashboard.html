@@ -20,18 +20,18 @@
   <!-- Stale EA & Offline Alerts -->
   <div id="stale" class="stale">
     <span>⚠️</span>
-    <span><b>EA Disconnected:</b> Heartbeat stale (>5s). Check MT5 & WebRequest.</span>
+    <span><b>EA Offline</b> · Check MT5</span>
   </div>
   <div id="svcdown" class="stale">
     <span>⚠️</span>
-    <span><b>Service Offline:</b> Server unreachable — attempting reconnect…</span>
+    <span><b>Service Offline</b> · Reconnecting…</span>
   </div>
   <div id="marketClosedBanner" class="market-closed-banner">
     <div class="mcb-content">
       <span>🌙</span>
-      <span id="marketClosedText"><b>XAUUSD Closed for Weekend:</b> Gold market reopens Sunday 22:00 UTC. Active trading on <b>iziBit15 (BTCUSD)</b> 24/7.</span>
+      <span id="marketClosedText"><b>XAU Closed</b> · Reopens Sun 22:00 UTC</span>
     </div>
-    <button type="button" class="mcb-btn" onclick="switchAsset('BTCUSD', true)">Switch to BTCUSD</button>
+    <button type="button" class="mcb-btn" onclick="switchAsset('BTCUSD', true)">BTC →</button>
   </div>
 
   <!-- --- 1. Minimal Header Bar --- -->
@@ -107,27 +107,29 @@
 
   <!-- --- 2. Two Large Asset Tabs (XAU & BTC) --- -->
   <div class="asset-hero-tabs" role="tablist">
-    <button type="button" id="tabConcernGold" class="asset-hero-tab gold active" onclick="switchConcern('XAUUSD', true)">
+    <div role="tab" tabindex="0" id="tabConcernGold" class="asset-hero-tab gold active" onclick="switchConcern('XAUUSD', true)">
       <div class="aht-left">
-        <span class="aht-icon">🥇</span>
+        <span class="hud-icon-gold" aria-hidden="true"></span>
         <span class="aht-name">XAU</span>
       </div>
       <div class="aht-right">
         <span class="aht-price mono" id="tabGoldPrice">—</span>
         <span class="aht-badge" id="tabGoldDeals" style="display:none;">0</span>
+        <button type="button" id="tabGoldPause" class="aht-pause-btn" onclick="event.stopPropagation(); toggleAssetPause('XAUUSD')" title="Pause / Resume Gold auto entries">▶</button>
       </div>
-    </button>
+    </div>
 
-    <button type="button" id="tabConcernBtc" class="asset-hero-tab btc" onclick="switchConcern('BTCUSD', true)">
+    <div role="tab" tabindex="0" id="tabConcernBtc" class="asset-hero-tab btc" onclick="switchConcern('BTCUSD', true)">
       <div class="aht-left">
-        <span class="aht-icon">₿</span>
+        <span class="aht-icon" style="color:#38bdf8;font-weight:800;">₿</span>
         <span class="aht-name">BTC</span>
       </div>
       <div class="aht-right">
         <span class="aht-price mono" id="tabBtcPrice">—</span>
         <span class="aht-badge" id="tabBtcDeals" style="display:none;">0</span>
+        <button type="button" id="tabBtcPause" class="aht-pause-btn" onclick="event.stopPropagation(); toggleAssetPause('BTCUSD')" title="Pause / Resume BTC auto entries">▶</button>
       </div>
-    </button>
+    </div>
   </div>
 
   <!-- Interactive Floating Proposal Bar (Manual Mode) -->

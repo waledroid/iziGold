@@ -110,6 +110,11 @@ class HeartbeatRequest(BaseModel):
     # than the service asked for.
     heartbeat_sec: int = 0
     symbol: str = "XAUUSD"
+    # Live EA HUD telemetry for 100% word-for-word parity across MT5, Webapp & Mini-App
+    wave_phase: str = ""
+    gate_status: str = ""
+    gate_blocked: bool = False
+    vp_energy: str = ""
 
 
 class HeartbeatResponse(BaseModel):

@@ -410,9 +410,10 @@ def refresh_ticker_on_add(app, ev, now: float | None = None) -> None:
     pos_list = list(getattr(hb_obj, "positions", None) or [])
     ev_tk = int(getattr(ev, "ticket", 0) or 0)
     if not any(int(getattr(p, "ticket", -1) or -1) == ev_tk and ev_tk > 0 for p in pos_list):
-        pos_list.append(_types.SimpleNamespace(
+        from app.models import Position
+        pos_list.append(Position(
             ticket=ev_tk,
-            direction=getattr(ev, "direction", "BUY"),
+            direction=str(getattr(ev, "direction", "BUY") or "BUY"),
             lots=float(getattr(ev, "lots", 0.01) or 0.01),
             open_price=float(getattr(ev, "price", 0.0) or 0.0),
             sl=float(getattr(ev, "sl", 0.0) or 0.0),

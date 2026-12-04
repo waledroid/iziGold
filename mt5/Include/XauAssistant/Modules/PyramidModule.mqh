@@ -87,6 +87,30 @@ public:
         }
      }
 
+   static double ClampLotsToFreeMargin(ENUM_ORDER_TYPE orderType, double reqLots, double px, double maxFreeFrac = 0.85)
+     {
+      if(reqLots <= 0.0 || px <= 0.0) return 0.0;
+      double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+      double minLot     = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+      double lotStep    = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+      if(minLot <= 0.0)  minLot  = 0.01;
+      if(lotStep <= 0.0) lotStep = 0.01;
+      double reqMargin = 0.0;
+      if(!OrderCalcMargin(orderType, _Symbol, reqLots, px, reqMargin) || reqMargin <= 0.0)
+         return reqLots; // fail-open if broker does not report margin
+      double budget = freeMargin * maxFreeFrac;
+      if(reqMargin <= budget)
+         return reqLots;
+      if(budget <= 0.0)
+         return 0.0;
+      double marginPerLot = reqMargin / reqLots;
+      double maxLots = MathFloor((budget / marginPerLot) / lotStep) * lotStep;
+      maxLots = NormalizeDouble(maxLots, 2);
+      if(maxLots < minLot)
+         return 0.0;
+      return MathMin(reqLots, maxLots);
+     }
+
    // 2. Wide Banker EMA55-gated pyramid additions:
    //    - Add #1 (0.05 lots at +0.50 ATR) -> internal SL = E0 (0.50 ATR breathing room)
    //    - Add #2 (0.10 lots at +1.00 ATR) -> internal SL = E1 (0.50 ATR breathing room)
@@ -158,6 +182,24 @@ public:
                                          : NormalizeDouble(isBuy ? (oldestOpenPx - 1.0 * atr_value)
                                                                  : (oldestOpenPx + 1.0 * atr_value), _Digits);
       double askOrBid = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      ENUM_ORDER_TYPE oType = isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+      double origLots = slotLots;
+      slotLots = ClampLotsToFreeMargin(oType, slotLots, (askOrBid > 0.0 ? askOrBid : currentPx), 0.85);
+      if(slotLots <= 0.0)
+        {
+         static datetime s_lastMarginLog = 0;
+         if(TimeCurrent() - s_lastMarginLog >= 60)
+           {
+            s_lastMarginLog = TimeCurrent();
+            PrintFormat("TradeManager: [Module 3: Pyramid] Pyramid Add #%d (%.2f lots) skipped — insufficient free margin ($%.2f)",
+                        wantSlot, origLots, AccountInfoDouble(ACCOUNT_MARGIN_FREE));
+           }
+         return;
+        }
+      if(slotLots < origLots - 0.0001)
+         PrintFormat("TradeManager: [Module 3: Pyramid] Pyramid Add #%d clamped %.2f -> %.2f lots (85%% free margin guard, free=$%.2f)",
+                     wantSlot, origLots, slotLots, AccountInfoDouble(ACCOUNT_MARGIN_FREE));
+
       bool addOk = isBuy ? trade.Buy(slotLots, _Symbol, 0, brokerSl, 0.0)
                          : trade.Sell(slotLots, _Symbol, 0, brokerSl, 0.0);
       if(addOk)

@@ -244,7 +244,10 @@ function updateChartStatusHud(){
     }
   }
   const dirForVp = myPos.length > 0 ? String(myPos[0].direction || waveDir).toUpperCase() : waveDir;
-  const vpE = evalVpEnergy(_lastVpData, dirForVp, px);
+  const vpE = (h && h.vp_energy) ? String(h.vp_energy) : evalVpEnergy(_lastVpData, dirForVp, px);
+  const wavePhase = (h && h.wave_phase) ? String(h.wave_phase) : '';
+  const gateBlocked = !!(h && h.gate_blocked && h.gate_status);
+  const gateStatus = (h && h.gate_status) ? String(h.gate_status) : '';
 
   pill.className = 'chart-status-hud';
   let line = '';
@@ -277,7 +280,7 @@ function updateChartStatusHud(){
     line = `${lane} · ${dir} ${totLots.toFixed(2)} (${myPos.length})${rStr}  ${signP}$${Math.abs(totPl).toFixed(2)}  [${slState}]${vpSfx}`;
   } else if(h && h.kill_switch){
     line = `${lane} · HALTED: drawdown limit`;
-  } else if(s.entries_paused || (s.governor && s.governor.entries_paused)){
+  } else if(s.entries_paused || (isBtc ? s.entries_paused_btc : s.entries_paused_xau) || (s.governor && s.governor.entries_paused)){
     line = `${lane} · PAUSED`;
   } else if(h && h.news && h.news.blackout){
     line = `${lane} · BLOCKED: USD news blackout`;
@@ -285,10 +288,14 @@ function updateChartStatusHud(){
     line = `${lane} · MARKET CLOSED`;
   } else if(h && h.window_open === false){
     line = `${lane} · SLEEP (04-22 srv)`;
+  } else if(gateBlocked){
+    const dirLbl = (waveDir === 'BUY' || waveDir === 'SELL') ? `${waveDir} ` : '';
+    line = `${lane} · ${dirLbl}blocked: ${gateStatus}`;
   } else if(waveDir === 'BUY' || waveDir === 'SELL'){
+    const phSfx = wavePhase ? ` [${wavePhase}]` : '';
     const vpSfx = vpE ? ` · VP ${vpE}` : '';
     const modeSfx = (s.mode === 'manual') ? ' · MANUAL' : '';
-    line = `${lane} · ${waveDir}${vpSfx}${modeSfx}`;
+    line = `${lane} · ${waveDir}${phSfx}${vpSfx}${modeSfx}`;
   } else {
     line = `${lane} · FLAT — waiting for flip`;
   }
@@ -297,10 +304,57 @@ function updateChartStatusHud(){
   pill.title = line;
 }
 
+function updateAssetPauseButtons(s){
+  if(!s) return;
+  const xauPaused = !!(s.entries_paused || s.entries_paused_xau);
+  const btcPaused = !!(s.entries_paused || s.entries_paused_btc);
+  const gBtn = $('tabGoldPause');
+  if(gBtn){
+    gBtn.classList.toggle('is-paused', xauPaused);
+    gBtn.textContent = xauPaused ? '⏸ PAUSED' : '▶ ON';
+    gBtn.title = xauPaused ? 'Click to RESUME Gold auto entries' : 'Click to PAUSE Gold auto entries';
+  }
+  const bBtn = $('tabBtcPause');
+  if(bBtn){
+    bBtn.classList.toggle('is-paused', btcPaused);
+    bBtn.textContent = btcPaused ? '⏸ PAUSED' : '▶ ON';
+    bBtn.title = btcPaused ? 'Click to RESUME BTC auto entries' : 'Click to PAUSE BTC auto entries';
+  }
+}
+
+async function toggleAssetPause(symbol){
+  const s = _lastStateSnapshot || {};
+  const isBtc = symbol === 'BTCUSD';
+  const curPaused = !!(s.entries_paused || (isBtc ? s.entries_paused_btc : s.entries_paused_xau));
+  const nextPaused = !curPaused;
+  try {
+    const res = await fetch('/api/pause', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol, paused: nextPaused })
+    });
+    if(!res.ok) throw new Error('pause failed');
+    const data = await res.json();
+    if(_lastStateSnapshot){
+      _lastStateSnapshot.entries_paused = data.entries_paused;
+      _lastStateSnapshot.entries_paused_xau = data.entries_paused_xau;
+      _lastStateSnapshot.entries_paused_btc = data.entries_paused_btc;
+      updateAssetPauseButtons(_lastStateSnapshot);
+      updateChartStatusHud();
+    }
+    if(typeof showToast === 'function'){
+      showToast(`${symbol === 'BTCUSD' ? 'BTC' : 'XAU'} auto-entries ${nextPaused ? 'PAUSED' : 'RESUMED'}`);
+    }
+  } catch(e){
+    console.error('toggleAssetPause failed', e);
+  }
+}
+
 async function state(){
   try {
     const s=await j('/api/state');
     _lastStateSnapshot = s;
+    updateAssetPauseButtons(s);
     svcOk();
     $('stale').style.display=(s.age_s==null||s.age_s>30)?'flex':'none';
 

@@ -123,6 +123,10 @@ def live_snapshot(app, symbol: str) -> dict:
     except Exception:
         mode = None
     try:
+        entries_paused = bool(app.state.db.entries_paused(sym))
+    except Exception:
+        entries_paused = False
+    try:
         from app.config import get_market_status
         ms = get_market_status(sym) or {}
         market = {k: v for k, v in ms.items() if isinstance(v, (str, int, float, bool)) or v is None}
@@ -151,6 +155,11 @@ def live_snapshot(app, symbol: str) -> dict:
         "positions": positions,
         "active_strategy": (getattr(hb_any, "active_strategy", None) if hb_any is not None else None),
         "window_open": (bool(hb_any.window_open) if hb_any is not None else None),
+        "entries_paused": entries_paused,
+        "wave_phase": (str(getattr(hb_any, "wave_phase", "") or "") if hb_any is not None else ""),
+        "gate_status": (str(getattr(hb_any, "gate_status", "") or "") if hb_any is not None else ""),
+        "gate_blocked": (bool(getattr(hb_any, "gate_blocked", False)) if hb_any is not None else False),
+        "vp_energy": (str(getattr(hb_any, "vp_energy", "") or "") if hb_any is not None else ""),
         "mode": mode,
         "market": market,
     }

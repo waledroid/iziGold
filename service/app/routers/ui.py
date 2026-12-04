@@ -280,6 +280,33 @@ def ui_mode(body: dict, request: Request = None):
     return {"mode": mode}
 
 
+@router.post("/api/pause")
+def ui_pause(body: dict, request: Request = None):
+    if request is not None:
+        _check_dashboard_auth(request)
+    target_app = _get_app(request)
+    sym_raw = str(body.get("symbol", "")).strip().upper()
+    if sym_raw in ("", "ALL"):
+        sym = None
+    elif "BTC" in sym_raw:
+        sym = "BTCUSD"
+    elif "XAU" in sym_raw or "GOLD" in sym_raw:
+        sym = "XAUUSD"
+    else:
+        raise HTTPException(status_code=400, detail="symbol must be XAUUSD|BTCUSD|ALL")
+    paused = bool(body.get("paused", False))
+    db = target_app.state.db
+    db.set_entries_paused(paused, symbol=sym)
+    return {
+        "ok": True,
+        "symbol": sym or "ALL",
+        "paused": paused,
+        "entries_paused": db.entries_paused(),
+        "entries_paused_xau": db.entries_paused("XAUUSD"),
+        "entries_paused_btc": db.entries_paused("BTCUSD"),
+    }
+
+
 @router.post("/api/rules")
 def ui_rules(body: dict, request: Request = None):
     if request is not None:
@@ -412,6 +439,14 @@ def ui_close_position(req: ClosePositionRequest, request: Request = None) -> dic
     return {"ok": True, "proposal_id": pid, "ticket": req.ticket}
 
 
+def _dump_obj(obj) -> dict:
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump()
+    if isinstance(obj, dict):
+        return dict(obj)
+    return dict(vars(obj))
+
+
 @router.get("/api/state")
 def ui_state(request: Request = None):
     target_app = _get_app(request)
@@ -419,7 +454,7 @@ def ui_state(request: Request = None):
     hb, age = None, None
     if latest is not None:
         age = round(time.time() - latest[0], 1)
-        hb = latest[1].model_dump()
+        hb = _dump_obj(latest[1])
     proposal = target_app.state.db.active_proposal()
     ai_on = target_app.state.db.ai_enabled()
     from app.config import settings
@@ -445,13 +480,13 @@ def ui_state(request: Request = None):
     latest_hbs = getattr(target_app.state, "latest_heartbeats", {})
     now = time.time()
     for sym, (ts, h) in latest_hbs.items():
-        h_dict = h.model_dump()
+        h_dict = _dump_obj(h)
         hbs_dict[sym] = {
             "age_s": round(now - ts, 1),
             "heartbeat": h_dict,
         }
-        for pos in h.positions:
-            p_dict = pos.model_dump()
+        for pos in (getattr(h, "positions", None) or []):
+            p_dict = _dump_obj(pos)
             if not p_dict.get("open_time") and p_dict.get("ticket"):
                 t_ts = target_app.state.db.get_open_trade_ts(p_dict["ticket"])
                 if t_ts:
@@ -476,6 +511,9 @@ def ui_state(request: Request = None):
             "market_status": market_statuses,
             "pending_switch": target_app.state.pending_switch,
             "mode": target_app.state.db.exec_mode(),
+            "entries_paused": target_app.state.db.entries_paused(),
+            "entries_paused_xau": target_app.state.db.entries_paused("XAUUSD"),
+            "entries_paused_btc": target_app.state.db.entries_paused("BTCUSD"),
             "adaptive_tier": adaptive_info,
             "rules": {"entry_mode": target_app.state.db.entry_mode(),
                       "dynamic_strategy": target_app.state.db.dynamic_strategy(),

@@ -461,6 +461,17 @@ public:
       return ok;
      }
 
+   void ConfigureBrokerFillingMode()
+     {
+      long filling = SymbolInfoInteger(_Symbol, SYMBOL_FILLING_MODE);
+      if((filling & SYMBOL_FILLING_FOK) != 0)
+         m_trade.SetTypeFilling(ORDER_FILLING_FOK);
+      else if((filling & SYMBOL_FILLING_IOC) != 0)
+         m_trade.SetTypeFilling(ORDER_FILLING_IOC);
+      else
+         m_trade.SetTypeFilling(ORDER_FILLING_RETURN);
+     }
+
    void Init(CRiskManager *risk, long magic, bool pyramid, int maxPos,
              double addAtr, double firstAddAtr, double targetPct, double stopAtrMult,
              double trailLockPct, double trailActivateR,
@@ -475,6 +486,7 @@ public:
       m_isModelA = false;
       m_isModelB = false;
       m_trade.SetExpertMagicNumber(magic);
+      ConfigureBrokerFillingMode();
       m_ratios[0] = 1.0; m_ratios[1] = 0.7; m_ratios[2] = 0.4;
       m_enableTwinOrders = true;
       m_bankerTpRatioR = 1.0;
@@ -516,7 +528,7 @@ public:
       m_plExitSrAddsOnly = true;
       m_plExitSrH4Only = true;
       m_plExitSrM15Ext = true;
-      m_srM15ExtMinAtr = 1.50;
+      m_srM15ExtMinAtr = 2.50;
       m_plExitHalfHarvest = true;
       m_plExitHalfBe = false;
       m_plExitTrendTrail = false;

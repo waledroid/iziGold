@@ -273,6 +273,35 @@ body {
   color: #34d399;
   border: 1px solid rgba(16, 185, 129, 0.4);
 }
+.aht-pause-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.aht-pause-btn:hover {
+  background: rgba(16, 185, 129, 0.26);
+}
+.aht-pause-btn.is-paused {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.aht-pause-btn.is-paused:hover {
+  background: rgba(245, 158, 11, 0.32);
+}
 
 /* --- 3. Zero-Scroll Cockpit Stage (Edge-to-Edge Vertical Shift: Chart <-> Ledger) --- */
 .cockpit-stage {

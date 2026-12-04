@@ -193,11 +193,43 @@ public:
       return (int)GlobalVariableGet(ExpoKey());
      }
    double RiskPct()             { return m_riskPct; }
+   // Canonical NY+7 (EET UTC+2 winter / EEST UTC+3 summer) reference clock derived
+   // from TimeGMT() so trading windows (04-22) and daily pre-break flatten (23:54)
+   // stay aligned to Gold's real global market hours on ANY broker (e.g. Exness UTC+0
+   // as well as IC Markets UTC+2/+3). Falls back to TimeCurrent() in Strategy Tester.
+   static bool IsUsDstUtc(datetime gmt)
+     {
+      MqlDateTime d; TimeToStruct(gmt, d);
+      if(d.mon < 3 || d.mon > 11) return false;
+      if(d.mon > 3 && d.mon < 11) return true;
+      // Compute day-of-month of the 1st Sunday in this month
+      int firstDow = (d.day_of_week - ((d.day - 1) % 7) + 7) % 7;
+      int firstSun = (firstDow == 0) ? 1 : (8 - firstDow);
+      if(d.mon == 3)
+        {
+         int secondSun = firstSun + 7;
+         return (d.day > secondSun) || (d.day == secondSun && d.hour >= 2);
+        }
+      // November: DST ends 1st Sunday 02:00 UTC
+      return (d.day < firstSun) || (d.day == firstSun && d.hour < 2);
+     }
+
+   datetime ReferenceServerNow()
+     {
+      if(MQLInfoInteger(MQL_TESTER))
+         return TimeCurrent();
+      datetime gmt = TimeGMT();
+      if(gmt <= 0)
+         return TimeCurrent();
+      int refOffsetH = IsUsDstUtc(gmt) ? 3 : 2;
+      return gmt + refOffsetH * 3600;
+     }
+
    bool   IsWeekendClosed()
      {
       bool isCrypto = (StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "ETH") >= 0);
       if(isCrypto) return false;
-      MqlDateTime dt; TimeToStruct(TimeCurrent(), dt);
+      MqlDateTime dt; TimeToStruct(ReferenceServerNow(), dt);
       return (dt.day_of_week == 6 || (dt.day_of_week == 0 && dt.hour < 23));
      }
 
@@ -207,7 +239,7 @@ public:
       if(isCrypto) return true; // Crypto has NO trading window limitation -- 24/7 anytime!
       if(IsWeekendClosed()) return false;
       if(m_winStart == 0 && m_winEnd >= 24) return true;
-      MqlDateTime dt; TimeToStruct(TimeCurrent(), dt);
+      MqlDateTime dt; TimeToStruct(ReferenceServerNow(), dt);
       return dt.hour >= m_winStart && dt.hour < m_winEnd;
      }
 
@@ -308,9 +340,12 @@ public:
    bool   ExposureSpent()   { return (m_maxExpoMin > 0 && GlobalVariableGet(ExpoKey()) >= m_maxExpoMin); }
    long   EffectiveMaxSpread()
      {
-      return (StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "ETH") >= 0)
-             ? (long)MathMax((double)m_maxSpread, 5000.0)
-             : (long)m_maxSpread;
+      // Normalize point limits across 2-digit (_Point=0.01) and 3-digit (_Point=0.001, e.g. Exness Gold) brokers
+      double digitScale = (_Digits >= 3) ? MathPow(10.0, (double)(_Digits - 2)) : 1.0;
+      double baseMax = (StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "ETH") >= 0)
+                       ? MathMax((double)m_maxSpread, 5000.0)
+                       : (double)m_maxSpread;
+      return (long)MathRound(baseMax * digitScale);
      }
    // Current drawdown from the equity high-water mark, in % (0 when no HWM).
    double DrawdownPct()
@@ -471,7 +506,7 @@ public:
       if(DailyLossBreached())                          { why = StringFormat("daily loss limit (-$%.0f / -$%.0f limit)", DailyLossUsedUsd(), DailyLossThresholdUsd()); return false; }
       if(!newsOverride && NewsBlackout())              { why = "news blackout"; return false; }
       long spread = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
-      long maxSpr = (StringFind(_Symbol, "BTC") >= 0 || StringFind(_Symbol, "ETH") >= 0) ? (long)MathMax((double)m_maxSpread, 5000.0) : (long)m_maxSpread;
+      long maxSpr = EffectiveMaxSpread();
       if(spread > maxSpr)                              { why = StringFormat("spread too wide (%d > %d pts max)", spread, maxSpr); return false; }
       if(!TrendOK())                                   { why = StringFormat("ADX below threshold (%.1f < %.1f)", GetCurrentAdx(), m_adxThreshold); return false; }
       return true;

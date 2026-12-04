@@ -90,7 +90,7 @@ input bool           EnableContinuationReentry = true; // re-enter when trend re
 input bool           EnableSrExit              = true; // exit trade when approaching/touching opposing S/R wall in profit
 input double         SrExitRoomAtr             = 0.3;  // exit distance to opposing S/R wall (x ATR)
 input double         SrExitMinProfitR          = 0.3;  // min profit advance in R before S/R exit activates (requires 0.3R profit before wall exit fires)
-input double         SrM15ExtMinAtr            = 1.50; // min trade advance (x ATR) before entering 0.30 ATR of M15 S/R wall to arm rejection exit
+input double         SrM15ExtMinAtr            = 2.50; // min trade advance (x ATR) before entering 0.30 ATR of M15 S/R wall to arm rejection exit
 input double         SrClearanceMaxChaseAtr    = 2.00; // Stage 4.1 S/R & VA clearance max chase (x ATR) from HalfTrend flip price (0 = off)
 
 input string ActiveStrategy = "iziGold15"; // which registered strategy trades
@@ -240,7 +240,12 @@ CSrZoneSet     g_srZones;   // shared by every lane: zones are not lane-specific
 CSrBoxes       g_srBoxes;
 string         g_lastGateStatus  = "";
 bool           g_lastGateBlocked = false;
+string         g_lastVpEnergyTag = "";
 datetime       g_lastWinDrawBar  = 0;
+datetime       g_lastVpDrawnBar  = 0;
+ulong          g_lastManageMs    = 0;
+ulong          g_lastContEntryMs = 0;
+ulong          g_lastVisualMs    = 0;
 
 // TradeManager's ATR must be the ACTIVE LANE's trade-TF ATR, not the EA's
 // TradeTimeframe (2026-09-01, owner: "the adds are too quick for m15"): with
@@ -496,13 +501,18 @@ void SetGateStatus(string status, bool blocked)
 
 void UpdateChartVisuals(bool forceVp = false)
   {
+   ulong nowMs = GetTickCount64();
+   if(!forceVp && g_lastVisualMs > 0 && (nowMs - g_lastVisualMs) < 900)
+      return;
+   g_lastVisualMs = nowMs;
+
    CStrategy *active = g_registry.Active();
    ENUM_SIGNAL waveDir = (active != NULL) ? active.TrendDirection() : SIGNAL_NONE;
 
-   // 1. Subtle 04:00 / 22:00 trading window vertical lines
+   // 1. Subtle 04:00 / 22:00 trading window vertical lines (redraws only on new bar)
    DrawTradingWindowMarkers();
 
-   // 2. Snapshot-synced Volume Profile (rails always visible when Stage 7 VP enabled; compact far-right histogram)
+   // 2. Snapshot-synced Volume Profile — only redraw chart objects on new closed bar or explicit force
    g_entryPipeline.m_stage7.RefreshSnapshot();
    SVpSnapshot vpSnap;
    vpSnap.Reset();
@@ -510,10 +520,20 @@ void UpdateChartVisuals(bool forceVp = false)
    bool vpStageOn = g_entryPipeline.m_stage7.IsEnabled();
    bool drawRails = ShowVpRails && vpStageOn && hasVp;
    bool drawHist  = ShowVolumeProfile && hasVp && (vpStageOn || g_entryPipeline.m_stage7.ShouldDrawChart());
+   datetime vpBar = iTime(_Symbol, PERIOD_M15, 1);
    if(drawRails || drawHist)
-      g_volumeProfile.DrawFromSnapshot(vpSnap, waveDir, drawRails, drawHist, forceVp);
-   else
+     {
+      if(forceVp || vpBar != g_lastVpDrawnBar)
+        {
+         g_volumeProfile.DrawFromSnapshot(vpSnap, waveDir, drawRails, drawHist, forceVp);
+         g_lastVpDrawnBar = vpBar;
+        }
+     }
+   else if(g_lastVpDrawnBar != 0 || forceVp)
+     {
       g_volumeProfile.Clear();
+      g_lastVpDrawnBar = 0;
+     }
 
    // 3. Live basket telemetry -> dynamic TradeBox SL/BE/TRAIL + live ±R/$ badge + HUD
    int openCount = g_trades.OpenCount();
@@ -584,6 +604,7 @@ void UpdateChartVisuals(bool forceVp = false)
          vpEnergyTag = vpHb ? "EXTREME" : CStage7VolumeProfile::EnergyToString(vpE);
         }
      }
+   g_lastVpEnergyTag = vpEnergyTag;
 
    g_hud.Render(laneId, execStr, entryStr, g_isTradingChart, g_agentPaused,
                 g_risk.InTradingWindow(), g_risk.WinStartHour(), g_risk.WinEndHour(),
@@ -608,6 +629,8 @@ int OnInit()
       g_alerts.Notify("XauAssistant: AUTO on LIVE account blocked (AllowLiveTrading=false)");
       return INIT_FAILED;
      }
+   if(AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+      Print("XauAssistant: ⚠️ WARNING — Account is NOT in Hedging mode! Wide Banker pyramiding requires a Hedging MT5 account.");
    ClaimOwnership();   // newest attachment wins; any older instance steps down
    g_execMode = ExecutionMode;
    g_entryMode = EntryMode;
@@ -892,6 +915,8 @@ void CheckContinuousEntry()
       if(why != "") SetGateStatus(why, true);
       return;
      }
+   // Pre-entry gates are now clear — drop any stale paused/spread/window block from the HUD.
+   if(g_lastGateBlocked) SetGateStatus("", false);
 
    double adxNow = g_risk.GetCurrentAdx();
    UpdateWaveEngine(atrVal);
@@ -1046,22 +1071,34 @@ void OnTick()
    datetime bar = iTime(_Symbol, barTf, 0);
    if(bar == 0 || bar == g_lastBar)
      {
-      // Intra-bar tick: manage open positions in real time (internal SLs, pyramid adds, banker harvest)
+      // Intra-bar tick: manage open positions (throttled to <= 4 Hz to prevent tick-storm CPU burn)
+      ulong tickMs = GetTickCount64();
       if(g_isTradingChart && g_trades.OpenCount() > 0 && active != NULL)
         {
-         double atrVal = GetSafeAtr();
-         if(atrVal > 0.0)
+         if(g_lastGateBlocked) SetGateStatus("", false);
+         if(g_lastManageMs == 0 || (tickMs - g_lastManageMs) >= 250)
            {
-            ENUM_SIGNAL bDir = g_trades.BasketDirection();
-            SyncLiveVpGuard(bDir);
-            g_trades.SetAddsAllowed(active.AllowsAdds());
-            g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
-            g_trades.Manage(atrVal, active.ConditionStillTrue(bDir), g_risk.GetCurrentAdx(), active.EmaConfirmed(), active.GetEma21(1));
+            g_lastManageMs = tickMs;
+            double atrVal = GetSafeAtr();
+            if(atrVal > 0.0)
+              {
+               ENUM_SIGNAL bDir = g_trades.BasketDirection();
+               SyncLiveVpGuard(bDir);
+               g_trades.SetAddsAllowed(active.AllowsAdds());
+               g_trades.SetTradeModel(active.IsPyramidModel(), active.IsFakeEntry());
+               g_trades.Manage(atrVal, active.ConditionStillTrue(bDir), g_risk.GetCurrentAdx(), active.EmaConfirmed(), active.GetEma21(1));
+              }
            }
         }
-      // Intra-bar tick: evaluate continuous entry / S/R block clearance immediately without waiting for candle close
+      // Intra-bar tick: evaluate continuous entry / S/R block clearance (throttled to <= 2 Hz)
       if(g_isTradingChart && g_execMode == EXEC_AUTO && !g_agentPaused && g_trades.OpenCount() == 0)
-         CheckContinuousEntry();
+        {
+         if(g_lastContEntryMs == 0 || (tickMs - g_lastContEntryMs) >= 500)
+           {
+            g_lastContEntryMs = tickMs;
+            CheckContinuousEntry();
+           }
+        }
       return;
      }
    g_lastBar = bar;
@@ -1085,7 +1122,7 @@ void FlattenBeforeBreak()
   {
    if(FlattenBeforeBreakMin <= 0) return;
    if(g_trades.OpenCount() == 0) return;
-   MqlDateTime dt; TimeToStruct(TimeCurrent(), dt);
+   MqlDateTime dt; TimeToStruct(g_risk.ReferenceServerNow(), dt);
    if(dt.hour != 23 || dt.min < 59 - FlattenBeforeBreakMin) return;
    datetime day = TimeCurrent() - (TimeCurrent() % 86400);
    if(day == g_lastFlattenDay) return;
@@ -1154,14 +1191,18 @@ void OnTimer()
    // Live 1s HUD, dynamic TradeBox SL/BE/TRAIL & ±R/$ badge, and VP rail refresh
    UpdateChartVisuals(false);
 
-   // Continuous housekeeping:
+   // Continuous housekeeping (every 10s; S/R boxes already redraw on new M15 bars in ProcessBar):
    static datetime g_lastHousekeepingTime = 0;
+   static datetime g_lastEnsurePaintTime  = 0;
    datetime nowHb = TimeCurrent();
-   if(nowHb - g_lastHousekeepingTime >= 5)
+   if(nowHb - g_lastHousekeepingTime >= 10)
      {
       g_lastHousekeepingTime = nowHb;
-      g_srBoxes.Redraw();
-      if(g_registry.Active() != NULL) g_registry.Active().EnsurePainted();
+      if(nowHb - g_lastEnsurePaintTime >= 30)
+        {
+         g_lastEnsurePaintTime = nowHb;
+         if(g_registry.Active() != NULL) g_registry.Active().EnsurePainted();
+        }
       if(g_isTradingChart && g_execMode == EXEC_AUTO && g_registry.Active() != NULL)
         {
          ENUM_SIGNAL cDir = g_trades.BasketDirection();
@@ -1252,7 +1293,7 @@ void OnTimer()
            }
          if(!btcRunning)
            {
-            string btcCandidates[] = {BtcPreferredSymbol, "BTCUSD", "BTCUSDT", "BTCUSD.a", "BTCUSDm", "BTCUSDto"};
+            string btcCandidates[] = {BtcPreferredSymbol, "BTCUSD", "BTCUSDm", "BTCUSDc", "BTCUSD.raw", "BTCUSD.r", "BTCUSDT", "BTCUSD.a", "BTCUSDto"};
             string btcSym = "";
             bool is_custom = false;
             for(int i = 0; i < ArraySize(btcCandidates); i++)
@@ -1324,7 +1365,7 @@ void OnTimer()
            }
          if(!xauRunning)
            {
-            string xauCandidates[] = {"XAUUSD", "GOLD", "XAUUSD.a", "XAUUSDm", "XAUUSDto"};
+            string xauCandidates[] = {"XAUUSD", "XAUUSDm", "XAUUSDc", "XAUUSD.raw", "XAUUSD.r", "GOLD", "XAUUSD.a", "XAUUSDto"};
             string xauSym = "";
             bool is_custom = false;
             for(int i = 0; i < ArraySize(xauCandidates); i++)
@@ -1398,7 +1439,9 @@ void OnTimer()
                                    runtimeProfitTargetPct, runtimeWinStart,
                                    runtimeWinEnd, runtimeMaxExpoMin,
                                    g_risk.DailyLossUsedPct(), g_risk.BrakeResetToday(),
-                                   g_news.UpcomingJson(), NewsBlackoutMin);
+                                   g_news.UpcomingJson(), NewsBlackoutMin,
+                                   g_wave.PhaseTag(), g_lastGateStatus,
+                                   g_lastGateBlocked, g_lastVpEnergyTag);
     g_risk.ApplyRuntimeConfig(runtimeRiskPct, runtimeMaxDdPct,
                               runtimeWinStart, runtimeWinEnd, runtimeMaxExpoMin);
     g_trades.SetProfitTargetPct(runtimeProfitTargetPct);
@@ -1408,6 +1451,11 @@ void OnTimer()
        g_agentPaused = entriesPausedResp;
        Print("XauAssistant: agent governor -> ",
              (g_agentPaused ? "new entries PAUSED" : "new entries ACTIVE"));
+       if(!g_agentPaused && g_lastGateBlocked)
+         {
+          SetGateStatus("", false);
+          UpdateChartVisuals(false);
+         }
       }
     // Service-authoritative heartbeat interval: re-arm only on a real change
     // so a 1 s beat does not churn the timer every tick.
@@ -1901,7 +1949,10 @@ void ProcessBar(bool isColdStart = false)
         {
          // Do NOT call active.OnEntryRejected(sig) here: keeping m_fired=true prevents a flip
          // refused during a closed window (e.g. 01:15) from firing blindly hours later at 04:00.
-         // When the window reopens, CWaveEngine + Stage 4.2 PULLBACK decide if the wave is still healthy.
+         // Exception: a transient spread spike (e.g. 15:30 news tick) defers into Stage 4.1
+         // so the EA retries as soon as spread normalizes (bounded by SrClearanceMaxChaseAtr).
+         if(StringFind(gateWhy, "spread too wide") >= 0 && active != NULL)
+            active.MarkVpDeferred(sig);
          refusalReason = gateWhy;
         }
       if(preGatesOk && !opened && (sig == SIGNAL_BUY || sig == SIGNAL_SELL) && g_trades.BasketDirection() != sig && refusalReason == "")

@@ -237,3 +237,63 @@ def test_analyze_refused_signal_stores_refusal_and_reports(client, analyze_paylo
     assert "S/R WALL: H4 resistance" in sent_msgs[0]
     # Refused signal must NOT create a manual proposal
     assert app.state.db.pending_proposal() is None
+
+
+def test_api_state_exposes_per_asset_pause_and_handles_namespace_positions(client):
+    """Regression: /api/state must expose entries_paused_xau/btc and never 500
+    if a SimpleNamespace position lands in latest_heartbeats."""
+    import time, types
+    app = client.app
+    app.state.db.set_entries_paused(True, symbol="XAUUSD")
+    app.state.db.set_entries_paused(False, symbol="BTCUSD")
+    fake_pos = types.SimpleNamespace(
+        ticket=999, direction="SELL", lots=0.03,
+        open_price=50500.0, sl=51000.0, profit=12.5, symbol="BTCUSD",
+    )
+    fake_hb = types.SimpleNamespace(
+        symbol="BTCUSD", equity=4400.0, balance=4400.0,
+        floating_pl=12.5, positions=[fake_pos],
+    )
+    app.state.latest_heartbeats = {"BTCUSD": (time.time(), fake_hb)}
+    app.state.latest_heartbeat = (time.time(), fake_hb)
+
+    r = client.get("/api/state")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["entries_paused"] is False
+    assert body["entries_paused_xau"] is True
+    assert body["entries_paused_btc"] is False
+    assert any(p.get("ticket") == 999 for p in body["all_positions"])
+
+
+def test_api_pause_and_heartbeat_hud_telemetry(client):
+    """POST /api/pause toggles per-asset pause flags; /heartbeat propagates
+    wave_phase/gate_status/vp_energy into /api/state and miniapp live_snapshot."""
+    from app.miniapp_actions import live_snapshot
+
+    r1 = client.post("/api/pause", json={"symbol": "XAUUSD", "paused": True})
+    assert r1.status_code == 200
+    assert r1.json()["entries_paused_xau"] is True
+    assert r1.json()["entries_paused_btc"] is False
+
+    r2 = client.post("/api/pause", json={"symbol": "XAUUSD", "paused": False})
+    assert r2.status_code == 200
+    assert r2.json()["entries_paused_xau"] is False
+
+    hb = client.post("/heartbeat", json={
+        "symbol": "BTCUSD", "equity": 4500.0, "balance": 4500.0,
+        "floating_pl": 0.0, "active_strategy": "iziBit15",
+        "wave_phase": "EXPANSION", "gate_status": "",
+        "gate_blocked": False, "vp_energy": "HIGH",
+    })
+    assert hb.status_code == 200
+    st = client.get("/api/state").json()
+    btc_hb = st["heartbeats"]["BTCUSD"]["heartbeat"]
+    assert btc_hb["wave_phase"] == "EXPANSION"
+    assert btc_hb["vp_energy"] == "HIGH"
+    assert btc_hb["gate_blocked"] is False
+
+    snap = live_snapshot(client.app, "BTCUSD")
+    assert snap["wave_phase"] == "EXPANSION"
+    assert snap["vp_energy"] == "HIGH"
+    assert snap["entries_paused"] is False

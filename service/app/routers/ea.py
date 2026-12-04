@@ -266,6 +266,8 @@ def health():
 
 @router.post("/analyze", response_model=AnalyzeResponse)
 def analyze(req: AnalyzeRequest):
+    from app.config import canonical_symbol
+    req.symbol = canonical_symbol(req.symbol, req.strategy_id)
     app = _get_app()
     app.state.last_candles = req.candles
     if not hasattr(app.state, "candles_by_series"):
@@ -370,8 +372,12 @@ def analyze(req: AnalyzeRequest):
 
 @router.post("/heartbeat", response_model=HeartbeatResponse)
 async def heartbeat(hb: HeartbeatRequest):
+    from app.config import canonical_symbol
     app = _get_app()
-    sym = hb.symbol or "XAUUSD"
+    sym = canonical_symbol(hb.symbol, hb.active_strategy)
+    hb.symbol = sym
+    for p in (hb.positions or []):
+        p.symbol = canonical_symbol(getattr(p, "symbol", "") or sym, hb.active_strategy)
     if not hb.positions:
         hb.floating_pl = 0.0
     else:
@@ -673,8 +679,9 @@ async def last_close_ticket(symbol: str | None = None):
     Excludes any close rows that mistakenly recorded an open/add order/position ticket
     so position-ticket IDs never poison the MT5 deal-ticket reconciler watermark.
     """
+    from app.config import canonical_symbol
     app = _get_app()
-    sym = (symbol or "").strip().upper()
+    sym = canonical_symbol(symbol) if (symbol or "").strip() else ""
     if sym:
         row = app.state.db.conn.execute(
             "SELECT MAX(ticket) FROM trades WHERE event='close' AND ticket>0 "
@@ -692,9 +699,11 @@ async def last_close_ticket(symbol: str | None = None):
 
 @router.post("/trade-event")
 async def trade_event(ev: TradeEventRequest):
+    from app.config import canonical_symbol
     app = _get_app()
     now_ts = int(time.time())
-    ev_sym = ev.symbol or "XAUUSD"
+    ev_sym = canonical_symbol(ev.symbol, ev.strategy_id)
+    ev.symbol = ev_sym
 
     # 1. Closed deal deduplication by unique closing deal ticket
     if ev.event == "close" and ev.ticket:
