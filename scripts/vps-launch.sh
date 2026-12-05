@@ -16,7 +16,7 @@ LOG_TARGET=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    start|stop|restart|status|logs|watchdog|install-watchdog)
+    start|stop|restart|status|logs|update|install-systemd|watchdog|install-watchdog|_run-mt5|_run-feed)
       CMD="$1"
       shift
       if [[ "$CMD" == "logs" && $# -gt 0 && "${1:0:1}" != "-" ]]; then
@@ -42,8 +42,10 @@ Commands:
   restart        Stop then start all services
   status            Show process status and live /health + /healthz checks
   logs [name]       Tail logs (main|miniapp|relay|ngrok|mt5|feed, or all if omitted)
-  watchdog          Check health and auto-restart any crashed service(s)
-  install-watchdog  Install idempotent cron jobs (2m watchdog + daily DB backup)
+  update            Backup DB, git pull --ff-only, and selectively restart changed services
+  install-systemd   Install & enable rootless systemd --user units + daily backup timer (replaces cron)
+  watchdog          Legacy nohup health check (unneeded once systemd --user is installed)
+  install-watchdog  Legacy cron watchdog installer (use install-systemd instead)
 
 Flags:
   --skip-mt5     Do not start Wine MT5 terminal or MT5 feed bridge
@@ -200,13 +202,29 @@ sync_ea_binary() {
   fi
 }
 
+SYSTEMD_USER_DIR="$HOME/.config/systemd/user"
+
+use_systemd() {
+  [[ -f "$SYSTEMD_USER_DIR/izigold-main.service" ]] && command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1
+}
+
 cmd_status() {
-  local branch
+  local branch mgr="nohup"
   branch="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
-  echo "=== iziGold VPS Status (branch: $branch) ==="
-  local name pid
+  if use_systemd; then mgr="systemd --user"; fi
+  echo "=== iziGold VPS Status (branch: $branch | manager: $mgr) ==="
+  local name pid unit_st
   for name in main miniapp relay ngrok mt5 feed; do
-    if is_running "$name"; then
+    if use_systemd && [[ -f "$SYSTEMD_USER_DIR/izigold-${name}.service" ]]; then
+      unit_st="$(systemctl --user is-active "izigold-${name}.service" 2>/dev/null || true)"
+      pid="$(systemctl --user show -p MainPID --value "izigold-${name}.service" 2>/dev/null || true)"
+      if [[ "$unit_st" == "active" ]]; then
+        [[ -z "$pid" || "$pid" == "0" ]] && pid="$(get_pid_label "$name" || true)"
+        printf "  %-8s UP   (PID %s | systemd)\n" "$name" "${pid:-?}"
+      else
+        printf "  %-8s DOWN (%s)\n" "$name" "${unit_st:-inactive}"
+      fi
+    elif is_running "$name"; then
       pid="$(get_pid_label "$name" || true)"
       printf "  %-8s UP   (PID %s)\n" "$name" "${pid:-?}"
     else
@@ -229,6 +247,15 @@ cmd_status() {
 
 cmd_stop() {
   echo "==> Stopping iziGold VPS stack..."
+  if use_systemd; then
+    for name in feed mt5 ngrok relay miniapp main; do
+      if [[ -f "$SYSTEMD_USER_DIR/izigold-${name}.service" ]]; then
+        systemctl --user stop "izigold-${name}.service" 2>/dev/null || true
+      fi
+    done
+    echo "All systemd --user services stopped."
+    return 0
+  fi
   stop_by_pidfile feed
   pkill -f "mt5_feed\.py" 2>/dev/null || true
 
@@ -253,6 +280,29 @@ cmd_stop() {
 }
 
 cmd_start() {
+  if use_systemd; then
+    local units=(izigold-main.service izigold-miniapp.service izigold-relay.service)
+    [[ -f "$SYSTEMD_USER_DIR/izigold-ngrok.service" ]] && units+=(izigold-ngrok.service)
+    if [[ "$SKIP_MT5" -eq 0 ]]; then
+      [[ -f "$SYSTEMD_USER_DIR/izigold-mt5.service" ]] && units+=(izigold-mt5.service)
+      [[ -f "$SYSTEMD_USER_DIR/izigold-feed.service" ]] && units+=(izigold-feed.service)
+    fi
+    if [[ "$RESTART_MT5" -eq 1 && "$SKIP_MT5" -eq 0 ]]; then
+      systemctl --user restart izigold-mt5.service izigold-feed.service 2>/dev/null || true
+    fi
+    systemctl --user start "${units[@]}"
+    for _ in $(seq 1 15); do
+      if curl -fsS http://127.0.0.1:9000/health >/dev/null 2>&1 && \
+         curl -fsS "http://127.0.0.1:${MINIAPP_PORT}/healthz" >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.5
+    done
+    echo ""
+    cmd_status
+    return 0
+  fi
+
   local branch
   branch="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
   if [[ "$branch" != "vps" ]]; then
@@ -400,6 +450,12 @@ cmd_start() {
 }
 
 cmd_logs() {
+  if use_systemd; then
+    if [[ -n "$LOG_TARGET" ]]; then
+      exec journalctl --user -u "izigold-${LOG_TARGET}.service" -n 80 -f
+    fi
+    exec journalctl --user -u "izigold-*.service" -n 80 -f
+  fi
   if [[ -n "$LOG_TARGET" ]]; then
     local f="$RUN_DIR/vps-${LOG_TARGET}.log"
     if [[ ! -f "$f" ]]; then
@@ -409,6 +465,280 @@ cmd_logs() {
     exec tail -f "$f"
   fi
   exec tail -f "$RUN_DIR"/vps-*.log
+}
+
+cmd_run_mt5() {
+  local mt5_exe
+  mt5_exe="$(detect_mt5_exe || true)"
+  if [[ -z "$mt5_exe" ]]; then
+    echo "ERROR: terminal64.exe not found in $WINEPREFIX" >&2
+    exit 1
+  fi
+  sync_ea_binary "$mt5_exe"
+  local mt5_ini_win
+  mt5_ini_win="Z:$(printf '%s' "$ROOT/scripts/mt5-start.ini" | tr '/' '\\')"
+  exec env DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
+    /usr/bin/wine "$mt5_exe" /portable "/config:$mt5_ini_win"
+}
+
+cmd_run_feed() {
+  local wine_py
+  wine_py="$(detect_wine_python || true)"
+  if [[ -z "$wine_py" ]]; then
+    echo "ERROR: Windows Python not found in $WINEPREFIX" >&2
+    exit 1
+  fi
+  local feed_win
+  feed_win="Z:$(printf '%s' "$ROOT/bridge/mt5_feed.py" | tr '/' '\\')"
+  exec env DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
+    /usr/bin/wine "$wine_py" "$feed_win"
+}
+
+cmd_install_systemd() {
+  if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user status >/dev/null 2>&1; then
+    echo "ERROR: systemctl --user is not available in this session." >&2
+    exit 1
+  fi
+  mkdir -p "$SYSTEMD_USER_DIR"
+
+  cat > "$SYSTEMD_USER_DIR/izigold-main.service" <<EOF
+[Unit]
+Description=iziGold Main Trading Service (FastAPI :9000 + Telegram)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT/service
+EnvironmentFile=$ROOT/service/.env
+ExecStart=$ROOT/service/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 9000 --no-access-log
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+
+  cat > "$SYSTEMD_USER_DIR/izigold-miniapp.service" <<EOF
+[Unit]
+Description=iziGold Telegram Mini-App Service (FastAPI :$MINIAPP_PORT)
+After=network-online.target izigold-main.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT/service
+EnvironmentFile=$ROOT/service/.env
+ExecStart=$ROOT/service/.venv/bin/uvicorn app.miniapp:app --host 127.0.0.1 --port $MINIAPP_PORT --no-access-log
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+
+  cat > "$SYSTEMD_USER_DIR/izigold-relay.service" <<EOF
+[Unit]
+Description=iziGold MT5 Host File Relay
+After=izigold-main.service
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT
+ExecStart=$ROOT/service/.venv/bin/python $ROOT/scripts/mt5_relay.py --prefix $WINEPREFIX --service http://127.0.0.1:9000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+
+  local ngrok_bin=""
+  ngrok_bin="$(detect_ngrok || true)"
+  if [[ -n "$ngrok_bin" && -n "${NGROK_DOMAIN:-}" && -n "${NGROK_AUTHTOKEN:-}" ]]; then
+    cat > "$SYSTEMD_USER_DIR/izigold-ngrok.service" <<EOF
+[Unit]
+Description=iziGold Mini-App ngrok Tunnel
+After=network-online.target izigold-miniapp.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=$ROOT/service/.env
+ExecStart=$ngrok_bin http --url=$NGROK_DOMAIN --inspect=false http://127.0.0.1:$MINIAPP_PORT
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+  fi
+
+  if detect_mt5_exe >/dev/null 2>&1; then
+    cat > "$SYSTEMD_USER_DIR/izigold-mt5.service" <<EOF
+[Unit]
+Description=iziGold MetaTrader 5 Terminal (Wine)
+After=izigold-main.service izigold-relay.service
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT
+Environment=DISPLAY=$DISP
+Environment=WINEPREFIX=$WINEPREFIX
+ExecStart=/bin/bash $ROOT/scripts/vps-launch.sh _run-mt5
+ExecStop=/bin/bash $ROOT/scripts/stop-mt5.sh
+KillMode=process
+TimeoutStopSec=20
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+  fi
+
+  if detect_wine_python >/dev/null 2>&1; then
+    cat > "$SYSTEMD_USER_DIR/izigold-feed.service" <<EOF
+[Unit]
+Description=iziGold MT5 Read-Only Live Feed Bridge
+After=izigold-miniapp.service izigold-mt5.service
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT
+Environment=DISPLAY=$DISP
+Environment=WINEPREFIX=$WINEPREFIX
+ExecStartPre=/bin/sleep 4
+ExecStart=/bin/bash $ROOT/scripts/vps-launch.sh _run-feed
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+  fi
+
+  cat > "$SYSTEMD_USER_DIR/izigold-backup.service" <<EOF
+[Unit]
+Description=iziGold Daily SQLite Backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=$ROOT
+ExecStart=/bin/bash $ROOT/scripts/backup-data.sh
+EOF
+
+  cat > "$SYSTEMD_USER_DIR/izigold-backup.timer" <<EOF
+[Unit]
+Description=Run iziGold Daily SQLite Backup at 03:30
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+  systemctl --user daemon-reload
+  local enable_units=(izigold-main.service izigold-miniapp.service izigold-relay.service izigold-backup.timer)
+  [[ -f "$SYSTEMD_USER_DIR/izigold-ngrok.service" ]] && enable_units+=(izigold-ngrok.service)
+  [[ -f "$SYSTEMD_USER_DIR/izigold-mt5.service" ]] && enable_units+=(izigold-mt5.service)
+  [[ -f "$SYSTEMD_USER_DIR/izigold-feed.service" ]] && enable_units+=(izigold-feed.service)
+  systemctl --user enable "${enable_units[@]}"
+  systemctl --user start izigold-backup.timer
+
+  # Remove legacy cron watchdog & backup entries so cron never conflicts with systemd
+  if command -v crontab >/dev/null 2>&1; then
+    local cur cleaned
+    cur="$(crontab -l 2>/dev/null || true)"
+    cleaned="$(printf '%s\n' "$cur" | grep -v '# izigold-watchdog' | grep -v '# izigold-backup' || true)"
+    if [[ "$cur" != "$cleaned" ]]; then
+      if [[ -n "$cleaned" ]]; then
+        printf '%s\n' "$cleaned" | crontab -
+      else
+        crontab -r 2>/dev/null || true
+      fi
+      echo "Removed legacy izigold cron entries (replaced by systemd --user + izigold-backup.timer)."
+    fi
+  fi
+
+  if command -v loginctl >/dev/null 2>&1; then
+    local ling
+    ling="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || true)"
+    if [[ "$ling" != "yes" ]]; then
+      echo "TIP: enable boot auto-start without login: sudo loginctl enable-linger $(whoami)"
+    fi
+  fi
+  echo "Installed & enabled systemd --user units in $SYSTEMD_USER_DIR."
+}
+
+cmd_update() {
+  echo "==> [1/4] Backing up SQLite database..."
+  bash "$ROOT/scripts/backup-data.sh" || true
+
+  local branch old_head new_head changed
+  branch="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo vps)"
+  old_head="$(git -C "$ROOT" rev-parse HEAD)"
+  echo "==> [2/4] Pulling latest '$branch' from origin..."
+  git -C "$ROOT" pull --ff-only origin "$branch"
+  new_head="$(git -C "$ROOT" rev-parse HEAD)"
+
+  if [[ "$old_head" == "$new_head" ]]; then
+    echo "Already up to date at $(git -C "$ROOT" rev-parse --short HEAD)."
+    cmd_status
+    return 0
+  fi
+
+  changed="$(git -C "$ROOT" diff --name-only "$old_head" "$new_head")"
+  echo "==> [3/4] Changed files:"
+  printf '  %s\n' $changed
+
+  if printf '%s\n' "$changed" | grep -q '^service/requirements\.txt$'; then
+    echo "    requirements.txt changed -> installing Python dependencies..."
+    "$ROOT/service/.venv/bin/pip" install -q -r "$ROOT/service/requirements.txt"
+  fi
+
+  echo "==> [4/4] Applying selective service restarts..."
+  local need_py=0 need_relay=0 need_feed=0 need_mt5=0
+  printf '%s\n' "$changed" | grep -qE '^(service/app/.*\.py|config/.*\.json)$' && need_py=1
+  printf '%s\n' "$changed" | grep -q '^scripts/mt5_relay\.py$' && need_relay=1
+  printf '%s\n' "$changed" | grep -q '^bridge/mt5_feed\.py$' && need_feed=1
+  printf '%s\n' "$changed" | grep -qE '^mt5/(Experts/XauAssistant\.ex5|Templates/XauAssistant\.tpl)$' && need_mt5=1
+
+  if use_systemd; then
+    if [[ "$need_py" -eq 1 ]]; then
+      echo "    Restarting izigold-main & izigold-miniapp..."
+      systemctl --user restart izigold-main.service izigold-miniapp.service
+    fi
+    if [[ "$need_relay" -eq 1 ]]; then
+      echo "    Restarting izigold-relay..."
+      systemctl --user restart izigold-relay.service
+    fi
+    if [[ "$need_mt5" -eq 1 ]]; then
+      echo "    Syncing updated EA & gracefully restarting izigold-mt5..."
+      systemctl --user restart izigold-mt5.service
+    fi
+    if [[ "$need_feed" -eq 1 ]]; then
+      echo "    Restarting izigold-feed..."
+      systemctl --user restart izigold-feed.service
+    fi
+    if [[ "$need_py$need_relay$need_feed$need_mt5" == "0000" ]]; then
+      echo "    Static/docs/test changes only -> 0 restarts needed (live immediately)."
+    fi
+  else
+    if [[ "$need_py$need_relay$need_feed$need_mt5" != "0000" ]]; then
+      cmd_stop
+      cmd_start
+      return 0
+    fi
+  fi
+
+  sleep 2
+  echo ""
+  cmd_status
 }
 
 cmd_watchdog() {
@@ -457,6 +787,10 @@ case "$CMD" in
   restart)          cmd_stop; cmd_start ;;
   status)           cmd_status ;;
   logs)             cmd_logs ;;
+  update)           cmd_update ;;
+  install-systemd)  cmd_install_systemd ;;
+  _run-mt5)         cmd_run_mt5 ;;
+  _run-feed)        cmd_run_feed ;;
   watchdog)         cmd_watchdog ;;
   install-watchdog) cmd_install_watchdog ;;
 esac

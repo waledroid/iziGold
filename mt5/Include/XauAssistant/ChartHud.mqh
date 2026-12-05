@@ -144,7 +144,9 @@ public:
                double maxDailyLossPct,
                bool   newsBlackout,
                string vpEnergyTag = "",
-               string wavePhaseTag = "")
+               string wavePhaseTag = "",
+               bool   weekendClosed = false,
+               bool   connected = true)
      {
       if(!m_enabled) return;
 
@@ -158,6 +160,12 @@ public:
          clr    = C'148,163,184';
          accent = C'100,116,139';
         }
+      else if(!connected)
+        {
+         line   = StringFormat("%s · OFFLINE", lane);
+         clr    = C'248,113,113';
+         accent = C'239,83,80';
+        }
       else if(openCount > 0)
         {
          string signR = (basketR >= 0.0) ? "+" : "";
@@ -168,6 +176,12 @@ public:
                                signR, basketR, signP, MathAbs(basketPnl), slState, vpSfx);
          clr    = (basketPnl >= 0.0) ? C'52,211,153' : C'248,113,113';
          accent = (basketPnl >= 0.0) ? C'38,166,154' : C'239,83,80';
+        }
+      else if(weekendClosed)
+        {
+         line   = StringFormat("%s · WEEKEND CLOSED", lane);
+         clr    = C'148,163,184';
+         accent = C'100,116,139';
         }
       else if(paused)
         {

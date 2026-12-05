@@ -614,7 +614,8 @@ void UpdateChartVisuals(bool forceVp = false)
                 vpStageOn && hasVp, vpSnap.val, vpSnap.poc, vpSnap.vah,
                 g_risk.DrawdownPct(), g_risk.MaxDdPct(),
                 g_risk.DailyLossUsedPct(), g_risk.MaxDailyLossPct(),
-                g_risk.NewsBlackout(), vpEnergyTag, g_wave.PhaseTag());
+                g_risk.NewsBlackout(), vpEnergyTag, g_wave.PhaseTag(),
+                g_risk.IsWeekendClosed(), (TerminalInfoInteger(TERMINAL_CONNECTED) != 0));
   }
 
 // Global-variable-key migration and reconcile-on-reconnect (g_recon) live in
