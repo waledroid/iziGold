@@ -93,6 +93,22 @@ detect_mt5_exe() {
   return 1
 }
 
+detect_wine_bin() {
+  local cand
+  for cand in \
+    /opt/wine-stable/bin/wine \
+    /opt/wine-devel/bin/wine \
+    /opt/wine-staging/bin/wine \
+    "$(command -v wine 2>/dev/null || true)" \
+    /usr/bin/wine; do
+    if [[ -n "$cand" && -x "$cand" ]]; then
+      printf '%s' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
 detect_wine_python() {
   local cand
   for cand in \
@@ -420,7 +436,9 @@ cmd_start() {
       local mt5_ini_win
       mt5_ini_win="Z:$(printf '%s' "$ROOT/scripts/mt5-start.ini" | tr '/' '\\')"
       DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
-        setsid nohup /usr/bin/wine "$mt5_exe" /portable "/config:$mt5_ini_win" \
+        local wine_bin
+        wine_bin="$(detect_wine_bin)"
+        setsid nohup "$wine_bin" "$mt5_exe" /portable "/config:$mt5_ini_win" \
         </dev/null >"$RUN_DIR/vps-mt5.log" 2>&1 &
       echo $! > "$RUN_DIR/vps-mt5.pid"
       echo "  [mt5]     started (PID $(cat "$RUN_DIR/vps-mt5.pid")) on DISPLAY=$DISP"
@@ -438,7 +456,9 @@ cmd_start() {
       local feed_win
       feed_win="Z:$(printf '%s' "$ROOT/bridge/mt5_feed.py" | tr '/' '\\')"
       DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
-        setsid nohup /usr/bin/wine "$wine_py" "$feed_win" \
+        local wine_bin
+        wine_bin="$(detect_wine_bin)"
+        setsid nohup "$wine_bin" "$wine_py" "$feed_win" \
         </dev/null >"$RUN_DIR/vps-feed.log" 2>&1 &
       echo $! > "$RUN_DIR/vps-feed.pid"
       echo "  [feed]    started (PID $(cat "$RUN_DIR/vps-feed.pid"))"
@@ -468,30 +488,40 @@ cmd_logs() {
 }
 
 cmd_run_mt5() {
-  local mt5_exe
+  local mt5_exe wine_bin
   mt5_exe="$(detect_mt5_exe || true)"
   if [[ -z "$mt5_exe" ]]; then
     echo "ERROR: terminal64.exe not found in $WINEPREFIX" >&2
+    exit 1
+  fi
+  wine_bin="$(detect_wine_bin || true)"
+  if [[ -z "$wine_bin" ]]; then
+    echo "ERROR: wine binary not found" >&2
     exit 1
   fi
   sync_ea_binary "$mt5_exe"
   local mt5_ini_win
   mt5_ini_win="Z:$(printf '%s' "$ROOT/scripts/mt5-start.ini" | tr '/' '\\')"
   exec env DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
-    /usr/bin/wine "$mt5_exe" /portable "/config:$mt5_ini_win"
+    "$wine_bin" "$mt5_exe" /portable "/config:$mt5_ini_win"
 }
 
 cmd_run_feed() {
-  local wine_py
+  local wine_py wine_bin
   wine_py="$(detect_wine_python || true)"
   if [[ -z "$wine_py" ]]; then
     echo "ERROR: Windows Python not found in $WINEPREFIX" >&2
     exit 1
   fi
+  wine_bin="$(detect_wine_bin || true)"
+  if [[ -z "$wine_bin" ]]; then
+    echo "ERROR: wine binary not found" >&2
+    exit 1
+  fi
   local feed_win
   feed_win="Z:$(printf '%s' "$ROOT/bridge/mt5_feed.py" | tr '/' '\\')"
   exec env DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
-    /usr/bin/wine "$wine_py" "$feed_win"
+    "$wine_bin" "$wine_py" "$feed_win"
 }
 
 cmd_install_systemd() {

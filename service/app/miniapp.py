@@ -423,7 +423,7 @@ async def live(request: Request, symbol: str = "XAUUSD", _=Depends(require_viewe
         return {"symbol": sym, "ea_connected": False, "unavailable": True, "positions": []}
     is_owner = settings.miniapp_dev_bypass or miniapp_auth.owner_ok(_init_data(request))
     if not is_owner:
-        for k in ("equity", "balance", "floating_pl"):
+        for k in ("equity", "balance", "floating_pl", "pnl_total", "pnl_gold", "pnl_btc"):
             body[k] = None
     body["is_owner"] = bool(is_owner)
     return body
@@ -444,12 +444,18 @@ async def action(request: Request):
         payload = {}
     act = str((payload or {}).get("action", "")).lower()
     sym = str((payload or {}).get("symbol", "")).upper()
-    if act not in ("buy", "sell", "stop") or sym not in MARKETS:
+    if act not in ("buy", "sell", "stop", "move_sl", "pause") or sym not in MARKETS:
         raise HTTPException(status_code=400, detail="bad action")
+    fwd = {"action": act, "symbol": sym}
+    if act == "move_sl":
+        fwd["mode"] = str((payload or {}).get("mode", "price"))
+        fwd["sl_price"] = float((payload or {}).get("sl_price", 0.0) or 0.0)
+    elif act == "pause" and "paused" in (payload or {}):
+        fwd["paused"] = bool(payload["paused"])
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             r = await client.post(f"{settings.main_internal_url.rstrip('/')}/api/miniapp/action",
-                                  json={"action": act, "symbol": sym}, headers=_main_headers())
+                                  json=fwd, headers=_main_headers())
         if r.status_code == 200:
             return r.json()
         return {"ok": False, "message": f"trading service refused ({r.status_code})"}

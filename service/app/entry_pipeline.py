@@ -104,8 +104,8 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         "enabled": True,
         "sr_wall_watcher": {
             "enabled": True,
-            "adds_only": True,
-            "h4_only": True,
+            "adds_only": False,
+            "h4_only": False,
             "m15_extended": True,
         },
         "banker_harvest": True,
@@ -158,7 +158,7 @@ PIPELINE_PRESETS: dict[str, dict[str, Any]] = {
     },
     "hybrid_runner": {
         "label": "Hybrid Runner (Wide Banker — Recommended)",
-        "description": "Wide Banker 0.05@+0.50 & 0.05@+1.00 ATR adds harvested at +1.75 ATR (or +1.50 if add2=false), H4 adds-only wall guard, 0.03 runner rides with 3.0/5.0 retracement guard + same-wave re-entry.",
+        "description": "Wide Banker 0.05@+0.50 & 0.10@+1.00 ATR adds harvested at +1.75 ATR (or +1.50 if add2=false), full-basket H4/H1 S/R wall rejection exit + breakout re-entry, 0.03 runner rides with 3.0/5.0 retracement guard.",
         "overrides": {
             "stage5_pyramid_adds": True,
             "stage5_pyramid_adds.ema55_gate": True,
@@ -168,8 +168,8 @@ PIPELINE_PRESETS: dict[str, dict[str, Any]] = {
             "stage5_pyramid_adds.internal_sl_ladder": True,
             "stage6_exit_ride": True,
             "stage6_exit_ride.sr_wall_watcher": True,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": True,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": True,
+            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
+            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
             "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
             "stage6_exit_ride.banker_harvest": True,
             "stage6_exit_ride.half_atr_breakeven": False,

@@ -157,7 +157,16 @@ def test_send_failure_keeps_state_clean_for_retry():
 def test_format_ticker_closed_footer():
     text = format_ticker(_hb([_pos()]), "auto", "14:32:05", closed=True)
     assert text.startswith("📊 CLOSED")
-    assert "final P/L in the close report" in text
+    assert "closed 14:32:05" in text
+    assert "final P/L in the close report" not in text
+
+    text2 = format_ticker(
+        _hb([_pos()]), "auto", "14:32:05", closed=True,
+        exit_reason="Manual Close", exit_price=42153.48, final_pl=107.32,
+    )
+    assert "+$107.32" in text2
+    assert "42153.48" in text2
+    assert "closed 14:32:05 · Manual Close" in text2
 
 
 def test_close_with_previous_parameter_snapshots_prior_open():
@@ -510,5 +519,46 @@ def test_refresh_ticker_on_add_and_leg_close_zero_delay():
     final_live_cap = cap_edits[-1][1]["caption"]
     assert "🔺 ADD #" not in final_live_cap
     assert "SELL 0.03 @ 4125.19" in final_live_cap
+
+
+def test_flat_heartbeat_before_trade_close_still_sends_one_message():
+    """Even if a flat heartbeat freezes the LIVE card before /trade-event close arrives,
+    close_ticker_on_trade_close edits that exact same message in-place (strictly 1 message)."""
+    import types
+    from app.ticker import close_ticker_on_trade_close
+
+    app, t = _app()
+    open_hb = _hb([_pos(direction="SELL", lots=0.03, price=43399.4, profit=95.0)])
+    open_hb.symbol = "BTCUSD"
+    ticker_tick(app, open_hb, now=2000.0)
+    assert len(t.of("sendMessage")) == 1
+
+    # Flat heartbeat arrives BEFORE /trade-event close
+    flat_hb = _hb([])
+    flat_hb.symbol = "BTCUSD"
+    ticker_tick(app, flat_hb, now=2010.0, previous=(2000.0, open_hb))
+    assert len(t.of("sendMessage")) == 1
+    assert len(t.of("editMessageText")) == 1
+
+    # 0.5s later /trade-event close arrives with exact realized P/L & exit reason
+    ev_close = types.SimpleNamespace(
+        symbol="BTCUSD", event="close", direction="SELL",
+        lots=0.03, price=42153.48, profit=107.32, reason="remote exit", final=True,
+    )
+    close_ticker_on_trade_close(
+        app, ev_close, total_profit=107.32, exit_reason="Manual Close", now=2010.5
+    )
+
+    # Strictly 1 sendMessage total; second edit updated the exact same message with final P/L & reason
+    assert len(t.of("sendMessage")) == 1
+    edits = t.of("editMessageText")
+    assert len(edits) == 2
+    assert edits[0][1]["message_id"] == edits[1][1]["message_id"]
+    final_txt = edits[1][1]["text"]
+    assert "CLOSED — SELL basket" in final_txt
+    assert "+$107.32" in final_txt
+    assert "42153.48" in final_txt
+    assert "Manual Close" in final_txt
+
 
 

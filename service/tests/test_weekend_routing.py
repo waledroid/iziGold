@@ -37,7 +37,7 @@ def test_get_market_status():
     assert gold_weekend["open"] is False
     assert gold_weekend["reason"] == "weekend_closed"
     assert gold_weekend["is_crypto"] is False
-    assert "Sunday 22:00 UTC" in gold_weekend["reopens_at"]
+    assert "Sun 22:00 UTC" in gold_weekend["reopens_at"]
 
     # Gold on weekday
     gold_weekday = get_market_status("XAUUSD", wed_day)

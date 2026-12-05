@@ -384,24 +384,31 @@ def test_messageless_exit_failure_sends_new_telegram_message(client, fake_tg):
 
 
 def test_pl_message_includes_avg_entry_and_exit(client, fake_tg):
-    # basket: open 0.01 @ 4084.55 + add 0.03 @ 4075.50 -> weighted avg 4077.76
+    # Strictly 1 interactive wave card: open posts LIVE, add edits in-place,
+    # final close edits that same card in-place with legs, exit price, and final P/L.
     base = {"strategy_id": "s", "lots": 0.01, "price": 4084.55, "sl": 4080.0}
     client.post("/trade-event", json={**base, "event": "open", "direction": "SELL"})
+    deadline = time.time() + 5.0
+    while time.time() < deadline and not [c for c in fake_tg.calls if c[0] == "send"]:
+        time.sleep(0.05)
     client.post("/trade-event", json={**base, "event": "add", "direction": "SELL",
                                       "lots": 0.03, "price": 4075.50})
+    deadline = time.time() + 5.0
+    while time.time() < deadline and not [c for c in fake_tg.calls if c[0] == "edit"]:
+        time.sleep(0.05)
     fake_tg.calls.clear()
     client.post("/trade-event", json={**base, "event": "close", "direction": "SELL",
                                       "lots": 0.04, "price": 4078.65,
                                       "profit": -8.24, "final": True})
-    # report work runs in a background task now (fast /trade-event response)
     deadline = time.time() + 5.0
-    sends = []
-    while time.time() < deadline and not sends:
-        sends = [c for c in fake_tg.calls if c[0] == "send"]
+    edits = []
+    while time.time() < deadline and not edits:
+        edits = [c for c in fake_tg.calls if c[0] == "edit"]
         time.sleep(0.05)
-    assert sends, "P/L message not sent"
-    msg = sends[-1][1]
-    assert "-$8.24" in msg and "4077.76" in msg and "4078.65" in msg and "SELL" in msg
+    assert edits, "CLOSED in-place edit not sent"
+    assert not [c for c in fake_tg.calls if c[0] == "send"], "must not send a duplicate close message"
+    msg = edits[-1][2]
+    assert "CLOSED" in msg and "-$8.24" in msg and "4084.55" in msg and "4075.5" in msg and "4078.65" in msg and "SELL" in msg
 
 
 # --- blackout entries propose even in AUTO (owner request 2026-09-01) ------

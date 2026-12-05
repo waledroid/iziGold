@@ -13,6 +13,23 @@
 
 class CExitRideModule
   {
+private:
+   static double EncodeWallTier(string tier)
+     {
+      if(tier == "H4")  return 4.0;
+      if(tier == "H1")  return 3.0;
+      if(tier == "M15") return 2.0;
+      return 1.0;
+     }
+
+   static string DecodeWallTier(double code)
+     {
+      if(code >= 3.5) return "H4";
+      if(code >= 2.5) return "H1";
+      if(code >= 1.5) return "M15";
+      return "S/R";
+     }
+
 public:
    // 1. S/R Wall Watcher & Quick Reversal Exit (0.30 ATR proximity -> 0.30-0.35 ATR rejection).
    //    Returns true if a rejection exit should fire (adds-only or full basket per caller).
@@ -38,7 +55,7 @@ public:
          double armed = GlobalVariableGet(srWatcherArmedKey);
          if(armed < 0.5)
            {
-            GlobalVariableSet(srWatcherArmedKey, 1.0);
+            GlobalVariableSet(srWatcherArmedKey, EncodeWallTier(wallTier));
             GlobalVariableSet(srWatcherPeakKey, currentPx);
             GlobalVariableSet(srWatcherFarKey, farEdge);
             PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ S/R Watcher ARMED at %s wall (edge=%.2f, price=%.2f within 0.30 ATR, scope=%s)",
@@ -55,7 +72,8 @@ public:
         }
 
       // Disarm watcher if clean breakout occurs (cleared far edge beyond 0.30 ATR radius)
-      if(GlobalVariableGet(srWatcherArmedKey) >= 0.5)
+      double armedCode = GlobalVariableGet(srWatcherArmedKey);
+      if(armedCode >= 0.5)
         {
          double far = GlobalVariableGet(srWatcherFarKey);
          if(far > 0.0)
@@ -63,15 +81,17 @@ public:
             bool broken = isBuy ? (currentPx > far + 0.30 * atr_value) : (currentPx < far - 0.30 * atr_value);
             if(broken)
               {
+               string armedTier = (wallTier != "") ? wallTier : DecodeWallTier(armedCode);
                GlobalVariableSet(srWatcherArmedKey, 0);
+               armedCode = 0.0;
                PrintFormat("TradeManager: [Module 4: ExitRide] 🚀 Clean breakout past %s wall! Price %.2f cleared far edge %.2f + 0.30 ATR — Watcher disarmed",
-                           wallTier, currentPx, far);
+                           armedTier, currentPx, far);
               }
            }
         }
 
       // Quick reversal exit check
-      if(GlobalVariableGet(srWatcherArmedKey) >= 0.5)
+      if(armedCode >= 0.5)
         {
          double peakPx = GlobalVariableGet(srWatcherPeakKey);
          if(peakPx > 0.0)
@@ -86,6 +106,7 @@ public:
 
             if(triggerReversal && basketProfit > 0)
               {
+               string exitTier = (wallTier != "") ? wallTier : DecodeWallTier(armedCode);
                GlobalVariableSet(srWatcherArmedKey, 0);
                if(!addsOnly)
                  {
@@ -97,7 +118,7 @@ public:
                  }
 
                outExitReason = StringFormat("S/R wall (%s) reversal exit (%s): retraced %.2f ATR from peak %.2f",
-                                            wallTier, addsOnly ? "adds-only" : "full", retrace / atr_value, peakPx);
+                                            exitTier, addsOnly ? "adds-only" : "full", retrace / atr_value, peakPx);
                PrintFormat("TradeManager: [Module 4: ExitRide] 🛑 %s — %s",
                            outExitReason,
                            addsOnly ? "closing pyramid adds only, keeping 0.03 base runner"

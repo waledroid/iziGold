@@ -285,19 +285,15 @@ def test_screenshot_upload_saves_file_without_telegram_open_photo(client):
 
 
 def test_wave_one_message_option_a_lifecycle(client):
+    """Strictly 1 interactive Telegram message per wave:
+    open -> sendMessage LIVE; add -> editMessageText in-place;
+    final close -> editMessageText in-place to CLOSED with authoritative P/L & reason."""
     from app import main
     ft = _FakeTransport(result={"ok": True, "result": {"message_id": 777}})
     main.app.state.telegram = TelegramClient("tok", "555", transport=ft)
-    main.app.state.wave_alerts = {}
-
-    # Seed candles so final close renders a chart PNG to send on wave end
-    from app.models import Candle
-    candles = [
-        Candle(t=1794900000 + i * 900, o=3870.0 + i, h=3875.0 + i,
-               l=3868.0 + i, c=3872.0 + i, v=100.0)
-        for i in range(40)
-    ]
-    main.app.state.last_candles = candles
+    main.app.state.tickers = {}
+    main.app.state.ticker = None
+    main.app.state.last_closed_tickers = {}
 
     r1 = client.post("/trade-event", json=_trade(
         event="open", direction="BUY", lots=0.03, price=3874.18,
@@ -305,7 +301,8 @@ def test_wave_one_message_option_a_lifecycle(client):
     assert r1.status_code == 200
     msg_calls = _wait_calls(ft, "sendMessage", 1)
     assert len(msg_calls) == 1
-    assert "Wave: Flip · Start:" in msg_calls[0][1]["text"]
+    assert "LIVE — BUY basket" in msg_calls[0][1]["text"]
+    assert "BUY 0.03 @ 3874.18" in msg_calls[0][1]["text"]
 
     r2 = client.post("/trade-event", json=_trade(
         event="add", direction="BUY", lots=0.10, price=3876.50,
@@ -313,18 +310,23 @@ def test_wave_one_message_option_a_lifecycle(client):
     assert r2.status_code == 200
     edit_calls = _wait_calls(ft, "editMessageText", 1)
     assert len(edit_calls) == 1
-    assert "[2] pyramid added @ 3876.50 (+0.10L)" in edit_calls[0][1]["text"]
+    assert "🔺 ADD #1 0.1 @ 3876.5" in edit_calls[0][1]["text"]
 
     r3 = client.post("/trade-event", json=_trade(
         event="close", direction="BUY", lots=0.13, price=3880.00,
         reason="trailing stop", profit=25.50, ticket=1001, final=True, ts=1794930900))
     assert r3.status_code == 200
-    msg_calls_after = _wait_calls(ft, "sendMessage", 2)
-    del_calls = _wait_calls(ft, "deleteMessage", 1)
-    assert len(msg_calls_after) == 2
-    assert "Closed (+$25.50)" in msg_calls_after[1][1]["text"]
+    edit_calls_after = _wait_calls(ft, "editMessageText", 2)
+    assert len(edit_calls_after) == 2
+    closed_text = edit_calls_after[1][1]["text"]
+    assert "CLOSED — BUY basket" in closed_text
+    assert "+$25.50" in closed_text
+    assert "3880.00" in closed_text
+    assert "Trailing Stop" in closed_text
+    # Strictly ONE message sent for the entire wave — no duplicate open/close/photo messages
+    assert len([c for c in ft.calls if c[0] == "sendMessage"]) == 1
     assert not [c for c in ft.calls if c[0] == "sendPhoto"]
-    assert len(del_calls) == 1
+    assert not [c for c in ft.calls if c[0] == "deleteMessage"]
 
 
 def test_screenshot_upload_no_telegram_configured_does_not_crash(client):

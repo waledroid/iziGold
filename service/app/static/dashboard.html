@@ -11,7 +11,7 @@
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
 <script src="/static/chart_shared.js"></script>
 
-<link rel="stylesheet" href="/static/dashboard.css?v=20261202_stage3">
+<link rel="stylesheet" href="/static/dashboard.css?v=20261205_execdock2">
 </head>
 
 <body>
@@ -26,12 +26,15 @@
     <span>⚠️</span>
     <span><b>Service Offline</b> · Reconnecting…</span>
   </div>
-  <div id="marketClosedBanner" class="market-closed-banner">
+  <div id="marketClosedBanner" class="market-closed-banner" role="status">
     <div class="mcb-content">
       <span>🌙</span>
       <span id="marketClosedText"><b>XAU Closed</b> · Reopens Sun 22:00 UTC</span>
     </div>
-    <button type="button" class="mcb-btn" onclick="switchAsset('BTCUSD', true)">BTC →</button>
+    <div class="mcb-actions">
+      <button type="button" class="mcb-btn" onclick="switchAsset('BTCUSD', true)">BTC →</button>
+      <button type="button" class="mcb-close" onclick="$('marketClosedBanner').style.display='none'" title="Dismiss">&times;</button>
+    </div>
   </div>
 
   <!-- --- 1. Minimal Header Bar --- -->
@@ -105,29 +108,48 @@
     <div id="eqChartEl" style="width:100%;height:160px;"></div>
   </div>
 
-  <!-- --- 2. Two Large Asset Tabs (XAU & BTC) --- -->
-  <div class="asset-hero-tabs" role="tablist">
-    <div role="tab" tabindex="0" id="tabConcernGold" class="asset-hero-tab gold active" onclick="switchConcern('XAUUSD', true)">
-      <div class="aht-left">
-        <span class="hud-icon-gold" aria-hidden="true"></span>
-        <span class="aht-name">XAU</span>
+  <!-- --- 2. Unified Market Switcher (Left) + Live PNL Bar (Right) --- -->
+  <div class="market-pnl-bar">
+    <div class="asset-hero-tabs" role="tablist">
+      <div role="tab" tabindex="0" id="tabConcernGold" class="asset-hero-tab gold active" onclick="switchConcern('XAUUSD', true)">
+        <div class="aht-left">
+          <span class="hud-icon-gold" aria-hidden="true"></span>
+          <span class="aht-name">XAU</span>
+        </div>
+        <div class="aht-right">
+          <span class="aht-price mono" id="tabGoldPrice">—</span>
+          <span class="aht-badge" id="tabGoldDeals" style="display:none;">0</span>
+          <button type="button" id="tabGoldPause" class="aht-pause-btn" onclick="event.stopPropagation(); toggleAssetPause('XAUUSD')" title="Pause / Resume Gold auto entries">▶</button>
+        </div>
       </div>
-      <div class="aht-right">
-        <span class="aht-price mono" id="tabGoldPrice">—</span>
-        <span class="aht-badge" id="tabGoldDeals" style="display:none;">0</span>
-        <button type="button" id="tabGoldPause" class="aht-pause-btn" onclick="event.stopPropagation(); toggleAssetPause('XAUUSD')" title="Pause / Resume Gold auto entries">▶</button>
+
+      <div role="tab" tabindex="0" id="tabConcernBtc" class="asset-hero-tab btc" onclick="switchConcern('BTCUSD', true)">
+        <div class="aht-left">
+          <span class="aht-icon" style="color:#38bdf8;font-weight:800;">₿</span>
+          <span class="aht-name">BTC</span>
+        </div>
+        <div class="aht-right">
+          <span class="aht-price mono" id="tabBtcPrice">—</span>
+          <span class="aht-badge" id="tabBtcDeals" style="display:none;">0</span>
+          <button type="button" id="tabBtcPause" class="aht-pause-btn" onclick="event.stopPropagation(); toggleAssetPause('BTCUSD')" title="Pause / Resume BTC auto entries">▶</button>
+        </div>
       </div>
     </div>
 
-    <div role="tab" tabindex="0" id="tabConcernBtc" class="asset-hero-tab btc" onclick="switchConcern('BTCUSD', true)">
-      <div class="aht-left">
-        <span class="aht-icon" style="color:#38bdf8;font-weight:800;">₿</span>
-        <span class="aht-name">BTC</span>
+    <div class="top-pnl-strip" id="topPnlStrip">
+      <div class="hud-pnl-item" title="Total Floating PnL">
+        <span class="hud-icon-dollar">$</span>
+        <span id="pnlTotalVal" class="hud-pnl-val mono pos">+$0.00</span>
       </div>
-      <div class="aht-right">
-        <span class="aht-price mono" id="tabBtcPrice">—</span>
-        <span class="aht-badge" id="tabBtcDeals" style="display:none;">0</span>
-        <button type="button" id="tabBtcPause" class="aht-pause-btn" onclick="event.stopPropagation(); toggleAssetPause('BTCUSD')" title="Pause / Resume BTC auto entries">▶</button>
+      <div class="hud-pnl-div"></div>
+      <div class="hud-pnl-item" title="Gold (XAUUSD) Floating PnL">
+        <span class="hud-icon-gold" aria-hidden="true"></span>
+        <span id="pnlGoldVal" class="hud-pnl-val mono pos">+$0.00</span>
+      </div>
+      <div class="hud-pnl-div"></div>
+      <div class="hud-pnl-item" title="Bitcoin (BTCUSD) Floating PnL">
+        <span class="hud-icon-btc">₿</span>
+        <span id="pnlBtcVal" class="hud-pnl-val mono pos">+$0.00</span>
       </div>
     </div>
   </div>
@@ -140,43 +162,6 @@
 
     <!-- Layer A: Scoped Asset Workspace (Shifts completely down when Ledger is active) -->
     <div class="asset-workspace" id="assetWorkspace">
-      <!-- Compact Single-Line Stat Strip -->
-      <div class="cockpit-hud" id="strip">
-        <div class="hud-card hud-card-inline hud-price-inline">
-          <span class="hud-icon-gold" aria-hidden="true"></span>
-          <span class="hud-hero-val mono" style="color:var(--gold-primary)">—</span>
-          <span class="chip chip-muted mono">—</span>
-          <span class="chip chip-muted">Syncing…</span>
-        </div>
-
-        <div class="hud-card hud-card-inline hud-pnl-card">
-          <div class="hud-pnl-row">
-            <div class="hud-pnl-item" title="Total Floating PnL">
-              <span class="hud-icon-dollar">$</span>
-              <span class="hud-pnl-val mono pos">$0.00</span>
-            </div>
-            <div class="hud-pnl-div"></div>
-            <div class="hud-pnl-item" title="Gold (XAUUSD) Floating PnL">
-              <span class="hud-icon-gold" aria-hidden="true"></span>
-              <span class="hud-pnl-val mono pos">$0.00</span>
-            </div>
-            <div class="hud-pnl-div"></div>
-            <div class="hud-pnl-item" title="Bitcoin (BTCUSD) Floating PnL">
-              <span class="hud-icon-btc">₿</span>
-              <span class="hud-pnl-val mono pos">$0.00</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="hud-card hud-card-inline">
-          <div class="hud-action-group">
-            <button type="button" id="tabBuyBtn" class="btn-quick-buy" onclick="quickOpenOrder('BUY')">Buy</button>
-            <button type="button" id="tabSellBtn" class="btn-quick-sell" onclick="quickOpenOrder('SELL')">Sell</button>
-            <button id="closeAll" class="btn-flat" onclick="closeAllPos()" title="Close Open Deals" disabled>Flat</button>
-          </div>
-        </div>
-      </div>
-
       <!-- Unified Chart Unit (Toolbar docked flush to Chart) -->
       <div class="chart-dock-shell">
         <div class="workspace-bar">
@@ -193,7 +178,7 @@
           <div class="ws-right">
             <div class="overlay-btns" id="chartOverlayControls">
               <button type="button" id="srBtn" class="tab-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
-              <button type="button" id="vpBtn" class="tab-btn" onclick="toggleVp()" title="Volume Profile">VP</button>
+              <button type="button" id="vpBtn" class="tab-btn active" onclick="toggleVp()" title="Volume Profile">VP</button>
               <button type="button" id="rrBtn" class="tab-btn active" onclick="toggleRr()" title="Risk / Reward">RR</button>
               <button type="button" id="previewBtn" class="tab-btn" onclick="togglePreview()" title="Target Preview">P</button>
               <button type="button" id="expandBtn" class="expand-btn" onclick="toggleExpand()" title="Expand Chart">⛶</button>
@@ -211,6 +196,14 @@
             <canvas id="rrCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:4;"></canvas>
           </div>
         </div>
+      </div>
+
+      <!-- Bottom 4-Button Execution Dock (Evenly Distributed Under Chart) -->
+      <div class="chart-exec-bar" id="chartExecBar">
+        <button type="button" id="moveSlBtn" class="btn-move-sl" onclick="openMoveSlModal()" title="Move Stop Loss on Active Trade" disabled>Move SL</button>
+        <button type="button" id="tabBuyBtn" class="btn-quick-buy" onclick="quickOpenOrder('BUY')">Buy</button>
+        <button type="button" id="tabSellBtn" class="btn-quick-sell" onclick="quickOpenOrder('SELL')">Sell</button>
+        <button type="button" id="closeAll" class="btn-flat" onclick="closeAllPos()" title="Close Open Deals" disabled>Flat</button>
       </div>
     </div>
 
@@ -313,11 +306,50 @@
   </div>
 </div>
 
+<!-- Modal: Move Stop Loss -->
+<div id="moveSlModal" class="modal-overlay" onclick="closeMoveSlModal(event)">
+  <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-title">
+      <span>🛡 Move Stop Loss</span>
+      <button class="modal-close" onclick="closeMoveSlModal()">&times;</button>
+    </div>
+    <div class="order-summary">
+      <div class="order-row">
+        <span style="color:var(--text-dim)">Basket</span>
+        <span id="moveSlBasket" class="mono" style="font-weight:700">—</span>
+      </div>
+      <div class="order-row">
+        <span style="color:var(--text-dim)">Avg Entry</span>
+        <span id="moveSlEntry" class="mono" style="font-weight:700">—</span>
+      </div>
+      <div class="order-row">
+        <span style="color:var(--text-dim)">Live Price</span>
+        <span id="moveSlLivePx" class="mono" style="color:var(--gold-primary);font-weight:700">—</span>
+      </div>
+      <div class="order-row">
+        <span style="color:var(--text-dim)">Current SL</span>
+        <span id="moveSlCurrent" class="mono" style="color:#fb7185;font-weight:700">—</span>
+      </div>
+    </div>
+    <div class="movesl-presets">
+      <button type="button" class="movesl-preset-btn" onclick="fillMoveSlPreset('be')">Breakeven</button>
+      <button type="button" class="movesl-preset-btn" onclick="fillMoveSlPreset('half')">Lock +50%</button>
+      <button type="button" class="movesl-preset-btn" onclick="submitMoveSlQuick('tight')">Lock Here</button>
+    </div>
+    <div class="movesl-input-wrap">
+      <label for="moveSlPriceInput" class="movesl-label">New SL Price</label>
+      <input type="number" id="moveSlPriceInput" class="movesl-input mono" step="0.01" placeholder="Enter target SL price" onkeydown="if(event.key==='Enter') submitMoveSl()">
+      <div id="moveSlHint" class="movesl-hint mono"></div>
+    </div>
+    <button type="button" id="moveSlSubmitBtn" class="btn-submit-order" onclick="submitMoveSl()">Apply New SL</button>
+  </div>
+</div>
+
 <!-- Modal: Image Lightbox -->
 <div id="lightbox" class="lightbox-overlay" onclick="closeLightbox(event)">
   <img id="lightbox-img" class="lightbox-content" src="" alt="Enlarged Chart" onerror="this.closest('.lightbox-overlay').style.display='none'">
 </div>
 
-<script src="/static/dashboard.js?v=20261202_stage3"></script>
+<script src="/static/dashboard.js?v=20261205_execdock3"></script>
 </body>
 </html>

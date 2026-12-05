@@ -439,6 +439,76 @@ def ui_close_position(req: ClosePositionRequest, request: Request = None) -> dic
     return {"ok": True, "proposal_id": pid, "ticket": req.ticket}
 
 
+class MoveSlRequest(BaseModel):
+    symbol: str = "XAUUSD"
+    mode: str = "price"  # "price" | "be" | "tight"
+    sl_price: float = 0.0
+
+
+@router.post("/api/move-sl")
+def ui_move_sl(req: MoveSlRequest, request: Request = None) -> dict:
+    if request is not None:
+        _check_dashboard_auth(request)
+    target_app = _get_app(request)
+    db = target_app.state.db
+
+    sym_raw = (req.symbol or "XAUUSD").strip().upper()
+    sym = "BTCUSD" if "BTC" in sym_raw else "XAUUSD"
+    mode = (req.mode or "price").strip().lower()
+    if mode not in ("price", "be", "tight"):
+        raise HTTPException(status_code=400, detail="mode must be price|be|tight")
+
+    latest_hbs = getattr(target_app.state, "latest_heartbeats", {}) or {}
+    hb_tuple = latest_hbs.get(sym)
+    if hb_tuple is None and sym == "XAUUSD":
+        hb_tuple = getattr(target_app.state, "latest_heartbeat", None)
+    hb_obj = hb_tuple[1] if hb_tuple is not None else None
+    positions = list(getattr(hb_obj, "positions", None) or [])
+    if not positions:
+        raise HTTPException(status_code=409, detail=f"no open {sym} positions")
+
+    pos_dir = str(getattr(positions[0], "direction", "BUY") or "BUY").upper()
+    cur_px = float(getattr(hb_obj, "bar_c", 0.0) or 0.0)
+    default_strat = "iziBit15" if sym == "BTCUSD" else "iziGold15"
+    strat_id = getattr(hb_obj, "active_strategy", default_strat) or default_strat
+
+    if mode == "price":
+        sl_px = float(req.sl_price or 0.0)
+        if sl_px <= 0.0:
+            raise HTTPException(status_code=400, detail="sl_price must be > 0")
+        if cur_px > 0.0:
+            if pos_dir == "BUY" and sl_px >= cur_px:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"BUY SL ({sl_px:.2f}) must be below current price ({cur_px:.2f})",
+                )
+            if pos_dir == "SELL" and sl_px <= cur_px:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"SELL SL ({sl_px:.2f}) must be above current price ({cur_px:.2f})",
+                )
+        kind = "move_sl_px"
+        direction_payload = f"{sl_px:.2f}"
+    elif mode == "be":
+        kind = "move_sl_be"
+        direction_payload = pos_dir
+        sl_px = 0.0
+    else:
+        kind = "move_sl"
+        direction_payload = pos_dir
+        sl_px = 0.0
+
+    pid = db.create_proposal(kind, direction_payload, strat_id, cur_px, None, symbol=sym)
+    db.set_proposal_status(pid, "approved", expected="pending")
+    return {
+        "ok": True,
+        "proposal_id": pid,
+        "symbol": sym,
+        "mode": mode,
+        "sl_price": sl_px,
+    }
+
+
 def _dump_obj(obj) -> dict:
     if hasattr(obj, "model_dump"):
         return obj.model_dump()
@@ -656,7 +726,15 @@ def ui_overlays(strategy: str = "", symbol: str = "", request: Request = None):
         target_app.state.db, target_app.state.sr_cache,
         symbol=key[0], candles=candles,
     )
-    payload["volume_profile"] = compute_volume_profile(candles, num_bins=28, value_area_pct=0.70)
+    # Match MT5 CVolumeProfile::ComputeSnapshot(lookback=100, bins=28, vaPct=0.70)
+    # strictly over the prior 100 closed bars (shift 1..100).
+    if len(candles) > 101:
+        vp_candles = candles[-101:-1]
+    elif len(candles) > 20:
+        vp_candles = candles[:-1]
+    else:
+        vp_candles = candles
+    payload["volume_profile"] = compute_volume_profile(vp_candles, num_bins=28, value_area_pct=0.70)
     prev = preview.build_preview(
         candles,
         strategy_id=strategy,

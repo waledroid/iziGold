@@ -54,9 +54,15 @@ def _channel_chart_link() -> str:
 
 
 def format_ticker(hb, mode: str, ts_str: str, closed=False,
-                  redacted=False) -> str:
+                  redacted=False, *, exit_reason: str = "",
+                  exit_price: float = 0.0,
+                  final_pl: float | None = None) -> str:
     from app.tg.formatters import format_kv_table
-    direction = hb.positions[0].direction if hb.positions else "?"
+    pos_list = list(getattr(hb, "positions", None) or [])
+    direction = (
+        pos_list[0].direction if pos_list
+        else getattr(hb, "direction", "?") or "?"
+    )
     sym = getattr(hb, "symbol", "") or ""
     logo = "₿" if "BTC" in sym.upper() else "🥇"
     if sym:
@@ -66,23 +72,27 @@ def format_ticker(hb, mode: str, ts_str: str, closed=False,
     head_line = f"{head} — {direction} basket ({mode})"
 
     pairs = []
-    if not redacted:
+    if not redacted and float(getattr(hb, "equity", 0.0) or 0.0) > 0:
         pairs.append(("Equity", f"${hb.equity:,.2f}"))
 
-    pos_list = list(getattr(hb, "positions", None) or [])
+    shown_pl = final_pl if (closed and final_pl is not None) else getattr(hb, "floating_pl", 0.0)
     if len(pos_list) == 1:
         p = pos_list[0]
-        if redacted and abs(float(getattr(hb, "floating_pl", 0.0) or 0.0) - float(getattr(p, "profit", 0.0) or 0.0)) >= 0.005:
+        leg_pl = shown_pl if (closed and final_pl is not None) else p.profit
+        if redacted and not closed and abs(float(getattr(hb, "floating_pl", 0.0) or 0.0) - float(getattr(p, "profit", 0.0) or 0.0)) >= 0.005:
             pairs.append(("Floating", _money(hb.floating_pl)))
-        pairs.append((f"{p.direction} {p.lots:g} @ {p.open_price:g}", _money(p.profit)))
+        pairs.append((f"{p.direction} {p.lots:g} @ {p.open_price:g}", _money(leg_pl)))
     elif len(pos_list) > 1:
         p0 = pos_list[0]
         pairs.append((f"{p0.direction} {p0.lots:g} @ {p0.open_price:g}", _money(p0.profit)))
         for idx, p in enumerate(pos_list[1:], start=1):
             pairs.append((f"🔺 ADD #{idx} {p.lots:g} @ {p.open_price:g}", _money(p.profit)))
-        pairs.append(("Total P/L", _money(hb.floating_pl)))
+        pairs.append(("Total P/L", _money(shown_pl)))
     else:
-        pairs.append(("Floating", _money(hb.floating_pl)))
+        pairs.append(("Total P/L" if closed else "Floating", _money(shown_pl)))
+
+    if closed and exit_price > 0:
+        pairs.append(("Exit", f"{exit_price:.2f}"))
 
     lines = [head_line, "", format_kv_table(pairs, "Metric", "Value"), ""]
     if redacted and not closed:
@@ -92,7 +102,8 @@ def format_ticker(hb, mode: str, ts_str: str, closed=False,
         if link:
             lines.append(f"📈 Live chart: {link}")
     if closed:
-        lines.append(f"closed {ts_str} — final P/L in the close report")
+        suffix = f" · {exit_reason}" if exit_reason else ""
+        lines.append(f"closed {ts_str}{suffix}")
     else:
         lines.append(f"updated {ts_str}")
     return "\n".join(lines).strip()
@@ -275,17 +286,7 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
     cid = _channel_id(app)
 
     if hb.positions and st.owner_msg_id is None:
-        # If /trade-event just opened a trade within the last 8s, wait for
-        # /screenshot to send the unified Entry Chart + Live Basket photo so
-        # only ONE entry notification is sent.
-        pending_map = getattr(app.state, "pending_open_trade", None)
-        if isinstance(pending_map, dict) and sym in pending_map:
-            pts, _ = pending_map[sym]
-            if (now - pts) < 8.0:
-                return
-            pending_map.pop(sym, None)
-
-        # flat -> open: post the LIVE message(s)
+        # flat -> open: post the single interactive LIVE wave message immediately
         text = format_ticker(hb, mode, ts_str)
         try:
             sent = tg.send_message(text, reply_markup=_live_chart_kb())
@@ -358,9 +359,9 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
         return
 
     if not hb.positions and st.owner_msg_id is not None:
-        # open -> flat: freeze with CLOSED (never throttled), reset state.
-        # The frozen numbers are the LAST OPEN snapshot (this heartbeat is
-        # already flat); the close report remains the authoritative P/L.
+        # open -> flat: freeze with CLOSED (never throttled), stash ids briefly so
+        # /trade-event final close can edit this exact same message with the
+        # authoritative realized P/L & exit reason (strictly 1 message per wave).
         snapshot = (previous[1] if previous is not None and previous[1].positions else hb)
         ticker_block = format_ticker(snapshot, mode, ts_str, closed=True)
         text = (_combine_photo_caption(st.base_caption, ticker_block)
@@ -380,6 +381,16 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
                                   redacted=True))
             except Exception:
                 pass
+        if not hasattr(app.state, "last_closed_tickers") or not isinstance(app.state.last_closed_tickers, dict):
+            app.state.last_closed_tickers = {}
+        app.state.last_closed_tickers[sym] = {
+            "owner_msg_id": st.owner_msg_id,
+            "channel_msg_id": st.channel_msg_id,
+            "snapshot": snapshot,
+            "closed_at": now,
+            "is_photo": getattr(st, "is_photo", False),
+            "base_caption": getattr(st, "base_caption", "") or "",
+        }
         new_st = TickerState()
         app.state.tickers[sym] = new_st
         if sym == "XAUUSD" or not hasattr(app.state, "ticker"):
@@ -392,11 +403,163 @@ def _body(text: str) -> str:
     return text.rsplit("\n", 1)[0]
 
 
-def refresh_ticker_on_add(app, ev, now: float | None = None) -> None:
+def refresh_ticker_on_open(app, ev, now: float | None = None) -> None:
+    """Immediately open the single interactive LIVE wave message when a
+    trade 'open' event arrives (no waiting for the next heartbeat)."""
+    import types as _types
+    from app.models import Position
+    now_ts = time.time() if now is None else float(now)
+    sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
+    st = _get_ticker_state(app, sym)
+    if st.owner_msg_id is not None:
+        return  # already tracking this wave
+    latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+    hb_tuple = latest_hbs.get(sym)
+    if hb_tuple is None and sym == "XAUUSD":
+        hb_tuple = getattr(app.state, "latest_heartbeat", None)
+    hb_obj = hb_tuple[1] if hb_tuple is not None else None
+    pos = Position(
+        ticket=int(getattr(ev, "ticket", 0) or 0),
+        direction=str(getattr(ev, "direction", "BUY") or "BUY"),
+        lots=float(getattr(ev, "lots", 0.01) or 0.01),
+        open_price=float(getattr(ev, "price", 0.0) or 0.0),
+        sl=float(getattr(ev, "sl", 0.0) or 0.0),
+        profit=0.0,
+        symbol=sym,
+    )
+    hb_snap = _types.SimpleNamespace(
+        symbol=sym,
+        equity=float(getattr(hb_obj, "equity", 0.0) or 0.0),
+        floating_pl=0.0,
+        positions=[pos],
+    )
+    ticker_tick(app, hb_snap, now_ts)
+
+
+def close_ticker_on_trade_close(app, ev, *, total_profit: float,
+                                exit_reason: str = "",
+                                legs: list | None = None,
+                                now: float | None = None) -> None:
+    """Finalize the single interactive wave message in-place when a final
+    /trade-event close arrives, carrying the authoritative realized P/L,
+    exit price, and exit reason. Strictly 1 Telegram message per wave."""
+    import types as _types
+    from app.models import Position
+    tg = getattr(app.state, "telegram", None)
+    if tg is None:
+        return
+    now_ts = time.time() if now is None else float(now)
+    ts_str = time.strftime("%H:%M:%S", time.localtime(now_ts))
+    sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
+    try:
+        mode = app.state.db.exec_mode()
+    except Exception:
+        mode = "?"
+    cid = _channel_id(app)
+
+    st = _get_ticker_state(app, sym)
+    last_closed_map = getattr(app.state, "last_closed_tickers", None)
+    recent_closed = None
+    if st.owner_msg_id is None and isinstance(last_closed_map, dict):
+        cand = last_closed_map.pop(sym, None)
+        if cand and (now_ts - float(cand.get("closed_at", 0.0))) <= 120.0:
+            recent_closed = cand
+
+    target_owner_id = st.owner_msg_id if st.owner_msg_id is not None else (
+        recent_closed["owner_msg_id"] if recent_closed else None
+    )
+    target_chan_id = st.channel_msg_id if st.owner_msg_id is not None else (
+        recent_closed["channel_msg_id"] if recent_closed else None
+    )
+    is_photo = getattr(st, "is_photo", False) if st.owner_msg_id is not None else (
+        bool(recent_closed["is_photo"]) if recent_closed else False
+    )
+    base_caption = (getattr(st, "base_caption", "") or "") if st.owner_msg_id is not None else (
+        (recent_closed["base_caption"] or "") if recent_closed else ""
+    )
+
+    latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+    hb_tuple = latest_hbs.get(sym)
+    if hb_tuple is None and sym == "XAUUSD":
+        hb_tuple = getattr(app.state, "latest_heartbeat", None)
+    hb_obj = hb_tuple[1] if hb_tuple is not None else None
+    snap_src = recent_closed["snapshot"] if recent_closed else hb_obj
+
+    pos_list = list(getattr(snap_src, "positions", None) or [])
+    if not pos_list and legs:
+        direction = str(getattr(ev, "direction", "BUY") or "BUY")
+        pos_list = [
+            Position(
+                ticket=0,
+                direction=direction,
+                lots=float(l.get("lots", 0.0) or 0.0),
+                open_price=float(l.get("price", 0.0) or 0.0),
+                sl=float(l.get("sl", 0.0) or 0.0),
+                profit=0.0,
+                symbol=sym,
+            )
+            for l in legs
+        ]
+    equity = float(getattr(hb_obj, "equity", 0.0) or getattr(snap_src, "equity", 0.0) or 0.0)
+    hb_final = _types.SimpleNamespace(
+        symbol=sym,
+        direction=str(getattr(ev, "direction", "?") or "?"),
+        equity=equity,
+        floating_pl=float(total_profit),
+        positions=pos_list,
+    )
+    exit_px = float(getattr(ev, "price", 0.0) or 0.0)
+    ticker_block = format_ticker(
+        hb_final, mode, ts_str, closed=True,
+        exit_reason=exit_reason, exit_price=exit_px, final_pl=float(total_profit),
+    )
+    text = _combine_photo_caption(base_caption, ticker_block) if is_photo else ticker_block
+
+    if target_owner_id is not None:
+        try:
+            if is_photo and hasattr(tg, "edit_caption"):
+                tg.edit_caption(target_owner_id, text)
+            else:
+                tg.edit_message(target_owner_id, text)
+        except Exception:
+            pass
+    else:
+        # Edge case: close arrived with no prior LIVE card — post 1 single CLOSED card
+        try:
+            tg.send_message(text)
+        except Exception:
+            pass
+
+    if cid:
+        ch_text = format_ticker(
+            hb_final, mode, ts_str, closed=True, redacted=True,
+            exit_reason=exit_reason, exit_price=exit_px, final_pl=float(total_profit),
+        )
+        try:
+            if target_chan_id is not None:
+                tg.edit_message_to(cid, target_chan_id, ch_text)
+            elif target_owner_id is None:
+                tg.send_message_to(cid, ch_text)
+        except Exception:
+            pass
+
+    if st.owner_msg_id is not None:
+        new_st = TickerState()
+        app.state.tickers[sym] = new_st
+        if sym == "XAUUSD" or not hasattr(app.state, "ticker"):
+            app.state.ticker = new_st
+        _clear_persisted(app, sym)
+    if isinstance(last_closed_map, dict):
+        last_closed_map.pop(sym, None)
+
+
+def refresh_ticker_on_add(app, ev, now: float | None = None,
+                          legs: list | None = None) -> None:
     """Immediately update the live basket ticker / Entry photo caption the
     instant a pyramid 'add' trade event arrives, without waiting for the next
     heartbeat or edit throttle."""
     import types as _types
+    from app.models import Position
     now_ts = time.time() if now is None else float(now)
     sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
     st = _get_ticker_state(app, sym)
@@ -408,18 +571,32 @@ def refresh_ticker_on_add(app, ev, now: float | None = None) -> None:
         hb_tuple = getattr(app.state, "latest_heartbeat", None)
     hb_obj = hb_tuple[1] if hb_tuple is not None else None
     pos_list = list(getattr(hb_obj, "positions", None) or [])
-    ev_tk = int(getattr(ev, "ticket", 0) or 0)
-    if not any(int(getattr(p, "ticket", -1) or -1) == ev_tk and ev_tk > 0 for p in pos_list):
-        from app.models import Position
-        pos_list.append(Position(
-            ticket=ev_tk,
-            direction=str(getattr(ev, "direction", "BUY") or "BUY"),
-            lots=float(getattr(ev, "lots", 0.01) or 0.01),
-            open_price=float(getattr(ev, "price", 0.0) or 0.0),
-            sl=float(getattr(ev, "sl", 0.0) or 0.0),
-            profit=0.0,
-            symbol=sym,
-        ))
+    if not pos_list and legs:
+        direction = str(getattr(ev, "direction", "BUY") or "BUY")
+        pos_list = [
+            Position(
+                ticket=0,
+                direction=direction,
+                lots=float(l.get("lots", 0.01) or 0.01),
+                open_price=float(l.get("price", 0.0) or 0.0),
+                sl=float(l.get("sl", 0.0) or 0.0),
+                profit=0.0,
+                symbol=sym,
+            )
+            for l in legs
+        ]
+    else:
+        ev_tk = int(getattr(ev, "ticket", 0) or 0)
+        if not any(int(getattr(p, "ticket", -1) or -1) == ev_tk and ev_tk > 0 for p in pos_list):
+            pos_list.append(Position(
+                ticket=ev_tk,
+                direction=str(getattr(ev, "direction", "BUY") or "BUY"),
+                lots=float(getattr(ev, "lots", 0.01) or 0.01),
+                open_price=float(getattr(ev, "price", 0.0) or 0.0),
+                sl=float(getattr(ev, "sl", 0.0) or 0.0),
+                profit=0.0,
+                symbol=sym,
+            ))
     hb_snap = _types.SimpleNamespace(
         symbol=sym,
         equity=float(getattr(hb_obj, "equity", 0.0) or 0.0),

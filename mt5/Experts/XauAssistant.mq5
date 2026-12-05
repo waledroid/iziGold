@@ -1633,6 +1633,13 @@ void OnTimer()
       bool ok = g_trades.MoveStopsBreakeven(detail);
       g_ui.PostProposalResult(cmdId, ok, detail);
      }
+   else if(cmd == "move_sl_px")
+     {
+      string detail = "";
+      double targetSl = StringToDouble(cmdDir);
+      bool ok = g_trades.MoveStopsToPrice(targetSl, detail);
+      g_ui.PostProposalResult(cmdId, ok, detail);
+     }
    else if(cmd == "close_half")
      {
       string detail = "";

@@ -424,13 +424,21 @@ public:
       return m_state.dir;
      }
 
-   // Gate for Stage 4.2 Same-Wave Pullback Re-Entry: blocks broken/stopped waves or brick walls.
+   // Gate for Stage 4.2 Same-Wave Pullback Re-Entry: blocks broken/stopped waves,
+   // active WAITING_BREAK deferrals (H4 wall / extreme HVN shelf), or brick walls.
    bool AllowPullbackReentry(bool enforceH4Wall, bool enforceExtremeHvn, string &outWhy)
      {
       outWhy = "";
       if(m_state.stoppedOnWave || m_state.phase == WAVE_PHASE_BROKEN)
         {
          outWhy = "wave BROKEN / stopped out";
+         return false;
+        }
+      if(m_state.waitingBreak || m_state.phase == WAVE_PHASE_WAITING_BREAK)
+        {
+         outWhy = StringFormat("wave WAITING_BREAK (%s @ %.2f)",
+                               (m_state.waitReason != "" ? m_state.waitReason : "wall/HVN"),
+                               m_state.waitBreakLevel);
          return false;
         }
       if(enforceH4Wall && m_state.h4WallAhead)

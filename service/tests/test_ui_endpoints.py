@@ -100,6 +100,29 @@ def test_overlays_izi5(client):
     assert body["chart"]["sr_zones"]["outline"]["fill"] is False
 
 
+def test_overlays_izi15_includes_ema21_and_mt5_volume_profile(client):
+    """M15 overlays must include EMA21 and MT5-aligned 100-bar Volume Profile with poc_bin/is_poc."""
+    candles = trend_candles(200)
+    payload = {"symbol": "XAUUSD", "timeframe": "M15", "signal": "NONE",
+               "strategy_id": "iziGold15",
+               "candles": [c.model_dump() for c in candles]}
+    client.post("/analyze", json=payload)
+    r = client.get("/api/overlays?strategy=iziGold15&symbol=XAUUSD")
+    assert r.status_code == 200
+    body = r.json()
+    n = len(candles)
+    for key in ("halftrend", "ema55", "ema9", "ema21", "ema200"):
+        assert key in body, f"missing {key} in M15 overlays"
+        assert len(body[key]) == n
+    assert any(v is not None for v in body["ema21"])
+    vp = body["volume_profile"]
+    assert vp["poc"] > 0 and vp["vah"] >= vp["poc"] >= vp["val"]
+    assert isinstance(vp["poc_bin"], int)
+    assert len(vp["bins"]) == 28
+    assert sum(1 for b in vp["bins"] if b.get("is_poc")) == 1
+    assert vp["bins"][vp["poc_bin"]]["is_poc"] is True
+
+
 def test_overlays_boll_stochrsi_v1(client):
     candles = trend_candles(200)
     payload = {"symbol": "XAUUSD", "timeframe": "M15", "signal": "NONE",
@@ -123,7 +146,49 @@ def test_dashboard_served(client):
     assert "XAU Assistant" in r.text
     assert "/static/dashboard.css" in r.text
     assert "/static/dashboard.js" in r.text
+    assert 'id="topPnlStrip"' in r.text
+    assert 'id="chartExecBar"' in r.text
+    assert 'id="moveSlBtn"' in r.text
+    assert 'id="moveSlModal"' in r.text
     assert "previewBtn" in r.text
+
+
+def test_api_move_sl_custom_price_and_heartbeat_dispatch(client):
+    # Flat -> 409
+    r_flat = client.post("/api/move-sl", json={"symbol": "BTCUSD", "mode": "price", "sl_price": 43000.0})
+    assert r_flat.status_code == 409
+
+    # Seed an open BTCUSD SELL position via heartbeat
+    hb_open = {
+        "symbol": "BTCUSD",
+        "active_strategy": "iziBit15",
+        "equity": 4500.0,
+        "balance": 4480.0,
+        "floating_pl": 20.0,
+        "bar_c": 42500.0,
+        "positions": [{
+            "ticket": 9991, "direction": "SELL", "symbol": "BTCUSD",
+            "lots": 0.03, "open_price": 43200.0, "sl": 44500.0, "profit": 20.0,
+        }],
+    }
+    assert client.post("/heartbeat", json=hb_open).status_code == 200
+
+    # Invalid side (SELL SL below live price) -> 400
+    r_bad = client.post("/api/move-sl", json={"symbol": "BTCUSD", "mode": "price", "sl_price": 42000.0})
+    assert r_bad.status_code == 400
+
+    # Valid custom SL price -> pre-approved proposal dispatched on next heartbeat
+    r_ok = client.post("/api/move-sl", json={"symbol": "BTCUSD", "mode": "price", "sl_price": 42950.0})
+    assert r_ok.status_code == 200
+    pid = r_ok.json()["proposal_id"]
+    hb_resp = client.post("/heartbeat", json=hb_open).json()
+    assert hb_resp["command"] == {"cmd": "move_sl_px", "proposal_id": pid, "direction": "42950.00"}
+
+    # Breakeven mode -> dispatches move_sl_be
+    r_be = client.post("/api/move-sl", json={"symbol": "BTCUSD", "mode": "be"})
+    assert r_be.status_code == 200
+    hb_be = client.post("/heartbeat", json=hb_open).json()
+    assert hb_be["command"]["cmd"] == "move_sl_be"
 
     js = client.get("/static/dashboard.js").text
     for needle in ("/api/state", "/api/candles", "/api/stats", "/api/signals", "/api/switch",

@@ -506,6 +506,11 @@ async def heartbeat(hb: HeartbeatRequest):
             command = {"cmd": "reset_brake", "proposal_id": cmd_row["id"]}
         elif cmd_row["kind"] == "move_sl":
             command = {"cmd": "move_sl", "proposal_id": cmd_row["id"]}
+        elif cmd_row["kind"] == "move_sl_be":
+            command = {"cmd": "move_sl_be", "proposal_id": cmd_row["id"]}
+        elif cmd_row["kind"] == "move_sl_px":
+            command = {"cmd": "move_sl_px", "proposal_id": cmd_row["id"],
+                       "direction": cmd_row["direction"]}
         elif cmd_row["kind"] == "close_half":
             command = {"cmd": "close_half", "proposal_id": cmd_row["id"]}
         else:
@@ -596,16 +601,19 @@ async def proposal_result(res: ProposalResultRequest):
                 pass
             await _mirror(app, text=text)
         return {"ok": True}
-    if row["kind"] == "move_sl":
+    if row["kind"] in ("move_sl", "move_sl_be", "move_sl_px"):
         text = f"🔒 {res.detail}" if res.ok else f"🚫 SL move failed: {res.detail}"
-        if tg is not None:
+        if tg is not None and row["tg_message_id"] is not None:
             try:
-                if row["tg_message_id"] is not None:
-                    await asyncio.to_thread(
-                        tg.edit_message, row["tg_message_id"], text,
-                        TARGET_KB() if res.ok else None)
-                else:
-                    await asyncio.to_thread(tg.send_message, text)
+                await asyncio.to_thread(
+                    tg.edit_message, row["tg_message_id"], text,
+                    TARGET_KB() if res.ok else None)
+            except Exception:
+                pass
+            await _mirror(app, text=text)
+        elif tg is not None and row["kind"] == "move_sl":
+            try:
+                await asyncio.to_thread(tg.send_message, text)
             except Exception:
                 pass
             await _mirror(app, text=text)
@@ -734,22 +742,6 @@ async def trade_event(ev: TradeEventRequest):
 
     trade_id = app.state.db.insert_trade(ev.model_dump())
     ev_sym = ev.symbol or "XAUUSD"
-    if ev.event == "open":
-        if not hasattr(app.state, "pending_open_trade") or not isinstance(app.state.pending_open_trade, dict):
-            app.state.pending_open_trade = {}
-        app.state.pending_open_trade[ev_sym.upper()] = (time.time(), trade_id)
-    elif ev.event == "add":
-        from app.ticker import refresh_ticker_on_add
-        try:
-            await asyncio.to_thread(refresh_ticker_on_add, app, ev)
-        except Exception:
-            pass
-    elif ev.event == "close" and not ev.final:
-        from app.ticker import refresh_ticker_on_leg_close
-        try:
-            await asyncio.to_thread(refresh_ticker_on_leg_close, app, ev)
-        except Exception:
-            pass
     broadcast_chart_event(app, {
         "type": "trade",
         "symbol": ev_sym,
@@ -776,17 +768,39 @@ async def trade_event(ev: TradeEventRequest):
         legs = _basket_legs(app.state.db, trade_id)
     except Exception:
         legs = []
-    if not hasattr(app.state, "wave_alerts") or not isinstance(app.state.wave_alerts, dict):
-        app.state.wave_alerts = {}
-    task = asyncio.create_task(_report_trade_event(
-        ev, trade_id, legs,
-        last_candles=app.state.last_candles,
-        screenshot_dir=app.state.screenshot_dir,
-        db=app.state.db,
-        telegram=app.state.telegram,
-        mirror=lambda **kw: _mirror(app, **kw),
-        sr_cache=getattr(app.state, "sr_cache", None),
-        wave_alerts=app.state.wave_alerts))
+
+    # Strictly 1 interactive Telegram message per wave lifecycle (driven by app.ticker):
+    # open -> posts LIVE card; add / partial close -> edits in-place;
+    # final close -> edits that same card in-place with authoritative realized P/L & exit reason.
+    async def _sync_wave_ticker() -> None:
+        try:
+            if ev.event == "open":
+                from app.ticker import refresh_ticker_on_open
+                await asyncio.to_thread(refresh_ticker_on_open, app, ev)
+            elif ev.event == "add":
+                from app.ticker import refresh_ticker_on_add
+                await asyncio.to_thread(refresh_ticker_on_add, app, ev, None, legs)
+            elif ev.event == "close" and not ev.final:
+                from app.ticker import refresh_ticker_on_leg_close
+                await asyncio.to_thread(refresh_ticker_on_leg_close, app, ev)
+            elif ev.event == "close" and ev.final:
+                from app.ticker import close_ticker_on_trade_close
+                from app.trade_report import _banked_nonfinal_profit, _format_exit_reason
+                total_profit = float(getattr(ev, "profit", 0.0) or 0.0) + _banked_nonfinal_profit(
+                    app.state.db, trade_id, ev_sym
+                )
+                reason_lbl = _format_exit_reason(getattr(ev, "reason", ""))
+                await asyncio.to_thread(
+                    close_ticker_on_trade_close,
+                    app, ev,
+                    total_profit=total_profit,
+                    exit_reason=reason_lbl,
+                    legs=legs,
+                )
+        except Exception:
+            pass
+
+    task = asyncio.create_task(_sync_wave_ticker())
     app.state.report_tasks.add(task)
     task.add_done_callback(app.state.report_tasks.discard)
     return {"id": trade_id}

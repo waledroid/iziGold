@@ -59,13 +59,58 @@ def _notify(app, text: str) -> None:
         pass
 
 
-def perform_action(app, action: str, symbol: str) -> dict:
+def perform_action(app, action: str, symbol: str, *,
+                   mode: str = "price", sl_price: float = 0.0,
+                   paused: bool | None = None) -> dict:
     sym = normalize_symbol(symbol)
     act = str(action or "").strip().lower()
     if sym is None:
         return {"ok": False, "message": "unknown market"}
     db = app.state.db
     badge = "₿ BTCUSD" if sym == "BTCUSD" else "🥇 XAUUSD"
+
+    if act == "pause":
+        want = bool(paused) if paused is not None else (not bool(db.entries_paused(sym)))
+        db.set_entries_paused(want, symbol=sym)
+        state_lbl = "PAUSED" if want else "RESUMED"
+        return {"ok": True, "message": f"{sym} {state_lbl}", "paused": want}
+
+    if act == "move_sl":
+        _age, hb = _fresh_heartbeat(app, sym)
+        if hb is None:
+            return {"ok": False, "message": f"{sym} EA not connected"}
+        positions = _positions_for(hb, sym)
+        if not positions:
+            return {"ok": False, "message": f"no open {sym} trades"}
+        m = str(mode or "price").strip().lower()
+        if m not in ("price", "be", "tight"):
+            return {"ok": False, "message": "invalid SL mode"}
+        pos_dir = str(positions[0].direction or "BUY").upper()
+        cur_px = float(getattr(hb, "bar_c", 0.0) or 0.0)
+        strat = getattr(hb, "active_strategy", "") or ("iziBit15" if sym == "BTCUSD" else "iziGold15")
+        if m == "price":
+            px = float(sl_price or 0.0)
+            if px <= 0.0:
+                return {"ok": False, "message": "sl_price must be > 0"}
+            if cur_px > 0.0:
+                if pos_dir == "BUY" and px >= cur_px:
+                    return {"ok": False, "message": f"BUY SL ({px:.2f}) must be below {cur_px:.2f}"}
+                if pos_dir == "SELL" and px <= cur_px:
+                    return {"ok": False, "message": f"SELL SL ({px:.2f}) must be above {cur_px:.2f}"}
+            kind = "move_sl_px"
+            dir_payload = f"{px:.2f}"
+            msg = f"{sym} SL → {px:.2f}"
+        elif m == "be":
+            kind = "move_sl_be"
+            dir_payload = pos_dir
+            msg = f"{sym} SL → Breakeven"
+        else:
+            kind = "move_sl"
+            dir_payload = pos_dir
+            msg = f"{sym} SL tightened"
+        pid = db.create_proposal(kind, dir_payload, strat, cur_px, None, symbol=sym)
+        db.set_proposal_status(pid, "approved", expected="pending")
+        return {"ok": True, "message": msg, "proposal_id": pid}
 
     if act in ("buy", "sell"):
         from app.tg.callbacks import _cb_mtrade
@@ -141,6 +186,29 @@ def live_snapshot(app, symbol: str) -> dict:
             "l": float(hb_any.bar_l or hb_any.bar_c),
             "c": float(hb_any.bar_c),
         }
+    # Cross-market live telemetry for the unified header (XAU/BTC tabs + Total/Gold/BTC PNL)
+    latest_map = getattr(app.state, "latest_heartbeats", {}) or {}
+    xau_entry = latest_map.get("XAUUSD")
+    btc_entry = latest_map.get("BTCUSD")
+    xau_hb = xau_entry[1] if xau_entry else (hb_any if sym == "XAUUSD" else None)
+    btc_hb = btc_entry[1] if btc_entry else (hb_any if sym == "BTCUSD" else None)
+    xau_pos = _positions_for(xau_hb, "XAUUSD")
+    btc_pos = _positions_for(btc_hb, "BTCUSD")
+    pnl_gold = round(sum(float(getattr(p, "profit", 0.0) or 0.0) for p in xau_pos), 2)
+    pnl_btc = round(sum(float(getattr(p, "profit", 0.0) or 0.0) for p in btc_pos), 2)
+    pnl_total = round(pnl_gold + pnl_btc, 2)
+    try:
+        gold_paused = bool(app.state.db.entries_paused("XAUUSD"))
+        btc_paused = bool(app.state.db.entries_paused("BTCUSD"))
+    except Exception:
+        gold_paused = False
+        btc_paused = False
+    try:
+        from app.config import is_weekend_market
+        is_weekend = bool(is_weekend_market())
+    except Exception:
+        is_weekend = False
+
     return {
         "symbol": sym,
         "ea_connected": hb is not None,
@@ -152,6 +220,16 @@ def live_snapshot(app, symbol: str) -> dict:
         "balance": (float(hb_any.balance) if hb_any is not None else None),
         "floating_pl": (float(hb_any.floating_pl) if hb_any is not None else None),
         "market_pl": round(sum(p["profit"] or 0.0 for p in positions), 2),
+        "pnl_total": pnl_total,
+        "pnl_gold": pnl_gold,
+        "pnl_btc": pnl_btc,
+        "gold_price": (float(xau_hb.bar_c) if xau_hb is not None and getattr(xau_hb, "bar_c", 0) else None),
+        "btc_price": (float(btc_hb.bar_c) if btc_hb is not None and getattr(btc_hb, "bar_c", 0) else None),
+        "gold_deals": len(xau_pos),
+        "btc_deals": len(btc_pos),
+        "gold_paused": gold_paused,
+        "btc_paused": btc_paused,
+        "is_weekend": is_weekend,
         "positions": positions,
         "active_strategy": (getattr(hb_any, "active_strategy", None) if hb_any is not None else None),
         "window_open": (bool(hb_any.window_open) if hb_any is not None else None),

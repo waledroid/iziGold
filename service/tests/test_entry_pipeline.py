@@ -166,7 +166,8 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r4.json()["pipeline"]["stage5_pyramid_adds"]["add2"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is True
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["m15_extended"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["enabled"] is True

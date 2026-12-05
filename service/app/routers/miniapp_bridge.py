@@ -34,8 +34,14 @@ def miniapp_live(symbol: str = "XAUUSD", request: Request = None):
 @router.post("/api/miniapp/action")
 def miniapp_action(body: dict, request: Request = None):
     _check_feed_key(request)
-    return miniapp_actions.perform_action(request.app, str(body.get("action", "")),
-                                          str(body.get("symbol", "")))
+    return miniapp_actions.perform_action(
+        request.app,
+        str(body.get("action", "")),
+        str(body.get("symbol", "")),
+        mode=str(body.get("mode", "price")),
+        sl_price=float(body.get("sl_price", 0.0) or 0.0),
+        paused=(body.get("paused") if "paused" in body else None),
+    )
 
 
 @router.get("/api/miniapp/profile")

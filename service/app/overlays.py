@@ -75,6 +75,8 @@ def build_izi15(candles: list, closes: list) -> dict:
     # the wire SLOT name every chart frontend already binds to — the value is
     # the lane's trading EMA.
     ema_len = chart_spec.trade_ema_len("M15")
+    e9 = ema(closes15, 9)
+    e21 = ema(closes15, 21)
     e55, e200 = ema(closes15, ema_len), ema(closes15, 200)
     idx = {b["t"]: i for i, b in enumerate(m15)}
 
@@ -102,16 +104,24 @@ def build_izi15(candles: list, closes: list) -> dict:
         return prev + (cur - prev) * (kth / counts[b])
 
     seen: dict = {}
-    out_ht, out55, out200 = [], [], []
+    out_ht, out9, out21, out55, out200 = [], [], [], [], []
     for c in candles:
         b = c.t - (c.t % 900)
         i = idx[b]
         seen[b] = seen.get(b, 0) + 1
         v = ht15[i]
         out_ht.append(list(v) if v is not None else None)
+        out9.append(smooth(e9, i, b, seen[b]))
+        out21.append(smooth(e21, i, b, seen[b]))
         out55.append(smooth(e55, i, b, seen[b]))
         out200.append(smooth(e200, i, b, seen[b]))
-    return {"halftrend": out_ht, "ema55": out55, "ema200": out200}
+    return {
+        "halftrend": out_ht,
+        "ema9": out9,
+        "ema21": out21,
+        "ema55": out55,
+        "ema200": out200,
+    }
 
 
 def indicator_series(rows: list[dict], tf: str = "M5") -> dict:

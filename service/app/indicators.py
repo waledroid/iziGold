@@ -304,12 +304,14 @@ def compute_volume_profile(candles, num_bins: int = 28, value_area_pct: float = 
                 "buy_pct": _round_val(tot_ratio * buy_ratio, 3),
                 "sell_pct": _round_val(tot_ratio * (1.0 - buy_ratio), 3),
                 "in_va": (low_idx <= b_i <= high_idx),
+                "is_poc": (b_i == poc_idx),
             })
 
         return {
             "poc": _round_val(poc_price),
             "vah": _round_val(vah_price),
             "val": _round_val(val_price),
+            "poc_bin": poc_idx,
             "price_vs_poc": _round_val(curr_price - poc_price),
             "location": location,
             "bins": bin_list,

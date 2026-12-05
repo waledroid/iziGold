@@ -688,6 +688,60 @@ public:
       return false;
      }
 
+   // Move SL on every open leg for this symbol to an explicit operator-chosen price level.
+   // Validates market side (BUY: below Bid; SELL: above Ask) and broker stops level.
+   bool MoveStopsToPrice(double targetSl, string &detail)
+     {
+      long ptype = OwnType();
+      if(ptype < 0) { detail = "nothing open"; return false; }
+      if(targetSl <= 0.0) { detail = "invalid SL price"; return false; }
+
+      bool isBuy = (ptype == POSITION_TYPE_BUY);
+      double minPts = MathMax((double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL), 10.0);
+      double px = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                        : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      double newSl = NormalizeDouble(targetSl, _Digits);
+      if(isBuy && newSl >= px - minPts * _Point)
+        {
+         detail = StringFormat("BUY SL %.2f must be below Bid %.2f", newSl, px);
+         return false;
+        }
+      if(!isBuy && newSl <= px + minPts * _Point)
+        {
+         detail = StringFormat("SELL SL %.2f must be above Ask %.2f", newSl, px);
+         return false;
+        }
+
+      int total = 0, moved = 0;
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+        {
+         ulong tk = PositionGetTicket(i);
+         if(tk == 0 || PositionGetInteger(POSITION_MAGIC) != m_magic ||
+            PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         total++;
+         double curSl = PositionGetDouble(POSITION_SL);
+         if(MathAbs(curSl - newSl) < _Point * 0.5)
+           {
+            moved++;
+            continue;
+           }
+         if(m_trade.PositionModify(tk, newSl, PositionGetDouble(POSITION_TP)))
+            moved++;
+         else
+            Print("TradeManager: move_sl_px failed #", tk,
+                  " sl ", DoubleToString(newSl, _Digits),
+                  " retcode ", m_trade.ResultRetcode());
+        }
+      if(moved > 0)
+        {
+         detail = StringFormat("SL → %s (%d of %d legs)",
+                               DoubleToString(newSl, _Digits), moved, total);
+         return true;
+        }
+      detail = (total > 0) ? "broker rejected SL modify" : "nothing open";
+      return false;
+     }
+
    void SetTwinOrders(bool enable, double bankerTpRatioR = 1.0, double breakevenTriggerR = 1.0)
      {
       m_enableTwinOrders  = enable;

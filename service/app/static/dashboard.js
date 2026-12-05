@@ -513,51 +513,20 @@ async function state(){
       ? btcPositions.reduce((acc, p) => acc + (p.profit || 0), 0)
       : 0.0;
     const totalFloating = goldFloating + btcFloating;
+    const setPnlEl = (id, val) => {
+      const el = $(id);
+      if(!el) return;
+      el.textContent = `${val>=0?'+':''}$${fmt(val,2)}`;
+      el.className = `hud-pnl-val mono ${val>=0?'pos':'neg'}`;
+    };
+    setPnlEl('pnlTotalVal', totalFloating);
+    setPnlEl('pnlGoldVal', goldFloating);
+    setPnlEl('pnlBtcVal', btcFloating);
 
-    const ddPct = (h.hwm>0 && h.equity) ? (100*(h.equity/h.hwm-1)).toFixed(1) : '0.0';
-    const isBtcDesk = _activeAsset === 'BTCUSD';
-    const dec = isBtcDesk ? 1 : 2;
-    const deskColor = isBtcDesk ? 'var(--accent-cyan)' : 'var(--gold-primary)';
+    const activePosList = _activeAsset === 'BTCUSD' ? btcPositions : goldPositions;
+    if($('moveSlBtn')) $('moveSlBtn').disabled = activePosList.length === 0;
+    if($('closeAll')) $('closeAll').disabled = posCount === 0;
 
-    const deskIcon = isBtcDesk
-      ? `<span class="hud-icon-btc">₿</span>`
-      : `<span class="hud-icon-gold" aria-hidden="true"></span>`;
-
-    $('strip').innerHTML = `
-      <div class="hud-card hud-card-inline hud-price-inline">
-        ${deskIcon}
-        <span class="hud-hero-val mono" style="color:${deskColor};">$${h.bar_c ? fmt(h.bar_c, dec) : '—'}</span>
-        <span class="chip chip-muted mono">${h.spread_points != null ? fmt(h.spread_points, 0) + 'pt' : '—'}</span>
-        <span class="chip ${isBtcDesk ? 'chip-pos' : (_isWeekend ? 'chip-neg' : (h.window_open?'chip-pos':'chip-muted'))}">${isBtcDesk ? 'Open' : (_isWeekend ? 'Closed' : (h.window_open?'Open':'Closed'))}</span>
-      </div>
-
-      <div class="hud-card hud-card-inline hud-pnl-card">
-        <div class="hud-pnl-row">
-          <div class="hud-pnl-item" title="Total Floating PnL">
-            <span class="hud-icon-dollar">$</span>
-            <span class="hud-pnl-val mono ${totalFloating>=0?'pos':'neg'}">${totalFloating>=0?'+':''}$${fmt(totalFloating,2)}</span>
-          </div>
-          <div class="hud-pnl-div"></div>
-          <div class="hud-pnl-item" title="Gold (XAUUSD) Floating PnL">
-            <span class="hud-icon-gold" aria-hidden="true"></span>
-            <span class="hud-pnl-val mono ${goldFloating>=0?'pos':'neg'}">${goldFloating>=0?'+':''}$${fmt(goldFloating,2)}</span>
-          </div>
-          <div class="hud-pnl-div"></div>
-          <div class="hud-pnl-item" title="Bitcoin (BTCUSD) Floating PnL">
-            <span class="hud-icon-btc">₿</span>
-            <span class="hud-pnl-val mono ${btcFloating>=0?'pos':'neg'}">${btcFloating>=0?'+':''}$${fmt(btcFloating,2)}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="hud-card hud-card-inline">
-        <div class="hud-action-group">
-          <button type="button" id="tabBuyBtn" class="btn-quick-buy" onclick="quickOpenOrder('BUY')">Buy</button>
-          <button type="button" id="tabSellBtn" class="btn-quick-sell" onclick="quickOpenOrder('SELL')">Sell</button>
-          <button id="closeAll" class="btn-flat" onclick="closeAllPos()" title="Close Open Deals"${posCount === 0 ? ' disabled' : ''}>Flat</button>
-        </div>
-      </div>
-    `;
     updateChartStatusHud();
   } catch(e) {
     svcFailed(e);
@@ -655,9 +624,187 @@ async function renderEquityDrawer(){
   } catch(e){}
 }
 
-function quickOpenOrder(dir){
-  selectOrderDir(dir);
-  openOrderModal();
+async function quickOpenOrder(dir){
+  const isBuy = dir === 'BUY';
+  const btn = $(isBuy ? 'tabBuyBtn' : 'tabSellBtn');
+  const origLbl = isBuy ? 'Buy' : 'Sell';
+  if(_activeAsset === 'XAUUSD' && _isWeekend){
+    if(btn){
+      btn.textContent = 'Closed';
+      setTimeout(() => { btn.textContent = origLbl; }, 1200);
+    }
+    return;
+  }
+  if(btn){
+    if(btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = isBuy ? 'Buying…' : 'Selling…';
+  }
+  try {
+    const s = _lastStateSnapshot || {};
+    const h = (s.heartbeats && s.heartbeats[_activeAsset] && s.heartbeats[_activeAsset].heartbeat) || s.heartbeat;
+    const strat = (h && h.active_strategy) || _activeTab || (_activeAsset === 'BTCUSD' ? 'iziBit15' : 'iziGold15');
+    const price = (h && h.bar_c) || 0.0;
+    const r = await postJson('/api/proposal/quick', {
+      direction: dir,
+      strategy_id: strat,
+      price: price,
+      symbol: _activeAsset
+    });
+    if(btn){
+      btn.textContent = r.ok ? (isBuy ? 'Buy ✓' : 'Sell ✓') : 'Error';
+    }
+    setTimeout(() => { state(); refreshChartAndTrades(); }, 1000);
+  } catch(e) {
+    if(btn) btn.textContent = 'Error';
+  } finally {
+    setTimeout(() => {
+      if(btn){
+        btn.disabled = false;
+        btn.textContent = origLbl;
+      }
+    }, 900);
+  }
+}
+
+let _moveSlCtx = null;
+
+function _activeBasketMeta(){
+  const sym = (_activeAsset || 'XAUUSD').toUpperCase();
+  const hbs = (_lastStateSnapshot && _lastStateSnapshot.heartbeats) ? _lastStateSnapshot.heartbeats : {};
+  const hbWrap = hbs[sym] || null;
+  const hb = hbWrap && hbWrap.heartbeat ? hbWrap.heartbeat : null;
+  const positions = (hb && Array.isArray(hb.positions)) ? hb.positions : [];
+  if(!positions.length) return null;
+  const dir = String(positions[0].direction || 'BUY').toUpperCase();
+  let totLots = 0, wSum = 0;
+  positions.forEach(p => {
+    const l = Number(p.lots || 0);
+    const px = Number(p.open_price || 0);
+    totLots += l;
+    wSum += l * px;
+  });
+  const avgEntry = totLots > 0 ? (wSum / totLots) : Number(positions[0].open_price || 0);
+  const livePx = Number(hb.bar_c || 0);
+  const curSl = Number(positions[0].sl || 0);
+  return { sym, dir, count: positions.length, totLots, avgEntry, livePx, curSl };
+}
+
+function openMoveSlModal(){
+  const meta = _activeBasketMeta();
+  if(!meta){
+    alert(`No open ${_activeAsset} trade to adjust SL.`);
+    return;
+  }
+  _moveSlCtx = meta;
+  const modal = $('moveSlModal');
+  if(!modal) return;
+  if($('moveSlBasket')) $('moveSlBasket').textContent = `${meta.sym} · ${meta.dir} ${meta.totLots.toFixed(2)} (${meta.count} leg${meta.count>1?'s':''})`;
+  if($('moveSlEntry')) $('moveSlEntry').textContent = fmt(meta.avgEntry, 2);
+  if($('moveSlLivePx')) $('moveSlLivePx').textContent = meta.livePx > 0 ? fmt(meta.livePx, 2) : '—';
+  if($('moveSlCurrent')) $('moveSlCurrent').textContent = meta.curSl > 0 ? fmt(meta.curSl, 2) : 'None';
+
+  const inp = $('moveSlPriceInput');
+  const hint = $('moveSlHint');
+  if(inp){
+    // Pre-fill smart suggestion: midpoint if in profit, else avg entry (or current SL)
+    const inProfit = meta.livePx > 0 && (meta.dir === 'BUY' ? meta.livePx > meta.avgEntry : meta.livePx < meta.avgEntry);
+    const suggested = inProfit ? ((meta.avgEntry + meta.livePx) / 2) : meta.avgEntry;
+    inp.value = suggested > 0 ? suggested.toFixed(2) : '';
+  }
+  if(hint){
+    hint.style.color = 'var(--text-muted)';
+    hint.textContent = meta.dir === 'BUY'
+      ? `Must be below live price (${fmt(meta.livePx, 2)})`
+      : `Must be above live price (${fmt(meta.livePx, 2)})`;
+  }
+  modal.style.display = 'flex';
+  if(inp) setTimeout(() => { inp.focus(); inp.select(); }, 30);
+}
+
+function closeMoveSlModal(e){
+  if(!e || e.target === $('moveSlModal')){
+    if($('moveSlModal')) $('moveSlModal').style.display = 'none';
+  }
+}
+
+function fillMoveSlPreset(preset){
+  const meta = _activeBasketMeta() || _moveSlCtx;
+  if(!meta) return;
+  const inp = $('moveSlPriceInput');
+  const hint = $('moveSlHint');
+  let px = meta.avgEntry;
+  if(preset === 'half' && meta.livePx > 0){
+    const inProfit = meta.dir === 'BUY' ? (meta.livePx > meta.avgEntry) : (meta.livePx < meta.avgEntry);
+    if(!inProfit){
+      if(hint){ hint.style.color = '#fb7185'; hint.textContent = 'Trade is not in profit yet for +50% lock.'; }
+      return;
+    }
+    px = (meta.avgEntry + meta.livePx) / 2;
+  }
+  if(inp) inp.value = px.toFixed(2);
+  if(hint){
+    hint.style.color = '#34d399';
+    hint.textContent = preset === 'be'
+      ? `Filled Breakeven (${px.toFixed(2)}) — click Apply New SL`
+      : `Filled +50% Profit Lock (${px.toFixed(2)}) — click Apply New SL`;
+  }
+}
+
+async function submitMoveSlQuick(mode){
+  const meta = _activeBasketMeta() || _moveSlCtx;
+  if(!meta) return;
+  const hint = $('moveSlHint');
+  try {
+    const r = await postJson('/api/move-sl', { symbol: meta.sym, mode, sl_price: 0 });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok){
+      if(hint){ hint.style.color = '#fb7185'; hint.textContent = d.detail || ('Error ' + r.status); }
+      return;
+    }
+    closeMoveSlModal();
+    setTimeout(() => { state(); refreshChartAndTrades(); }, 1200);
+  } catch(e){
+    if(hint){ hint.style.color = '#fb7185'; hint.textContent = 'Network error: ' + e; }
+  }
+}
+
+async function submitMoveSl(){
+  const meta = _activeBasketMeta() || _moveSlCtx;
+  if(!meta) return;
+  const inp = $('moveSlPriceInput');
+  const hint = $('moveSlHint');
+  const slPx = parseFloat(inp ? inp.value : '');
+  if(!Number.isFinite(slPx) || slPx <= 0){
+    if(hint){ hint.style.color = '#fb7185'; hint.textContent = 'Enter a valid SL price > 0.'; }
+    return;
+  }
+  if(meta.livePx > 0){
+    if(meta.dir === 'BUY' && slPx >= meta.livePx){
+      if(hint){ hint.style.color = '#fb7185'; hint.textContent = `BUY SL (${slPx.toFixed(2)}) must be below live price (${meta.livePx.toFixed(2)}).`; }
+      return;
+    }
+    if(meta.dir === 'SELL' && slPx <= meta.livePx){
+      if(hint){ hint.style.color = '#fb7185'; hint.textContent = `SELL SL (${slPx.toFixed(2)}) must be above live price (${meta.livePx.toFixed(2)}).`; }
+      return;
+    }
+  }
+  const btn = $('moveSlSubmitBtn');
+  if(btn) btn.disabled = true;
+  try {
+    const r = await postJson('/api/move-sl', { symbol: meta.sym, mode: 'price', sl_price: slPx });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok){
+      if(hint){ hint.style.color = '#fb7185'; hint.textContent = d.detail || ('Error ' + r.status); }
+      return;
+    }
+    closeMoveSlModal();
+    setTimeout(() => { state(); refreshChartAndTrades(); }, 1200);
+  } catch(e){
+    if(hint){ hint.style.color = '#fb7185'; hint.textContent = 'Network error: ' + e; }
+  } finally {
+    if(btn) btn.disabled = false;
+  }
 }
 
 function resetChartForAssetSwitch(){
@@ -768,6 +915,7 @@ function updateAssetHeaderUI(){
 
   if($('btnAssetGold')) $('btnAssetGold').classList.toggle('active', _activeAsset === 'XAUUSD');
   if($('btnAssetBtc')) $('btnAssetBtc').classList.toggle('active', _activeAsset === 'BTCUSD');
+  if($('moveSlBtn')) $('moveSlBtn').disabled = !_activeBasketMeta();
 }
 
 function lineStyleFor(style){
@@ -791,22 +939,41 @@ function clearEquityPriceLines(){
 }
 
 function applySeriesSpec(){
-  if(!_chartSpec||!_chartSpec.series) return;
-  const s=_chartSpec.series;
+  if(!_chartSpec) return;
+  const s=_chartSpec.series||{};
+  const th=_chartSpec.theme||{};
   try{
-    if(s.ema9&&s.ema9.color) S.ema9.applyOptions({color:s.ema9.color,lineWidth:s.ema9.width||1});
-    if(s.ema21&&s.ema21.color) S.ema21.applyOptions({color:s.ema21.color,lineWidth:s.ema21.width||1});
-    if(s.ema_trade&&s.ema_trade.color) S.ema55.applyOptions({color:s.ema_trade.color,lineWidth:s.ema_trade.width||2});
-    if(s.ema200&&s.ema200.color) S.ema200.applyOptions({color:s.ema200.color,lineWidth:s.ema200.width||2});
-    if(s.halftrend&&s.halftrend.up) S.ht.applyOptions({color:s.halftrend.up,lineWidth:s.halftrend.width||2});
+    if(chart&&th.background){
+      chart.applyOptions({
+        layout:{background:{type:'solid',color:th.background},textColor:'#a8b2c4'},
+        grid:{vertLines:{visible:false},horzLines:{visible:false}},
+        rightPriceScale:{borderColor:th.grid||'#2a2e39'},
+        timeScale:{borderColor:th.grid||'#2a2e39'}
+      });
+    }
+    if(candleSeries&&(th.candle_bull||th.candle_bear)){
+      const up=th.candle_bull||'#26a69a';
+      const dn=th.candle_bear||'#ef5350';
+      candleSeries.applyOptions({
+        upColor:up, downColor:dn,
+        borderUpColor:up, borderDownColor:dn,
+        wickUpColor:up, wickDownColor:dn
+      });
+    }
+    // Match MT5 defaults: EMA9 hidden (ShowEma9=false), EMA21 solid muted cyan, EMA50/55 gold width 2, EMA200 purple width 1
+    if(s.ema9&&s.ema9.color) S.ema9.applyOptions({color:s.ema9.color,lineWidth:s.ema9.width||1,visible:false});
+    if(s.ema21&&s.ema21.color) S.ema21.applyOptions({color:s.ema21.color,lineWidth:s.ema21.width||1,visible:true});
+    if(s.ema_trade&&s.ema_trade.color) S.ema55.applyOptions({color:s.ema_trade.color,lineWidth:s.ema_trade.width||2,visible:true});
+    if(s.ema200&&s.ema200.color) S.ema200.applyOptions({color:s.ema200.color,lineWidth:1,visible:true});
+    if(s.halftrend&&s.halftrend.up) S.ht.applyOptions({color:s.halftrend.up,lineWidth:s.halftrend.width||2,visible:true});
   }catch(e){}
 }
 
 function htPointColor(trend){
   const ht=(_chartSpec&&_chartSpec.series&&_chartSpec.series.halftrend)||{};
-  if(trend===0) return ht.up||'#38bdf8';
-  if(trend===1) return ht.down||'#fb7185';
-  return ht.up||'#38bdf8';
+  if(trend===0) return ht.up||'#1e90ff';
+  if(trend===1) return ht.down||'#ff4500';
+  return ht.up||'#1e90ff';
 }
 
 function storedPreviewWanted(){
@@ -1204,7 +1371,7 @@ function renderBasketBand(basket){
   }
 }
 
-const _emaK = { ema9: 2.0 / 10, ema21: 2.0 / 22, ema55: 2.0 / 56, ema200: 2.0 / 201 };
+const _emaK = { ema9: 2.0 / 10, ema21: 2.0 / 22, ema50: 2.0 / 51, ema55: 2.0 / 56, ema200: 2.0 / 201 };
 
 function advanceLiveEmas(time, close) {
   if (!_pcData || !_pcData.ov || !_pcData.candles || !_pcData.candles.length) return;
@@ -1212,6 +1379,7 @@ function advanceLiveEmas(time, close) {
   const closedIdx = n - 2;
   if (closedIdx < 0) return;
   const ov = _pcData.ov;
+  const isM15 = !(['iziGold5', 'iziBit5', 'izi5'].includes(_activeTab));
   function updateEmaSeries(seriesRef, arr, k) {
     if (!seriesRef || !arr || closedIdx >= arr.length) return;
     const prev = arr[closedIdx];
@@ -1221,9 +1389,8 @@ function advanceLiveEmas(time, close) {
       seriesRef.update({ time: time, value: nextVal });
     } catch(e) {}
   }
-  updateEmaSeries(S.ema9, ov.ema9, _emaK.ema9);
   updateEmaSeries(S.ema21, ov.ema21, _emaK.ema21);
-  updateEmaSeries(S.ema55, ov.ema55, _emaK.ema55);
+  updateEmaSeries(S.ema55, ov.ema55, isM15 ? _emaK.ema50 : _emaK.ema55);
   updateEmaSeries(S.ema200, ov.ema200, _emaK.ema200);
 }
 
@@ -1248,14 +1415,13 @@ function initRealtimeStream(){
           }
           const c = data.candle;
           if(!c || !Number.isFinite(c.c) || c.c <= 0) return;
+          if(!_pcData || !_pcData.candles || !_pcData.candles.length) return;
 
-          if(_pcData && _pcData.candles && _pcData.candles.length){
-            const lastKnown = _pcData.candles[_pcData.candles.length - 1];
-            if(lastKnown && lastKnown.c > 0){
-              const ratio = c.c / lastKnown.c;
-              if(ratio > 2.0 || ratio < 0.5){
-                return;
-              }
+          const lastKnown = _pcData.candles[_pcData.candles.length - 1];
+          if(lastKnown && lastKnown.c > 0){
+            const ratio = c.c / lastKnown.c;
+            if(ratio > 2.0 || ratio < 0.5){
+              return;
             }
           }
 
@@ -1267,7 +1433,10 @@ function initRealtimeStream(){
             close:c.c
           });
           advanceLiveEmas(c.t, c.c);
-          requestAnimationFrame(()=>renderSrBoxes());
+          requestAnimationFrame(()=>{
+            renderSrBoxes();
+            if(_lastVpData) renderVolumeProfile(_lastVpData);
+          });
         }else if(data.type==='pnl'){
           state();
         }else if(data.type==='basket'&&data.basket){
@@ -1286,40 +1455,42 @@ function initRealtimeStream(){
 function initChart(){
   chart=LightweightCharts.createChart($('chartEl'),{
     layout:{
-      background:{type:'solid',color:'rgba(8,12,20,0)'},
-      textColor:'#94a3b8',
+      background:{type:'solid',color:'#131722'},
+      textColor:'#a8b2c4',
       fontFamily:'"JetBrains Mono", "Plus Jakarta Sans", monospace'
     },
     grid:{
-      vertLines:{color:'rgba(255,255,255,0.025)'},
-      horzLines:{color:'rgba(255,255,255,0.025)'}
+      vertLines:{visible:false},
+      horzLines:{visible:false}
     },
     rightPriceScale:{
-      borderColor:'rgba(255,255,255,0.08)'
+      borderColor:'#2a2e39'
     },
     timeScale:{
-      borderColor:'rgba(255,255,255,0.08)',
+      borderColor:'#2a2e39',
       timeVisible:true,
       secondsVisible:false,
-      rightOffset: 6,
+      rightOffset: 16,
       barSpacing: 10,
       minBarSpacing: 3
     },
     crosshair:{
       mode:LightweightCharts.CrosshairMode.Normal,
-      vertLine:{color:'rgba(245,197,66,0.35)',width:1,style:LightweightCharts.LineStyle.Dashed},
-      horzLine:{color:'rgba(245,197,66,0.35)',width:1,style:LightweightCharts.LineStyle.Dashed}
+      vertLine:{color:'rgba(168,178,196,0.30)',width:1,style:LightweightCharts.LineStyle.Dashed},
+      horzLine:{color:'rgba(168,178,196,0.30)',width:1,style:LightweightCharts.LineStyle.Dashed}
     },
     autoSize:true
   });
 
   const noLbl={priceLineVisible:false,lastValueVisible:false};
 
-  S.ema9=chart.addLineSeries(Object.assign({color:'rgba(148,163,184,0.6)',lineWidth:1},noLbl));
-  S.ema21=chart.addLineSeries(Object.assign({color:'#3d8da1',lineWidth:1},noLbl));
-  S.ema55=chart.addLineSeries(Object.assign({color:'#f5c542',lineWidth:2},noLbl));
-  S.ema200=chart.addLineSeries(Object.assign({color:'#a78bfa',lineWidth:2},noLbl));
-  S.ht=chart.addLineSeries(Object.assign({color:'#38bdf8',lineWidth:2},noLbl));
+  // Match MT5 HalfTrendEma.mqh: EMA9 hidden (ShowEma9=false), EMA21 muted cyan solid width 1,
+  // trading EMA 50/55 gold width 2, EMA200 purple width 1, HalfTrend dodgerblue/orangered width 2
+  S.ema9=chart.addLineSeries(Object.assign({color:'#888888',lineWidth:1,visible:false},noLbl));
+  S.ema21=chart.addLineSeries(Object.assign({color:'#3d8da1',lineWidth:1,visible:true},noLbl));
+  S.ema55=chart.addLineSeries(Object.assign({color:'#f5c542',lineWidth:2,visible:true},noLbl));
+  S.ema200=chart.addLineSeries(Object.assign({color:'#a78bfa',lineWidth:1,visible:true},noLbl));
+  S.ht=chart.addLineSeries(Object.assign({color:'#1e90ff',lineWidth:2,visible:true},noLbl));
   S.bb_upper=chart.addLineSeries(Object.assign({color:'rgba(127,140,154,0.6)',lineWidth:1},noLbl));
   S.bb_mid=chart.addLineSeries(Object.assign({color:'rgba(127,140,154,0.6)',lineWidth:1,lineStyle:LightweightCharts.LineStyle.Dashed},noLbl));
   S.bb_lower=chart.addLineSeries(Object.assign({color:'rgba(127,140,154,0.6)',lineWidth:1},noLbl));
@@ -1327,12 +1498,12 @@ function initChart(){
   S.equity=chart.addLineSeries({color:'#f5c542',lineWidth:2,priceLineVisible:true,lastValueVisible:true});
 
   candleSeries=chart.addCandlestickSeries({
-    upColor:'#10b981',
-    downColor:'#f43f5e',
-    borderUpColor:'#10b981',
-    borderDownColor:'#f43f5e',
-    wickUpColor:'#10b981',
-    wickDownColor:'#f43f5e'
+    upColor:'#26a69a',
+    downColor:'#ef5350',
+    borderUpColor:'#26a69a',
+    borderDownColor:'#ef5350',
+    wickUpColor:'#26a69a',
+    wickDownColor:'#ef5350'
   });
 
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>{
@@ -1568,7 +1739,7 @@ function renderSrBoxes(){
   });
 }
 
-let _vpWanted = false;
+let _vpWanted = true;
 let _lastVpData = null;
 
 function toggleVp(){
@@ -1599,11 +1770,43 @@ function renderVolumeProfile(vp){
 
   if(!_vpWanted || !vp || !Array.isArray(vp.bins) || !vp.bins.length || !candleSeries) return;
 
-  const maxBarWidth = Math.min(130, w * 0.16); // Sleek, non-intrusive width
-  const rightOffset = 55; // Sits neatly along right price axis
+  // Match MT5 VolumeProfile.mqh (VP_THEME_INSTITUTIONAL, VpShowDelta=false, VP_ANCHOR_RIGHT_MARGIN):
+  // Docked flush to the right price-scale edge inside the dedicated right margin lane.
+  let priceScaleW = 66;
+  try {
+    const psW = chart && chart.priceScale('right') && chart.priceScale('right').width();
+    if(Number.isFinite(psW) && psW > 20) priceScaleW = psW;
+  } catch(e){}
+  const xRight = Math.max(80, w - priceScaleW - 4);
+  const maxBarWidth = Math.min(84, Math.max(42, Math.round(w * 0.085)));
 
-  // Draw histogram bars with buyer (green) and seller (red) volume split mirroring MT5
-  vp.bins.forEach(b => {
+  // Active HalfTrend wave direction (0=BUY, 1=SELL) for MT5 VAH/VAL trigger rail highlighting
+  let activeWaveDir = null;
+  const htArr = _pcData && _pcData.ov && Array.isArray(_pcData.ov.halftrend) ? _pcData.ov.halftrend : null;
+  if(htArr){
+    for(let i = htArr.length - 1; i >= 0; i--){
+      if(htArr[i] && htArr[i].length >= 2){
+        activeWaveDir = (htArr[i][1] === 0) ? 'BUY' : (htArr[i][1] === 1 ? 'SELL' : null);
+        break;
+      }
+    }
+  }
+
+  // Rail start: 20 bars before latest candle (matches MT5 lineStart = now - 20 * barSecs)
+  let railStartX = Math.max(12, xRight - maxBarWidth - 220);
+  try {
+    const candles = _pcData && Array.isArray(_pcData.candles) ? _pcData.candles : null;
+    if(candles && candles.length >= 2 && chart){
+      const idx20 = Math.max(0, candles.length - 21);
+      const cx = chart.timeScale().timeToCoordinate(candles[idx20].t);
+      if(Number.isFinite(cx)) railStartX = Math.max(0, Math.min(cx, xRight - maxBarWidth - 36));
+    }
+  } catch(e){}
+
+  // 1. Institutional monochrome slate/graphite histogram with amber POC bin
+  // Exact MT5 CVolumeProfile colours:
+  //   clrPocBg = C'115,82,24', clrVaIn = C'36,48,68', clrVaOut = C'24,30,42'
+  vp.bins.forEach((b, idx) => {
     if(!b || !Number.isFinite(b.low) || !Number.isFinite(b.high)) return;
     try {
       const yHigh = candleSeries.priceToCoordinate(b.high);
@@ -1611,84 +1814,63 @@ function renderVolumeProfile(vp){
       if(yHigh == null || yLow == null) return;
 
       const top = Math.min(yHigh, yLow);
-      const barH = Math.max(1.8, Math.abs(yLow - yHigh));
-      const totW = Math.max(2, (b.pct || 0) * maxBarWidth);
+      const barH = Math.max(1.8, Math.abs(yLow - yHigh) - 0.5);
+      const totW = Math.max(2, Math.round((b.pct || 0) * maxBarWidth));
       if(totW <= 0) return;
 
-      const buyW = Math.round((b.buy_pct != null ? b.buy_pct : (b.pct || 0) * 0.5) * maxBarWidth);
-      const sellW = Math.max(0, Math.round(totW - buyW));
-
+      const isPoc = !!b.is_poc || (vp.poc_bin != null && idx === vp.poc_bin);
       const inVa = !!b.in_va;
-      // Stacking from right price edge leftward:
-      // Nearest to right edge is Seller volume (red), extending leftward is Buyer volume (green)
-      const xRight = w - rightOffset;
-
-      if(sellW > 0) {
-        const xSell = xRight - sellW;
-        ctx.fillStyle = inVa ? 'rgba(244, 63, 94, 0.42)' : 'rgba(244, 63, 94, 0.22)';
-        ctx.fillRect(xSell, top, sellW, barH - 0.5);
-      }
-
-      if(buyW > 0) {
-        const xBuy = xRight - sellW - buyW;
-        ctx.fillStyle = inVa ? 'rgba(16, 185, 129, 0.42)' : 'rgba(16, 185, 129, 0.22)';
-        ctx.fillRect(xBuy, top, buyW, barH - 0.5);
-      }
-
-      // Left edge highlight accent
-      const xLeft = xRight - (sellW + buyW);
-      ctx.fillStyle = inVa ? 'rgba(255, 255, 255, 0.35)' : 'rgba(148, 163, 184, 0.15)';
-      ctx.fillRect(xLeft, top, 1.2, barH - 0.5);
+      ctx.fillStyle = isPoc
+        ? 'rgba(115, 82, 24, 0.94)'
+        : (inVa ? 'rgba(36, 48, 68, 0.92)' : 'rgba(24, 30, 42, 0.88)');
+      ctx.fillRect(xRight - totW, top, totW, barH);
     } catch(err){}
   });
 
-  // Draw POC Line cleanly
-  if(vp.poc) {
-    try {
-      const yPoc = candleSeries.priceToCoordinate(vp.poc);
-      if(yPoc != null && yPoc >= 0 && yPoc <= h) {
-        ctx.save();
-        ctx.strokeStyle = '#f5c542';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(w - rightOffset - maxBarWidth - 30, yPoc);
-        ctx.lineTo(w - rightOffset, yPoc);
-        ctx.stroke();
+  const lblX = xRight - maxBarWidth - 6;
 
-        ctx.fillStyle = '#f5c542';
-        ctx.font = '600 10px "JetBrains Mono", monospace';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('POC ' + vp.poc.toFixed(2), w - rightOffset - maxBarWidth - 35, yPoc);
-        ctx.restore();
-      }
+  // Helper matching MT5 DrawRail (clean non-clipped label just left of histogram)
+  function drawVpRail(price, color, dashPattern, labelText){
+    if(!Number.isFinite(price) || price <= 0) return;
+    try {
+      const y = candleSeries.priceToCoordinate(price);
+      if(y == null || y < 0 || y > h) return;
+      const yCrisp = Math.round(y) + 0.5;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.setLineDash(dashPattern || []);
+      ctx.beginPath();
+      ctx.moveTo(railStartX, yCrisp);
+      ctx.lineTo(xRight, yCrisp);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.fillStyle = color;
+      ctx.font = '600 9.5px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(labelText, lblX, Math.max(11, yCrisp - 2));
+      ctx.restore();
     } catch(e){}
   }
 
-  // Draw VAH and VAL boundaries
-  [ { p: vp.vah, lbl: 'VAH' }, { p: vp.val, lbl: 'VAL' } ].forEach(lvl => {
-    if(!lvl.p) return;
-    try {
-      const y = candleSeries.priceToCoordinate(lvl.p);
-      if(y != null && y >= 0 && y <= h) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(w - rightOffset - maxBarWidth - 20, y);
-        ctx.lineTo(w - rightOffset, y);
-        ctx.stroke();
+  // 2. POC rail: solid 1px amber #f59e0b (C'245,158,11')
+  drawVpRail(vp.poc, '#f59e0b', [], 'POC');
 
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
-        ctx.font = '500 9.5px "JetBrains Mono", monospace';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(lvl.lbl + ' ' + lvl.p.toFixed(2), w - rightOffset - maxBarWidth - 25, y);
-        ctx.restore();
-      }
-    } catch(e){}
-  });
+  // 3. VAH & VAL rails: unified VA slate-blue #587398 (C'88,115,152'), dashed on active-wave trigger
+  drawVpRail(
+    vp.vah,
+    '#587398',
+    activeWaveDir === 'BUY' ? [5, 3] : [2, 3],
+    activeWaveDir === 'BUY' ? 'VAH > BUY' : 'VAH'
+  );
+  drawVpRail(
+    vp.val,
+    '#587398',
+    activeWaveDir === 'SELL' ? [5, 3] : [2, 3],
+    activeWaveDir === 'SELL' ? 'VAL < SELL' : 'VAL'
+  );
 }
 
 function setHt(arr){
@@ -1870,9 +2052,9 @@ async function refreshChartAndTrades(){
       requestAnimationFrame(()=>renderRiskRewardTool(_lastBasketData));
 
       if(assetChanged || tabChanged || !_lastCandleCount){
-        zoomToRecentCandles(75, 6);
+        zoomToRecentCandles(70, 16);
         requestAnimationFrame(()=>{
-          setTimeout(()=>zoomToRecentCandles(75, 6), 60);
+          setTimeout(()=>zoomToRecentCandles(70, 16), 60);
         });
       }
 
@@ -1905,7 +2087,7 @@ function setTab(t){
   refreshChartAndTrades();
 }
 
-function zoomToRecentCandles(numBars = 75, rightOffset = 6){
+function zoomToRecentCandles(numBars = 70, rightOffset = 16){
   if(!chart || !_pcData || !_pcData.candles || !_pcData.candles.length) return;
   const count = _pcData.candles.length;
   try {
@@ -1931,7 +2113,7 @@ function toggleExpand(){
   if($('expandBtn')) $('expandBtn').innerHTML = _expanded ? '⤢' : '⛶';
   if($('expandBtn')) $('expandBtn').title = _expanded ? 'Restore Chart' : 'Expand Chart';
   requestAnimationFrame(()=>{
-    if(chart) zoomToRecentCandles(75, 6);
+    if(chart) zoomToRecentCandles(70, 16);
     renderSrBoxes();
     if(_lastVpData) renderVolumeProfile(_lastVpData);
     if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
@@ -2501,15 +2683,28 @@ async function decide(pid,action){
 }
 
 async function closeAllPos(){
-  if(!confirm('Close all open positions?')) return;
+  const btn = $('closeAll');
+  if(btn && btn.disabled) return;
+  if(btn){
+    btn.disabled = true;
+    btn.textContent = 'Closing…';
+  }
   try {
-    const r=await postJson('/api/close-all');
-    if(!r.ok){
-      const d=await r.json().catch(()=>({})); 
-      alert('Close error: '+(d.detail||r.status));
+    const activeMeta = _activeBasketMeta();
+    const payload = activeMeta ? { symbol: activeMeta.sym } : {};
+    const r = await postJson('/api/close-all', payload);
+    if(btn){
+      btn.textContent = r.ok ? 'Flat ✓' : 'Error';
     }
-  } catch(e) { alert('Network error: ' + e); }
-  state();
+    setTimeout(() => { state(); refreshChartAndTrades(); }, 1000);
+  } catch(e) {
+    if(btn) btn.textContent = 'Error';
+  } finally {
+    setTimeout(() => {
+      if(btn) btn.textContent = 'Flat';
+      state();
+    }, 900);
+  }
 }
 
 async function sw(id){

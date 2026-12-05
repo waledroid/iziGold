@@ -75,8 +75,8 @@
     "enabled": true,
     "sr_wall_watcher": {
       "enabled": true,
-      "adds_only": true,
-      "h4_only": true,
+      "adds_only": false,
+      "h4_only": false,
       "m15_extended": true
     },
     "banker_harvest": true,

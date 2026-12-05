@@ -45,68 +45,151 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 1. Market Tabs Header & Live Rates */
+/* 1. Unified Top Bar: Market Switcher (Left) + PNL Strip (Right) */
 #header {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 6px 8px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   flex: 0 0 auto;
   z-index: 25;
+  flex-wrap: wrap;
 }
 .market-tabs {
   display: flex;
-  gap: 3px;
-  background: rgba(0, 0, 0, 0.45);
-  padding: 3px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
+  align-items: stretch;
+  gap: 6px;
 }
 .market-btn {
-  background: transparent;
-  border: 1px solid transparent;
+  background: rgba(15, 21, 34, 0.85);
+  border: 1px solid var(--border);
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 800;
-  padding: 5px 10px;
-  border-radius: 6px;
+  padding: 5px 9px;
+  border-radius: 9px;
   cursor: pointer;
   transition: all 0.16s ease;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  user-select: none;
 }
-.market-btn.active {
-  background: rgba(245, 197, 66, 0.14);
-  color: var(--accent);
-  border-color: var(--border-gold);
-  box-shadow: 0 2px 10px rgba(245, 197, 66, 0.14);
+.market-btn.gold.active {
+  background: linear-gradient(135deg, rgba(245, 197, 66, 0.14) 0%, rgba(15, 22, 36, 0.92) 100%);
+  color: #ffffff;
+  border-color: var(--accent);
+  box-shadow: 0 0 14px rgba(245, 197, 66, 0.16);
 }
 .market-btn.btc.active {
-  background: rgba(56, 189, 248, 0.14);
-  color: var(--blue);
-  border-color: rgba(56, 189, 248, 0.4);
-  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.14);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.14) 0%, rgba(15, 22, 36, 0.92) 100%);
+  color: #ffffff;
+  border-color: var(--blue);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.16);
 }
-#priceRow {
-  display: flex;
-  gap: 8px;
-  font-size: 11px;
+.mt-price {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.market-btn.gold.active .mt-price { color: var(--accent); }
+.market-btn.btc.active .mt-price { color: var(--blue); }
+.mt-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  display: none;
+}
+.mt-pause {
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  cursor: pointer;
 }
-.price-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+.mt-pause.paused {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.45);
 }
-.price-col .lbl { font-size: 8px; color: var(--text-dim); font-weight: 800; letter-spacing: 0.05em; }
-.price-col .val { color: var(--text-main); font-weight: 700; font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.hdr-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.top-pnl-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 12px;
+  background: rgba(10, 14, 22, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.pnl-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pnl-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.pnl-div {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+.ico-dollar { font-size: 13px; font-weight: 900; color: #ffffff; line-height: 1; }
+.ico-gold {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fef08a 0%, #f5c542 48%, #b45309 100%);
+  box-shadow: 0 0 6px rgba(245, 197, 66, 0.35);
+  flex-shrink: 0;
+}
+.ico-btc { font-size: 13px; font-weight: 800; color: #38bdf8; line-height: 1; }
+.hdr-menu-btn {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.profit-pos { color: #34d399 !important; }
+.profit-neg { color: #fb7185 !important; }
 #dot {
   width: 7px;
   height: 7px;
@@ -119,67 +202,54 @@ body {
   background: var(--up);
   box-shadow: 0 0 8px rgba(38, 166, 154, 0.8);
 }
+@media (max-width: 560px) {
+  .top-pnl-strip { gap: 11px; padding: 4px 9px; }
+  .pnl-val { font-size: 11px; }
+  .mt-price { display: none; }
+}
 
-/* 2. Compact Account & Live VP Strip */
-#accountStrip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 5px 10px;
-  background: rgba(10, 14, 22, 0.96);
-  border-bottom: 1px solid var(--border);
+/* Floating Weekend Tooltip Overlay (Zero Layout Shift) */
+.market-closed-banner {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  background: rgba(15, 22, 36, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fef3c7;
+  padding: 5px 10px 5px 12px;
+  border-radius: 999px;
   font-size: 11px;
-  flex: 0 0 auto;
-  z-index: 22;
-}
-.acc-metric {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-}
-.acc-lbl {
-  font-size: 8px;
-  color: var(--text-dim);
-  font-weight: 800;
-  letter-spacing: 0.05em;
-}
-.acc-val {
-  font-family: 'JetBrains Mono', monospace;
-  font-weight: 700;
-  color: var(--text-main);
-  font-size: 11px;
-}
-.profit-pos { color: #34d399 !important; }
-.profit-neg { color: #f87171 !important; }
-.acc-pills {
-  display: inline-flex;
+  font-weight: 600;
+  display: none;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
 }
-.acc-pill {
-  font-size: 9px;
+.mcb-btn {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+  font-size: 10px;
   font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: rgba(38, 166, 154, 0.16);
-  color: #34d399;
-  border: 1px solid rgba(38, 166, 154, 0.35);
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
 }
-.vp-badge {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 9px;
-  font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 5px;
-  letter-spacing: 0.03em;
-  background: rgba(148, 163, 184, 0.12);
-  color: #94a3b8;
-  border: 1px solid rgba(148, 163, 184, 0.24);
+.mcb-close {
+  background: transparent;
+  border: none;
+  color: rgba(254, 243, 199, 0.7);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
 }
-.vp-badge.high { background: rgba(16, 185, 129, 0.15); color: #34d399; border-color: rgba(16, 185, 129, 0.4); }
-.vp-badge.med  { background: rgba(245, 197, 66, 0.14); color: #f5c542; border-color: rgba(245, 197, 66, 0.38); }
-.vp-badge.low  { background: rgba(100, 116, 139, 0.18); color: #94a3b8; border-color: rgba(148, 163, 184, 0.3); }
 
 /* 3. Primary View Nav (Chart <-> Trades Toggle) */
 #viewTabs {
@@ -318,12 +388,12 @@ body {
   border-color: rgba(245, 197, 66, 0.45);
 }
 
-/* Chart Canvas Wrapper */
+/* Chart Canvas Wrapper (Exact MT5 #131722 canvas) */
 #chartWrap {
   flex: 1 1 auto;
   min-height: 180px;
   position: relative;
-  background: var(--bg);
+  background: #131722;
 }
 #chart {
   width: 100%;
@@ -338,37 +408,20 @@ body {
 #vpCanvas { z-index: 2; }
 #rrCanvas { z-index: 3; }
 
-/* MT5-Matched Ultra-Compact 1-Line Institutional HUD Pill */
+/* Centered Clean White Borderless Toolbar Status Line (Matches localhost:9000) */
 #mt5Hud {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  max-width: calc(100% - 76px);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  background: rgba(15, 19, 29, 0.90);
-  border: 1px solid rgba(66, 78, 102, 0.55);
-  border-left: 3px solid #38bdf8;
-  border-radius: 6px;
-  padding: 4px 10px;
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  padding: 0 8px;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 700;
-  color: #cbd5e1;
-  z-index: 5;
-  pointer-events: none;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
-#mt5Hud.is-buy  { border-left-color: #1e90ff; }
-#mt5Hud.is-sell { border-left-color: #ff4500; }
-#mt5Hud.is-pos  { border-left-color: #26a69a; color: #34d399; }
-#mt5Hud.is-neg  { border-left-color: #ef5350; color: #f87171; }
 
 /* Compact inline indicator key (bottom-left of chart, super subtle) */
 #chartKey {
@@ -487,11 +540,11 @@ body {
   text-align: center;
 }
 
-/* 6. Execution Sizing & 3-Action Dock (BUY, SELL, FLAT) */
+/* 6. Bottom 4-Button Evenly Distributed Execution Dock (Move SL | Buy | Sell | Flat) */
 #tradeDock {
   background: rgba(10, 14, 22, 0.98);
   border-top: 1px solid var(--border);
-  padding: 6px 10px calc(8px + var(--safe-bottom));
+  padding: 6px 8px calc(8px + var(--safe-bottom));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   flex: 0 0 auto;
@@ -500,63 +553,164 @@ body {
   gap: 6px;
   z-index: 25;
 }
-.lot-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.lot-lbl { font-size: 9px; font-weight: 800; color: var(--text-muted); letter-spacing: 0.04em; }
-.lot-pills { display: flex; gap: 4px; }
-.lot-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  padding: 3px 7px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-.lot-btn.active {
-  background: rgba(245, 197, 66, 0.2);
-  border-color: var(--accent);
-  color: var(--accent);
-}
 .trade-btns {
   display: grid;
-  grid-template-columns: 1.2fr 1.2fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
 }
 .trade-action-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 38px;
-  border-radius: 8px;
-  border: none;
+  height: 40px;
+  border-radius: 9px;
+  font-family: inherit;
   font-weight: 800;
-  font-size: 12px;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
   cursor: pointer;
   transition: all 0.15s ease;
   user-select: none;
 }
-.trade-action-btn:active { transform: scale(0.97); }
+.trade-action-btn:active:not(:disabled) { transform: scale(0.97); }
+.trade-action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.btn-move-sl {
+  background: rgba(245, 197, 66, 0.14);
+  border: 1px solid rgba(245, 197, 66, 0.42);
+  color: #f5c542;
+}
+.btn-move-sl:hover:not(:disabled) {
+  background: #f5c542;
+  color: #0b0f19;
+}
 .btn-buy {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  color: #ffffff;
-  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #34d399;
+}
+.btn-buy:hover:not(:disabled) {
+  background: #10b981;
+  color: #0b0f19;
 }
 .btn-sell {
-  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.42);
+  color: #fb7185;
+}
+.btn-sell:hover:not(:disabled) {
+  background: #f43f5e;
   color: #ffffff;
-  box-shadow: 0 3px 10px rgba(244, 63, 94, 0.35);
 }
 .btn-flat {
-  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.42);
+  color: #f87171;
+}
+.btn-flat:hover:not(:disabled) {
+  background: #ef4444;
   color: #ffffff;
-  box-shadow: 0 3px 10px rgba(245, 158, 11, 0.30);
+}
+
+/* Move SL Modal (Matches localhost:9000) */
+#moveSlModal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 8, 15, 0.80);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 130;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+#moveSlModal.open { display: flex; }
+.msl-box {
+  width: 100%;
+  max-width: 360px;
+  background: #0d111a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
+}
+.msl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+.msl-summary {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.msl-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+.msl-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.msl-preset-btn {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 7px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.msl-preset-btn:hover {
+  background: rgba(245, 197, 66, 0.16);
+  border-color: rgba(245, 197, 66, 0.45);
+  color: var(--accent);
+}
+.msl-input {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(6, 9, 15, 0.9);
+  border: 1px solid rgba(255,255,255,0.14);
+  color: #ffffff;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  font-weight: 700;
+  outline: none;
+  margin-bottom: 5px;
+}
+.msl-input:focus { border-color: var(--accent); }
+.msl-hint {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  min-height: 15px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.msl-submit {
+  width: 100%;
+  height: 38px;
+  border-radius: 9px;
+  border: none;
+  background: var(--accent);
+  color: #0b0f19;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
 }
 
 /* 7. Deals & History Tab (Formatted Cards + 3-Period Header) */
@@ -746,15 +900,7 @@ body {
 }
 #chartWrap.expanded #btnCloseExpand { display: flex; }
 
-/* Hamburger & Drawer */
-.trade-btns { grid-template-columns: 1fr 1fr 1fr 44px; }
-.btn-menu {
-  background: rgba(255,255,255,0.06);
-  border: 1px solid var(--border);
-  color: var(--text-main);
-  font-size: 16px;
-  padding: 0;
-}
+/* Hamburger Drawer */
 #menuOverlay {
   display: none;
   position: fixed;
@@ -868,29 +1014,54 @@ body {
 </head>
 <body>
 
-<!-- 1. Market Tabs Header & Live Rates -->
+<!-- Floating Weekend Tooltip Overlay (No Layout Push) -->
+<div id="marketClosedBanner" class="market-closed-banner" role="status">
+  <span>🌙 <b>XAU Closed</b> · Reopens Sun 22:00 UTC</span>
+  <button type="button" class="mcb-btn" onclick="switchAsset('BTCUSD')">BTC →</button>
+  <button type="button" class="mcb-close" onclick="document.getElementById('marketClosedBanner').style.display='none'" title="Dismiss">&times;</button>
+</div>
+
+<!-- 1. Unified Top Bar: Market Switcher (Left) + PNL Strip (Right) -->
 <div id="header">
   <div class="market-tabs">
-    <button type="button" class="market-btn gold active" id="btnGold" onclick="switchAsset('XAUUSD')">🥇 XAU</button>
-    <button type="button" class="market-btn btc" id="btnBtc" onclick="switchAsset('BTCUSD')">₿ BTC</button>
+    <div class="market-btn gold active" id="btnGold" onclick="switchAsset('XAUUSD')">
+      <span class="ico-gold" aria-hidden="true"></span>
+      <span>XAU</span>
+      <span class="mt-price" id="tabGoldPrice">—</span>
+      <span class="mt-badge" id="tabGoldDeals">0</span>
+      <button type="button" class="mt-pause" id="tabGoldPause" onclick="event.stopPropagation(); togglePause('XAUUSD')" title="Pause / Resume Gold">▶</button>
+    </div>
+    <div class="market-btn btc" id="btnBtc" onclick="switchAsset('BTCUSD')">
+      <span class="ico-btc">₿</span>
+      <span>BTC</span>
+      <span class="mt-price" id="tabBtcPrice">—</span>
+      <span class="mt-badge" id="tabBtcDeals">0</span>
+      <button type="button" class="mt-pause" id="tabBtcPause" onclick="event.stopPropagation(); togglePause('BTCUSD')" title="Pause / Resume BTC">▶</button>
+    </div>
   </div>
-  <div id="priceRow">
-    <div class="price-col"><span class="lbl">BID</span><span class="val" id="bidVal">—</span></div>
-    <div class="price-col"><span class="lbl">ASK</span><span class="val" id="askVal">—</span></div>
-    <div class="price-col"><span class="lbl">SPR</span><span class="val" id="spreadVal">—</span></div>
+  <div class="hdr-right">
+    <div class="top-pnl-strip" id="topPnlStrip">
+      <div class="pnl-item" title="Total Floating PnL">
+        <span class="ico-dollar">$</span>
+        <span class="pnl-val profit-pos" id="pnlTotalVal">+$0.00</span>
+      </div>
+      <div class="pnl-div"></div>
+      <div class="pnl-item" title="Gold Floating PnL">
+        <span class="ico-gold" aria-hidden="true"></span>
+        <span class="pnl-val profit-pos" id="pnlGoldVal">+$0.00</span>
+      </div>
+      <div class="pnl-div"></div>
+      <div class="pnl-item" title="BTC Floating PnL">
+        <span class="ico-btc">₿</span>
+        <span class="pnl-val profit-pos" id="pnlBtcVal">+$0.00</span>
+      </div>
+    </div>
+    <span id="dot" class="online" title="Connection status"></span>
+    <button type="button" class="hdr-menu-btn" onclick="toggleMenu(true)" title="Menu">☰</button>
   </div>
-  <span id="dot" class="online" title="Connection status"></span>
 </div>
 
-<!-- 2. Account Strip -->
-<div id="accountStrip">
-  <div class="acc-metric"><span class="acc-lbl">EQ</span><span class="acc-val" id="accEquity">—</span></div>
-  <div class="acc-metric"><span class="acc-lbl">BAL</span><span class="acc-val" id="accBalance">—</span></div>
-  <div class="acc-metric"><span class="acc-lbl">P/L</span><span class="acc-val" id="accFloating">—</span></div>
-  <span class="acc-pill" id="modePill">AUTO</span>
-</div>
-
-<!-- 3. Primary View Nav -->
+<!-- 2. Primary View Nav -->
 <div id="viewTabs">
   <button type="button" class="view-btn active" id="tabChart" onclick="selectTab('chart')">📈 Chart</button>
   <button type="button" class="view-btn" id="tabTrades" onclick="selectTab('trades')">📋 Trades <span class="view-badge" id="tabOpenBadge">0</span></button>
@@ -899,7 +1070,7 @@ body {
 <!-- Stage: Smooth Vertical Swap Between Chart & Trades (Zero Page Scroll) -->
 <div id="miniStage">
 
-<!-- 4. Chart Panel -->
+<!-- 3. Chart Panel -->
 <div id="chartPanel" class="panel active">
   <div id="chartToolbar">
     <!-- M5 & M15 Timeframe Selector ONLY -->
@@ -907,10 +1078,12 @@ body {
       <button type="button" class="tf-btn" id="tfM5" onclick="selectTf('M5')">M5</button>
       <button type="button" class="tf-btn active" id="tfM15" onclick="selectTf('M15')">M15</button>
     </div>
-    <!-- Indicator & Overlay Toggles (MT5-Matched: VP, SR, RR, P, Expand) -->
+    <!-- Centered Clean White Borderless Status Line (Matches localhost:9000) -->
+    <div id="mt5Hud">Syncing…</div>
+    <!-- Indicator & Overlay Toggles (MT5-Matched: SR, VP, RR, P, Expand) -->
     <div class="tool-group">
+      <button type="button" id="btnSr" class="tool-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
       <button type="button" id="btnVp" class="tool-btn vp-btn active" onclick="toggleVp()" title="Volume Profile">VP</button>
-      <button type="button" id="btnSr" class="tool-btn active" onclick="toggleSr()" title="Support & Resistance">SR</button>
       <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade Box (R/R)">RR</button>
       <button type="button" id="previewBtn" class="tool-btn" onclick="togglePreview()" title="Preview">P</button>
       <button type="button" id="btnExpand" class="tool-btn" onclick="toggleFullscreen()" title="Expand">⛶</button>
@@ -923,15 +1096,6 @@ body {
     <div id="chart"></div>
     <canvas id="vpCanvas"></canvas>
     <canvas id="rrCanvas"></canvas>
-    <!-- MT5-Matched Ultra-Compact 1-Line Institutional HUD Pill -->
-    <div id="mt5Hud">iziGold15 · syncing…</div>
-    <!-- Subtle Indicator Key -->
-    <div id="chartKey">
-      <span class="ck-item"><span class="ck-dot" style="background:linear-gradient(90deg,#1e90ff 50%,#ff4500 50%)"></span>HT</span>
-      <span class="ck-item"><span class="ck-dot" style="background:#3d8da1"></span>E21</span>
-      <span class="ck-item"><span class="ck-dot" style="background:#f5c542"></span><span id="legend-trade-ema">E55</span></span>
-      <span class="ck-item"><span class="ck-dot" style="background:#9b72cf"></span>E200</span>
-    </div>
   </div>
 
   <!-- Positions Deck (auto-hidden when FLAT so chart uses 100% height) -->
@@ -987,31 +1151,45 @@ body {
 
 </div>
 
-<!-- 6. Docked Direct Trading Deck -->
+<!-- 6. Bottom 4-Button Evenly Distributed Execution Dock (Move SL | Buy | Sell | Flat) -->
 <div id="tradeDock">
-  <div class="lot-row">
-    <span class="lot-lbl">LOTS</span>
-    <div class="lot-pills">
-      <button type="button" class="lot-btn" onclick="selectLot(0.01)">0.01</button>
-      <button type="button" class="lot-btn" onclick="selectLot(0.02)">0.02</button>
-      <button type="button" class="lot-btn active" onclick="selectLot(0.03)">0.03</button>
-      <button type="button" class="lot-btn" onclick="selectLot(0.05)">0.05</button>
-      <button type="button" class="lot-btn" onclick="selectLot(0.10)">0.10</button>
-    </div>
-  </div>
   <div class="trade-btns">
-    <button type="button" class="trade-action-btn btn-buy" onclick="executeTrade('BUY')">
-      ▲ BUY
+    <button type="button" id="moveSlBtn" class="trade-action-btn btn-move-sl" onclick="openMoveSlModal()" title="Move Stop Loss on Active Trade" disabled>
+      Move SL
     </button>
-    <button type="button" class="trade-action-btn btn-sell" onclick="executeTrade('SELL')">
-      ▼ SELL
+    <button type="button" id="btnBuy" class="trade-action-btn btn-buy" onclick="executeTrade('BUY')">
+      Buy
     </button>
-    <button type="button" class="trade-action-btn btn-flat" onclick="executeTrade('STOP')">
-      🛑 FLAT
+    <button type="button" id="btnSell" class="trade-action-btn btn-sell" onclick="executeTrade('SELL')">
+      Sell
     </button>
-    <button type="button" class="trade-action-btn btn-menu" onclick="toggleMenu(true)" title="Menu">
-      ☰
+    <button type="button" id="btnFlat" class="trade-action-btn btn-flat" onclick="executeTrade('STOP')" disabled>
+      Flat
     </button>
+  </div>
+</div>
+
+<!-- Move SL Modal -->
+<div id="moveSlModal" onclick="if(event.target===this)closeMoveSlModal()">
+  <div class="msl-box" onclick="event.stopPropagation()">
+    <div class="msl-head">
+      <span>🛡 Move Stop Loss</span>
+      <button type="button" class="menu-close" onclick="closeMoveSlModal()">✕</button>
+    </div>
+    <div class="msl-summary">
+      <div class="msl-row"><span style="color:var(--text-dim)">Basket</span><span id="mslBasket" style="font-family:'JetBrains Mono',monospace;font-weight:700">—</span></div>
+      <div class="msl-row"><span style="color:var(--text-dim)">Avg Entry</span><span id="mslEntry" style="font-family:'JetBrains Mono',monospace;font-weight:700">—</span></div>
+      <div class="msl-row"><span style="color:var(--text-dim)">Live Price</span><span id="mslLive" style="font-family:'JetBrains Mono',monospace;font-weight:700;color:var(--accent)">—</span></div>
+      <div class="msl-row"><span style="color:var(--text-dim)">Current SL</span><span id="mslCur" style="font-family:'JetBrains Mono',monospace;font-weight:700;color:#fb7185">—</span></div>
+    </div>
+    <div class="msl-presets">
+      <button type="button" class="msl-preset-btn" onclick="fillMoveSlPreset('be')">Breakeven</button>
+      <button type="button" class="msl-preset-btn" onclick="fillMoveSlPreset('half')">Lock +50%</button>
+      <button type="button" class="msl-preset-btn" onclick="submitMoveSlQuick('tight')">Lock Here</button>
+    </div>
+    <input type="number" id="mslPriceInput" class="msl-input" step="0.01" placeholder="New SL price" onkeydown="if(event.key==='Enter')submitMoveSl()">
+    <div id="mslHint" class="msl-hint"></div>
+    <button type="button" id="mslSubmitBtn" class="msl-submit" onclick="submitMoveSl()">Apply New SL</button>
   </div>
 </div>
 
@@ -1092,8 +1270,11 @@ body {
   var _histSeq = 0;
 
   var _vpWanted = true;
-  var _srWanted = true;
+  var _srWanted = false;
   var _rrWanted = true;
+  var _isWeekend = false;
+  var _goldPaused = false;
+  var _btcPaused = false;
   var _lastBasketData = null;
   var _lastCandles = [];
   var _lastRawCandles = [];
@@ -1279,12 +1460,27 @@ body {
     var snap = _lastVpSnap;
     var w = rect.width;
     var h = rect.height;
-    // Leave right price scale axis clear (~56px on right)
-    var axisW = 58;
-    var plotRight = Math.max(60, w - axisW);
-    var histMaxW = Math.min(64, Math.max(32, Math.round(plotRight * 0.14)));
 
-    // 1. Right-docked monochrome institutional slate/graphite histogram + amber POC bar
+    // Match MT5 VolumeProfile.mqh (VP_THEME_INSTITUTIONAL, VpShowDelta=false, right-margin docked)
+    var priceScaleW = 62;
+    try {
+      var psW = chart.priceScale("right") && chart.priceScale("right").width();
+      if (isNumeric(psW) && psW > 20) priceScaleW = psW;
+    } catch (e) {}
+    var xRight = Math.max(70, w - priceScaleW - 4);
+    var histMaxW = Math.min(76, Math.max(36, Math.round(w * 0.11)));
+
+    // Rail start: 20 bars left of latest candle (matches MT5 lineStart = now - 20 * barSecs)
+    var railStartX = Math.max(8, xRight - histMaxW - 180);
+    try {
+      if (_lastCandles && _lastCandles.length >= 2) {
+        var idx20 = Math.max(0, _lastCandles.length - 21);
+        var cx = chart.timeScale().timeToCoordinate(_lastCandles[idx20].time);
+        if (isNumeric(cx)) railStartX = Math.max(0, Math.min(cx, xRight - histMaxW - 30));
+      }
+    } catch (e) {}
+
+    // 1. Monochrome institutional slate/graphite histogram + warm amber POC bar
     for (var b = 0; b < snap.bins; b++) {
       if (snap.binVol[b] <= 0 || snap.maxBinVol <= 0) continue;
       var pLo = snap.minP + b * snap.binSize;
@@ -1292,46 +1488,45 @@ body {
       var yTop = series.priceToCoordinate(pHi);
       var yBot = series.priceToCoordinate(pLo);
       if (yTop == null || yBot == null) continue;
-      var barH = Math.max(1.5, Math.abs(yBot - yTop) - 1);
+      var barH = Math.max(1.6, Math.abs(yBot - yTop) - 0.5);
       var y0 = Math.min(yTop, yBot);
       if (y0 + barH < 0 || y0 > h) continue;
-      var barW = Math.max(2, (snap.binVol[b] / snap.maxBinVol) * histMaxW);
-      var x0 = plotRight - barW - 2;
+      var barW = Math.max(2, Math.round((snap.binVol[b] / snap.maxBinVol) * histMaxW));
       if (b === snap.pocBin) {
-        ctx.fillStyle = "rgba(245, 158, 11, 0.72)";
+        ctx.fillStyle = "rgba(115, 82, 24, 0.94)";
       } else if (b >= snap.loBin && b <= snap.hiBin) {
-        ctx.fillStyle = "rgba(148, 163, 184, 0.34)";
+        ctx.fillStyle = "rgba(36, 48, 68, 0.92)";
       } else {
-        ctx.fillStyle = "rgba(71, 85, 105, 0.24)";
+        ctx.fillStyle = "rgba(24, 30, 42, 0.88)";
       }
-      ctx.fillRect(x0, y0, barW, barH);
+      ctx.fillRect(xRight - barW, y0, barW, barH);
     }
 
-    // 2. VAH / POC / VAL Rails (matching MT5 unified slate-blue VA + amber POC, clean text tags)
-    var vaClr = "rgba(100, 149, 200, 0.75)";
-    var pocClr = "rgba(245, 158, 11, 0.88)";
+    // 2. VAH / POC / VAL Rails (exact MT5 #f59e0b POC + #587398 VA slate-blue)
+    var lblX = xRight - histMaxW - 5;
     var rails = [
-      { price: snap.vah, color: vaClr, dash: [4, 4], width: 1.2, label: (_lastWaveDir === "BUY") ? "VAH > BUY" : "VAH" },
-      { price: snap.poc, color: pocClr, dash: [], width: 1.5, label: "POC" },
-      { price: snap.val, color: vaClr, dash: [4, 4], width: 1.2, label: (_lastWaveDir === "SELL") ? "VAL < SELL" : "VAL" }
+      { price: snap.poc, color: "#f59e0b", dash: [], label: "POC" },
+      { price: snap.vah, color: "#587398", dash: (_lastWaveDir === "BUY") ? [5, 3] : [2, 3], label: (_lastWaveDir === "BUY") ? "VAH > BUY" : "VAH" },
+      { price: snap.val, color: "#587398", dash: (_lastWaveDir === "SELL") ? [5, 3] : [2, 3], label: (_lastWaveDir === "SELL") ? "VAL < SELL" : "VAL" }
     ];
-    ctx.font = '700 9px "JetBrains Mono", monospace';
+    ctx.font = '600 9px "JetBrains Mono", Consolas, monospace';
     ctx.textBaseline = "bottom";
     ctx.textAlign = "right";
     for (var r = 0; r < rails.length; r++) {
       var rl = rails[r];
       var y = series.priceToCoordinate(rl.price);
       if (y == null || y < 8 || y > h - 8) continue;
+      var yCrisp = Math.round(y) + 0.5;
       ctx.strokeStyle = rl.color;
-      ctx.lineWidth = rl.width;
+      ctx.lineWidth = 1;
       if (ctx.setLineDash) ctx.setLineDash(rl.dash);
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(plotRight, y);
+      ctx.moveTo(railStartX, yCrisp);
+      ctx.lineTo(xRight, yCrisp);
       ctx.stroke();
       if (ctx.setLineDash) ctx.setLineDash([]);
       ctx.fillStyle = rl.color;
-      ctx.fillText(rl.label, plotRight - 4, y - 2);
+      ctx.fillText(rl.label, lblX, Math.max(11, yCrisp - 2));
     }
   }
 
@@ -1681,7 +1876,11 @@ body {
 
     var posSection = document.getElementById("posSection");
     var tabOpenBadge = document.getElementById("tabOpenBadge");
+    var moveSlBtn = document.getElementById("moveSlBtn");
+    var flatBtn = document.getElementById("btnFlat");
     if (posSection) posSection.classList.toggle("is-flat", valid.length === 0);
+    if (moveSlBtn) moveSlBtn.disabled = (valid.length === 0);
+    if (flatBtn) flatBtn.disabled = (valid.length === 0);
     if (tabOpenBadge) {
       tabOpenBadge.textContent = valid.length;
       tabOpenBadge.classList.toggle("has-open", valid.length > 0);
@@ -1991,6 +2190,19 @@ body {
     }
   }
 
+  function updateWeekendBanner() {
+    var b = document.getElementById("marketClosedBanner");
+    if (!b) return;
+    b.style.display = (currentSymbol === "XAUUSD" && _isWeekend) ? "flex" : "none";
+  }
+
+  function updatePauseButtons() {
+    var g = document.getElementById("tabGoldPause");
+    var b = document.getElementById("tabBtcPause");
+    if (g) { g.textContent = _goldPaused ? "⏸" : "▶"; g.classList.toggle("paused", _goldPaused); }
+    if (b) { b.textContent = _btcPaused ? "⏸" : "▶"; b.classList.toggle("paused", _btcPaused); }
+  }
+
   // ---- Live Rates & Account Fetcher ----
   function loadLive() {
     fetch("/api/live?symbol=" + encodeURIComponent(currentSymbol), { headers: initHeaders() })
@@ -2001,14 +2213,35 @@ body {
       .then(function (data) {
         if (!data || data.symbol !== currentSymbol) return;
         if (isNumeric(data.price)) {
-          var px = data.price;
-          _lastLivePrice = px;
-          var sp = isNumeric(data.spread_points) ? data.spread_points : 0.20;
-          if (bidEl) bidEl.textContent = px.toFixed(2);
-          if (askEl) askEl.textContent = (px + sp).toFixed(2);
-          if (spreadEl) spreadEl.textContent = sp.toFixed(1);
+          _lastLivePrice = data.price;
         }
         if (data.active_strategy) _lastActiveLane = data.active_strategy;
+        _isWeekend = !!data.is_weekend;
+        _goldPaused = !!data.gold_paused;
+        _btcPaused = !!data.btc_paused;
+        updatePauseButtons();
+        updateWeekendBanner();
+
+        var gp = document.getElementById("tabGoldPrice");
+        var bp = document.getElementById("tabBtcPrice");
+        if (gp && isNumeric(data.gold_price)) gp.textContent = data.gold_price.toFixed(1);
+        if (bp && isNumeric(data.btc_price)) bp.textContent = data.btc_price.toFixed(0);
+
+        var gd = document.getElementById("tabGoldDeals");
+        var bd = document.getElementById("tabBtcDeals");
+        if (gd) { gd.style.display = (data.gold_deals > 0) ? "inline-flex" : "none"; gd.textContent = data.gold_deals || 0; }
+        if (bd) { bd.style.display = (data.btc_deals > 0) ? "inline-flex" : "none"; bd.textContent = data.btc_deals || 0; }
+
+        function setPnl(id, v) {
+          var el = document.getElementById(id);
+          if (!el || !isNumeric(v)) return;
+          el.textContent = fmtMoney(v);
+          el.className = "pnl-val " + (v >= 0 ? "profit-pos" : "profit-neg");
+        }
+        setPnl("pnlTotalVal", data.pnl_total);
+        setPnl("pnlGoldVal", data.pnl_gold);
+        setPnl("pnlBtcVal", data.pnl_btc);
+
         _lastLiveHud = {
           paused: !!data.entries_paused,
           wavePhase: String(data.wave_phase || ""),
@@ -2018,19 +2251,6 @@ body {
           windowOpen: data.window_open
         };
         _updateFormingCandle(data.bar || null, data.price);
-        var eqEl = document.getElementById("accEquity");
-        var balEl = document.getElementById("accBalance");
-        var flEl = document.getElementById("accFloating");
-        var modeEl = document.getElementById("modePill");
-
-        if (eqEl && isNumeric(data.equity)) eqEl.textContent = "$" + data.equity.toLocaleString(undefined, { minimumFractionDigits: 2 });
-        if (balEl && isNumeric(data.balance)) balEl.textContent = "$" + data.balance.toLocaleString(undefined, { minimumFractionDigits: 2 });
-        if (flEl) {
-          var mPl = isNumeric(data.market_pl) ? data.market_pl : (isNumeric(data.floating_pl) ? data.floating_pl : 0);
-          flEl.textContent = fmtMoney(mPl);
-          flEl.className = "acc-val " + (mPl >= 0 ? "profit-pos" : "profit-neg");
-        }
-        if (modeEl && data.mode) modeEl.textContent = data.mode.toUpperCase();
         renderPositions(data.positions || []);
         updateMt5Hud();
       })
@@ -2081,7 +2301,7 @@ body {
           resizeChart();
           requestAnimationFrame(function () {
             setTimeout(function () {
-              zoomToRecentCandles(65, 12);
+              zoomToRecentCandles(70, 16);
               renderVolumeProfile();
               renderRiskRewardTool();
               updateMt5Hud();
@@ -2127,6 +2347,7 @@ body {
     var btnBtc = document.getElementById("btnBtc");
     if (btnGold) btnGold.classList.toggle("active", sym === "XAUUSD");
     if (btnBtc) btnBtc.classList.toggle("active", sym === "BTCUSD");
+    updateWeekendBanner();
 
     var titleEl = document.getElementById("posSectionTitle");
     if (titleEl) titleEl.textContent = "POSITIONS";
@@ -2187,14 +2408,181 @@ body {
     });
   }
 
-  // ---- 3 Direct Actions (BUY, SELL, FLAT/STOP) ----
+  // ---- Inline Asset Pause Toggle (Matches localhost:9000) ----
+  function togglePause(sym) {
+    var nextPaused = (sym === "BTCUSD") ? !_btcPaused : !_goldPaused;
+    fetch("/api/action", {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, initHeaders()),
+      body: JSON.stringify({ action: "pause", symbol: sym, paused: nextPaused })
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (res) {
+        if (res && res.ok) {
+          if (sym === "BTCUSD") _btcPaused = !!res.paused;
+          else _goldPaused = !!res.paused;
+          updatePauseButtons();
+        }
+        if (res && res.message) showToast(res.message);
+        setTimeout(loadLive, 350);
+      })
+      .catch(function () { showToast("Offline"); });
+  }
+
+  // ---- Move SL Modal (Matches localhost:9000) ----
+  function _activeBasketMeta() {
+    if (!Array.isArray(_livePositions) || !_livePositions.length) return null;
+    var dir = String(_livePositions[0].direction || "BUY").toUpperCase();
+    var totLots = 0, wSum = 0;
+    for (var i = 0; i < _livePositions.length; i++) {
+      var l = Number(_livePositions[i].lots || 0);
+      var px = Number(_livePositions[i].entry || _livePositions[i].open_price || 0);
+      totLots += l;
+      wSum += l * px;
+    }
+    var avgEntry = totLots > 0 ? (wSum / totLots) : Number(_livePositions[0].entry || 0);
+    var livePx = _lastLivePrice || (_lastCandles.length ? _lastCandles[_lastCandles.length - 1].close : 0);
+    var curSl = Number(_livePositions[0].sl || 0);
+    return { sym: currentSymbol, dir: dir, count: _livePositions.length, totLots: totLots, avgEntry: avgEntry, livePx: livePx, curSl: curSl };
+  }
+
+  function openMoveSlModal() {
+    var meta = _activeBasketMeta();
+    if (!meta) return;
+    var modal = document.getElementById("moveSlModal");
+    if (!modal) return;
+    var elB = document.getElementById("mslBasket");
+    var elE = document.getElementById("mslEntry");
+    var elL = document.getElementById("mslLive");
+    var elC = document.getElementById("mslCur");
+    var inp = document.getElementById("mslPriceInput");
+    var hint = document.getElementById("mslHint");
+    if (elB) elB.textContent = meta.sym + " · " + meta.dir + " " + meta.totLots.toFixed(2) + " (" + meta.count + ")";
+    if (elE) elE.textContent = meta.avgEntry.toFixed(2);
+    if (elL) elL.textContent = meta.livePx > 0 ? meta.livePx.toFixed(2) : "—";
+    if (elC) elC.textContent = meta.curSl > 0 ? meta.curSl.toFixed(2) : "None";
+    if (inp) {
+      var inProfit = meta.livePx > 0 && (meta.dir === "BUY" ? meta.livePx > meta.avgEntry : meta.livePx < meta.avgEntry);
+      var sug = inProfit ? ((meta.avgEntry + meta.livePx) / 2) : meta.avgEntry;
+      inp.value = sug > 0 ? sug.toFixed(2) : "";
+    }
+    if (hint) {
+      hint.style.color = "var(--text-muted)";
+      hint.textContent = meta.dir === "BUY" ? ("Below live " + meta.livePx.toFixed(2)) : ("Above live " + meta.livePx.toFixed(2));
+    }
+    modal.classList.add("open");
+    if (inp) setTimeout(function () { inp.focus(); inp.select(); }, 30);
+  }
+
+  function closeMoveSlModal() {
+    var modal = document.getElementById("moveSlModal");
+    if (modal) modal.classList.remove("open");
+  }
+
+  function fillMoveSlPreset(preset) {
+    var meta = _activeBasketMeta();
+    if (!meta) return;
+    var inp = document.getElementById("mslPriceInput");
+    var hint = document.getElementById("mslHint");
+    var px = meta.avgEntry;
+    if (preset === "half" && meta.livePx > 0) {
+      var inProfit = meta.dir === "BUY" ? meta.livePx > meta.avgEntry : meta.livePx < meta.avgEntry;
+      if (!inProfit) {
+        if (hint) { hint.style.color = "#fb7185"; hint.textContent = "Not in profit yet for +50% lock."; }
+        return;
+      }
+      px = (meta.avgEntry + meta.livePx) / 2;
+    }
+    if (inp) inp.value = px.toFixed(2);
+    if (hint) {
+      hint.style.color = "#34d399";
+      hint.textContent = (preset === "be" ? "Breakeven " : "Lock +50% ") + px.toFixed(2);
+    }
+  }
+
+  function submitMoveSlQuick(mode) {
+    var meta = _activeBasketMeta();
+    if (!meta) return;
+    fetch("/api/action", {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, initHeaders()),
+      body: JSON.stringify({ action: "move_sl", symbol: meta.sym, mode: mode, sl_price: 0 })
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (res) {
+        if (res && res.ok) {
+          closeMoveSlModal();
+          showToast(res.message || "SL updated");
+          setTimeout(loadLive, 800);
+        } else {
+          var hint = document.getElementById("mslHint");
+          if (hint) { hint.style.color = "#fb7185"; hint.textContent = (res && (res.message || res.detail)) || "Failed"; }
+        }
+      })
+      .catch(function () { showToast("Offline"); });
+  }
+
+  function submitMoveSl() {
+    var meta = _activeBasketMeta();
+    if (!meta) return;
+    var inp = document.getElementById("mslPriceInput");
+    var hint = document.getElementById("mslHint");
+    var slPx = parseFloat(inp ? inp.value : "");
+    if (!isNumeric(slPx) || slPx <= 0) {
+      if (hint) { hint.style.color = "#fb7185"; hint.textContent = "Enter valid SL price > 0"; }
+      return;
+    }
+    if (meta.livePx > 0) {
+      if (meta.dir === "BUY" && slPx >= meta.livePx) {
+        if (hint) { hint.style.color = "#fb7185"; hint.textContent = "BUY SL must be below " + meta.livePx.toFixed(2); }
+        return;
+      }
+      if (meta.dir === "SELL" && slPx <= meta.livePx) {
+        if (hint) { hint.style.color = "#fb7185"; hint.textContent = "SELL SL must be above " + meta.livePx.toFixed(2); }
+        return;
+      }
+    }
+    fetch("/api/action", {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, initHeaders()),
+      body: JSON.stringify({ action: "move_sl", symbol: meta.sym, mode: "price", sl_price: slPx })
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (res) {
+        if (res && res.ok) {
+          closeMoveSlModal();
+          showToast(res.message || ("SL → " + slPx.toFixed(2)));
+          setTimeout(loadLive, 800);
+        } else {
+          if (hint) { hint.style.color = "#fb7185"; hint.textContent = (res && (res.message || res.detail)) || "Failed"; }
+        }
+      })
+      .catch(function () { showToast("Offline"); });
+  }
+
+  // ---- Immediate 1-Click Actions (BUY, SELL, FLAT/STOP — zero confirmation modal) ----
   function executeTrade(actionType) {
     var t = tg();
     var act = String(actionType).toUpperCase();
+    var btnId = act === "BUY" ? "btnBuy" : (act === "SELL" ? "btnSell" : "btnFlat");
+    var btn = document.getElementById(btnId);
+    var origLbl = act === "BUY" ? "Buy" : (act === "SELL" ? "Sell" : "Flat");
+    if (btn && btn.disabled) return;
+    if (act !== "STOP" && currentSymbol === "XAUUSD" && _isWeekend) {
+      if (btn) {
+        btn.textContent = "Closed";
+        setTimeout(function () { btn.textContent = origLbl; }, 1100);
+      }
+      return;
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = act === "BUY" ? "Buying…" : (act === "SELL" ? "Selling…" : "Closing…");
+    }
+
     var payload = {
       symbol: currentSymbol,
-      action: act === "STOP" ? "stop" : act.toLowerCase(),
-      lots: currentLots
+      action: act === "STOP" ? "stop" : act.toLowerCase()
     };
 
     if (t && t.HapticFeedback) {
@@ -2204,7 +2592,6 @@ body {
       } catch (e) {}
     }
 
-    // Direct HTTP call to trading service bridge (never call tg.sendData which closes the WebApp)
     fetch("/api/action", {
       method: "POST",
       headers: Object.assign({ "Content-Type": "application/json" }, initHeaders()),
@@ -2212,13 +2599,24 @@ body {
     })
     .then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (res) {
+        if (btn) btn.textContent = (r.ok && res && res.ok) ? (origLbl + " ✓") : "Error";
         var msg = (res && (res.message || res.detail)) || ("HTTP " + r.status);
         showToast(msg);
-        if (r.ok) setTimeout(loadLive, 600);
+        if (r.ok) setTimeout(loadLive, 700);
       });
     })
     .catch(function () {
+      if (btn) btn.textContent = "Error";
       showToast("Offline");
+    })
+    .finally(function () {
+      setTimeout(function () {
+        if (btn) {
+          btn.textContent = origLbl;
+          if (act !== "STOP") btn.disabled = false;
+        }
+        loadLive();
+      }, 850);
     });
   }
 
@@ -2489,19 +2887,19 @@ body {
     }
 
     chart = LightweightCharts.createChart(chartEl, {
-      layout: { background: { type: "solid", color: "#0b0e14" }, textColor: "#94a3b8" },
+      layout: { background: { type: "solid", color: "#131722" }, textColor: "#a8b2c4" },
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
-      rightPriceScale: { borderColor: "rgba(255,255,255,0.08)" },
-      timeScale: { borderColor: "rgba(255,255,255,0.08)", timeVisible: true, secondsVisible: false, rightOffset: 12, barSpacing: 9 },
+      rightPriceScale: { borderColor: "#2a2e39" },
+      timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false, rightOffset: 16, barSpacing: 9 },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
       autoSize: true
     });
 
     var noLabel = { priceLineVisible: false, lastValueVisible: false };
-    // MT5-matched overlays: muted cyan EMA21, gold EMA55, dashed violet EMA200, crisp HalfTrend (EMA9 hidden)
+    // Exact MT5 HalfTrendEma.mqh overlays: muted cyan EMA21, gold EMA50/55, solid purple EMA200, HalfTrend (EMA9 hidden)
     ema21Series = chart.addLineSeries(Object.assign({ color: "#3d8da1", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Solid }, noLabel));
     ema55Series = chart.addLineSeries(Object.assign({ color: "#f5c542", lineWidth: 2 }, noLabel));
-    ema200Series = chart.addLineSeries(Object.assign({ color: "#9b72cf", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed }, noLabel));
+    ema200Series = chart.addLineSeries(Object.assign({ color: "#a78bfa", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Solid }, noLabel));
     htSeries = chart.addLineSeries(Object.assign({ color: HT_UP_COLOR, lineWidth: 2 }, noLabel));
 
     series = chart.addCandlestickSeries({
@@ -2546,6 +2944,12 @@ body {
 
   // Window exports for HTML inline handlers
   window.switchAsset = switchAsset;
+  window.togglePause = togglePause;
+  window.openMoveSlModal = openMoveSlModal;
+  window.closeMoveSlModal = closeMoveSlModal;
+  window.fillMoveSlPreset = fillMoveSlPreset;
+  window.submitMoveSlQuick = submitMoveSlQuick;
+  window.submitMoveSl = submitMoveSl;
   window.selectTf = selectTf;
   window.selectLot = selectLot;
   window.executeTrade = executeTrade;
