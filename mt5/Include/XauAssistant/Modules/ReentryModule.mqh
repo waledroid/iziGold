@@ -287,7 +287,7 @@ public:
       if(!conditionStillTrue)
         {
          GlobalVariableSet(srReentryArmedKey, 0);
-         Print("TradeManager: [Module 2: Reentry] S/R Breakout re-entry cancelled — trend condition no longer valid");
+         Print("TradeManager: [Module 2: Reentry] S/R Breakout re-entry cancelled — HalfTrend flipped direction");
          return false;
         }
 

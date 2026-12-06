@@ -983,9 +983,13 @@ void CheckContinuousEntry()
      {
       ENUM_SIGNAL reSig = SIGNAL_NONE;
       double reSl = 0.0, exitPx = 0.0;
-      ENUM_SIGNAL bDir = active.TrendDirection();
+      // Cancel breakout re-entry ONLY when HalfTrend actually flips direction away from the armed
+      // direction — never via ConditionStillTrue(), which requires a green/red directional bar[1]
+      // and therefore immediately self-cancelled right after an S/R wall rejection pullback.
+      ENUM_SIGNAL armedDir = (ENUM_SIGNAL)(long)GlobalVariableGet(g_trades.SrReentryDirKeyPub());
+      ENUM_SIGNAL htDir    = active.TrendDirection();
       bool condOk = (!g_entryPipeline.m_stage4.m_srBreakout.m_conditionValid.IsEnabled())
-                    || active.ConditionStillTrue(bDir);
+                    || (htDir != SIGNAL_NONE && armedDir != SIGNAL_NONE && htDir == armedDir);
       if(g_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx))
         {
          double vpPx = (reSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;

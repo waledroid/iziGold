@@ -1453,7 +1453,8 @@ public:
                m_srZones, m_srTiers, isBuy, currentPx, atr_value, BasketProfit(),
                SrWatcherArmedKey(), SrWatcherPeakKey(), SrWatcherFarKey(),
                SrExitPriceKey(), SrReentryArmedKey(), SrReentryDirKey(),
-               srExitReason, m_plExitSrH4Only, m_plExitSrAddsOnly))
+               srExitReason, m_plExitSrH4Only, m_plExitSrAddsOnly,
+               oldestOpenPx, 0.75))
            {
             if(m_plExitSrAddsOnly)
                CloseAddsOnly(oldestTk, srExitReason);

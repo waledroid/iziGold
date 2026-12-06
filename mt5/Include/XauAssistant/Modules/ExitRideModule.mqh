@@ -33,12 +33,16 @@ private:
 public:
    // 1. S/R Wall Watcher & Quick Reversal Exit (0.30 ATR proximity -> 0.30-0.35 ATR rejection).
    //    Returns true if a rejection exit should fire (adds-only or full basket per caller).
+   //    For non-H4 (H1) walls in full-basket mode, requires >= h1MinProfitAtr (0.75 ATR) peak
+   //    profit travel from oldestOpenPx (and curAdv > 0) so early intraday H1 noise never closes
+   //    the base runner at breakeven before the trade has had room to expand.
    static bool EvaluateSrWallWatcherExit(CSrZoneSet *srZones, string srTiers,
                                          bool isBuy, double currentPx, double atr_value, double basketProfit,
                                          string srWatcherArmedKey, string srWatcherPeakKey, string srWatcherFarKey,
                                          string srExitPriceKey, string srReentryArmedKey, string srReentryDirKey,
                                          string &outExitReason,
-                                         bool h4Only = false, bool addsOnly = false)
+                                         bool h4Only = false, bool addsOnly = false,
+                                         double oldestOpenPx = 0.0, double h1MinProfitAtr = 0.75)
      {
       outExitReason = "";
       if(srZones == NULL || atr_value <= 0.0) return false;
@@ -104,9 +108,18 @@ public:
             bool triggerReversal = (retrace >= 0.35 * atr_value) ||
                                    (rejectingCandle && retrace >= 0.30 * atr_value);
 
-            if(triggerReversal && basketProfit > 0)
+            string exitTier = (wallTier != "") ? wallTier : DecodeWallTier(armedCode);
+            bool isH4Wall = (exitTier == "H4");
+            bool profitGateOk = (basketProfit > 0.0);
+            if(!isH4Wall && !addsOnly && h1MinProfitAtr > 0.0 && oldestOpenPx > 0.0)
               {
-               string exitTier = (wallTier != "") ? wallTier : DecodeWallTier(armedCode);
+               double peakAdv = isBuy ? (peakPx - oldestOpenPx) : (oldestOpenPx - peakPx);
+               double curAdv  = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
+               profitGateOk = profitGateOk && (peakAdv >= h1MinProfitAtr * atr_value) && (curAdv > 0.0);
+              }
+
+            if(triggerReversal && profitGateOk)
+              {
                GlobalVariableSet(srWatcherArmedKey, 0);
                if(!addsOnly)
                  {
