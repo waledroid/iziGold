@@ -124,3 +124,10 @@ def test_vps_launch_script_contains_wine_and_mt5_guardrails():
     assert "apt-mark hold" in install_script
     assert "99-izigold-hold-wine" in install_script
     assert "snapshot-mt5" in install_script
+    assert "tailscale funnel --bg" in install_script
+    assert "render_bar" in install_script
+    assert "stage01_check" in install_script
+    assert "stage09_check" in install_script
+    assert "stage10_check" in install_script
+    assert (repo_root / "deploy" / "systemd" / "izigold-backup.timer").is_file()
+    assert (repo_root / "deploy" / "systemd" / "izigold-backup.service").is_file()

@@ -245,7 +245,7 @@ def test_open_posts_live_chart_button_when_url_set(monkeypatch):
     assert len(sends) == 1
     markup = sends[0][1]["reply_markup"]
     assert markup == {"inline_keyboard": [[
-        {"text": "📈 Live Chart",
+        {"text": "Live",
          "web_app": {"url": "https://tribute-obscurity-monday.ngrok-free.dev"}}
     ]]}
 

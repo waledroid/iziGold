@@ -179,7 +179,7 @@ class TelegramClient:
             {"chat_id": self.chat_id, "message_id": message_id}, None)
         return bool(result and result.get("ok"))
 
-    def set_chat_menu_button(self, url: str, text: str = "📊 Live Chart") -> bool:
+    def set_chat_menu_button(self, url: str, text: str = "Live") -> bool:
         payload = {
             "chat_id": self.chat_id,
             "menu_button": {

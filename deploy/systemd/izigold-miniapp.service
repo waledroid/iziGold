@@ -8,7 +8,7 @@ Type=simple
 User=@USER@
 WorkingDirectory=@REPO@/service
 EnvironmentFile=-@REPO@/service/.env
-ExecStart=@REPO@/service/.venv/bin/uvicorn app.miniapp:app --host 127.0.0.1 --port 9101
+ExecStart=@REPO@/service/.venv/bin/uvicorn app.miniapp:app --host 127.0.0.1 --port 9101 --no-access-log
 Restart=always
 RestartSec=3
 

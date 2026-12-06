@@ -26,7 +26,7 @@ def _live_chart_kb() -> dict | None:
     if not settings.miniapp_public_url:
         return None
     return {"inline_keyboard": [[
-        {"text": "📈 Live Chart", "web_app": {"url": settings.miniapp_public_url}}
+        {"text": "Live", "web_app": {"url": settings.miniapp_public_url}}
     ]]}
 
 

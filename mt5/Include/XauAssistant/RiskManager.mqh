@@ -140,10 +140,22 @@ public:
    void OnBarUpdate()
      {
       double eq = AccountInfoDouble(ACCOUNT_EQUITY);
-      double hwm = GlobalVariableGet(Key("HWM"));
-      if(eq > hwm) { hwm = eq; GlobalVariableSet(Key("HWM"), hwm); }
-      if(hwm > 0 && eq <= hwm * (1.0 - m_maxDdPct / 100.0))
-         GlobalVariableSet(Key("KILL"), 1);
+      bool connected = (MQLInfoInteger(MQL_TESTER) || TerminalInfoInteger(TERMINAL_CONNECTED) != 0);
+      // Never evaluate HWM/drawdown kill switch while disconnected or before broker
+      // auth populates ACCOUNT_EQUITY (eq == 0.0 during a brief disconnect would
+      // otherwise falsely trip XAU_KILL permanently!).
+      if(connected && eq > 0.0)
+        {
+         long curLogin = AccountInfoInteger(ACCOUNT_LOGIN);
+         if(m_login == 0 && curLogin > 0) m_login = curLogin;
+         double hwm = GlobalVariableGet(Key("HWM"));
+         if(eq > hwm) { hwm = eq; GlobalVariableSet(Key("HWM"), hwm); }
+         if(hwm > 0 && eq <= hwm * (1.0 - m_maxDdPct / 100.0))
+            GlobalVariableSet(Key("KILL"), 1);
+         else if(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_REAL &&
+                 GlobalVariableGet(Key("KILL")) > 0 && hwm > 0)
+            GlobalVariableSet(Key("KILL"), 0.0);
+        }
       // Accumulate exposure: bar minutes while a position OF OURS is open.
       // PositionsTotal() alone counts every position on the ACCOUNT -- another
       // EA, another symbol, or a hand-placed trade -- so the budget could burn
@@ -347,10 +359,13 @@ public:
                        : (double)m_maxSpread;
       return (long)MathRound(baseMax * digitScale);
      }
-   // Current drawdown from the equity high-water mark, in % (0 when no HWM).
+   // Current drawdown from the equity high-water mark, in % (0 when offline or no HWM).
    double DrawdownPct()
      {
+      if(!MQLInfoInteger(MQL_TESTER) && TerminalInfoInteger(TERMINAL_CONNECTED) == 0)
+         return 0.0;
       double eq = AccountInfoDouble(ACCOUNT_EQUITY);
+      if(eq <= 0.0) return 0.0;
       double hwm = GlobalVariableGet(Key("HWM"));
       return (hwm > 0) ? MathMax(0.0, (1.0 - eq / hwm) * 100.0) : 0.0;
      }

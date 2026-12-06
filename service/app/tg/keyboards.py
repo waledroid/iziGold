@@ -69,7 +69,7 @@ def CHART_INLINE_KB(symbol: str = "XAUUSD", timeframe: str = "M15", public_url: 
     kb_dict = kb(rows)
     if public_url:
         kb_dict["inline_keyboard"].append([
-            {"text": "📈 Open Live Chart", "web_app": {"url": public_url}}
+            {"text": "Live", "web_app": {"url": public_url}}
         ])
     return kb_dict
 
