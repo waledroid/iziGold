@@ -302,6 +302,7 @@ public:
       if(exitPx <= 0.0) { GlobalVariableSet(srReentryArmedKey, 0); return false; }
 
       long rDir = (long)GlobalVariableGet(srReentryDirKey);
+      double o1 = iOpen(_Symbol, _Period, 1);
       double c1 = iClose(_Symbol, _Period, 1);
       double currentPx = (rDir == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                                               : SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -310,27 +311,30 @@ public:
       double initR = GlobalVariableGet(initialRKey);
       if(initR <= 0.0 && atr_value > 0) initR = atr_value;
 
+      // Require the breakout trigger candle bar[1] itself to close IN the direction of the
+      // re-entry (c1 > o1 for BUY, c1 < o1 for SELL). Opposing-direction candles simply stay
+      // armed without firing or cancelling until a genuine directional breakout bar closes.
       if(rDir == SIGNAL_BUY)
         {
-         if(c1 > exitPx && currentPx > exitPx)
+         if(c1 > o1 && c1 > exitPx && currentPx > exitPx)
            {
             GlobalVariableSet(srReentryArmedKey, 0);
             outSig = SIGNAL_BUY;
             outSl = NormalizeDouble(currentPx - 1.0 * initR, _Digits);
             outExitPx = exitPx;
-            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Close %.2f & live %.2f > exit price %.2f", c1, currentPx, exitPx);
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Bullish bar[1] close %.2f & live %.2f > exit price %.2f", c1, currentPx, exitPx);
             return true;
            }
         }
       else if(rDir == SIGNAL_SELL)
         {
-         if(c1 < exitPx && currentPx < exitPx)
+         if(c1 < o1 && c1 < exitPx && currentPx < exitPx)
            {
             GlobalVariableSet(srReentryArmedKey, 0);
             outSig = SIGNAL_SELL;
             outSl = NormalizeDouble(currentPx + 1.0 * initR, _Digits);
             outExitPx = exitPx;
-            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Close %.2f & live %.2f < exit price %.2f", c1, currentPx, exitPx);
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Bearish bar[1] close %.2f & live %.2f < exit price %.2f", c1, currentPx, exitPx);
             return true;
            }
         }
