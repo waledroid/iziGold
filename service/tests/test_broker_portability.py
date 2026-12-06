@@ -101,6 +101,7 @@ def test_broker_utc_offset_env_override_for_exness(monkeypatch):
 
 def test_mql5_broker_portability_guards_present():
     ea = (ROOT / "mt5" / "Experts" / "XauAssistant.mq5").read_text(encoding="utf-8")
+    cw = (ROOT / "mt5" / "Include" / "XauAssistant" / "ChartWorkspace.mqh").read_text(encoding="utf-8")
     tm = (ROOT / "mt5" / "Include" / "XauAssistant" / "TradeManager.mqh").read_text(encoding="utf-8")
     rm = (ROOT / "mt5" / "Include" / "XauAssistant" / "RiskManager.mqh").read_text(encoding="utf-8")
     pm = (ROOT / "mt5" / "Include" / "XauAssistant" / "Modules" / "PyramidModule.mqh").read_text(encoding="utf-8")
@@ -109,10 +110,10 @@ def test_mql5_broker_portability_guards_present():
     assert "ConfigureBrokerFillingMode()" in tm
     assert "SYMBOL_FILLING_FOK" in tm and "SYMBOL_FILLING_IOC" in tm and "ORDER_FILLING_RETURN" in tm
 
-    # 2. Hedging account check & Exness symbol candidates
+    # 2. Hedging account check & Exness symbol candidates (in EA + CChartWorkspace)
     assert "ACCOUNT_MARGIN_MODE_RETAIL_HEDGING" in ea
-    assert '"XAUUSDm"' in ea and '"BTCUSDm"' in ea
-    assert '"XAUUSDc"' in ea and '"BTCUSDc"' in ea
+    assert '"XAUUSDm"' in (ea + cw) and '"BTCUSDm"' in (ea + cw)
+    assert '"XAUUSDc"' in (ea + cw) and '"BTCUSDc"' in (ea + cw)
 
     # 3. Digit-normalized spread cap & UTC-aligned ReferenceServerNow()
     assert "ReferenceServerNow()" in rm and "ReferenceServerNow()" in ea

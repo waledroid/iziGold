@@ -28,6 +28,7 @@ from app.routers.ea import router as ea_router, _CANDLE_WINDOW_CAP
 from app.routers.miniapp_bridge import router as miniapp_bridge_router
 from app.routers.stream import router as stream_router
 from app.routers.ui import router as ui_router, _OVERLAY_BUILDERS
+from app.runtime_state import OverlayCache
 from app.sr_zones import sr_zones_from_db
 from app.telegram import (
     BRAKE_RESET_KB,
@@ -43,12 +44,7 @@ from app.telegram import (
     pinned_tick,
     set_active_client,
 )
-from app.tg.service import (
-    mt5_heartbeat_watchdog_listener,
-    pinned_editor,
-    telegram_poller,
-    trade_alert_listener,
-)
+from app.tg.lifecycle import TelegramBotService
 from app.ticker import TickerState, load_ticker_state, ticker_tick
 from app.trade_report import (
     _basket_legs,
@@ -65,46 +61,12 @@ _CHART_HB_FRESH_S = 60
 
 def _effective_telegram(app: FastAPI) -> tuple[str, str]:
     """Profile credentials when non-empty, else settings (.env) values."""
-    profile = app.state.db.get_profile() or {}
-    token = str(profile.get("telegram_bot_token") or "").strip()
-    chat_id = str(profile.get("telegram_chat_id") or "").strip()
-    if not token or not chat_id:
-        token = str(settings.telegram_bot_token or "").strip()
-        chat_id = str(settings.telegram_chat_id or "").strip()
-    return token, chat_id
+    return TelegramBotService.effective_credentials(app)
 
 
 async def _apply_telegram(app: FastAPI) -> None:
     """Single owner of the Telegram client/task lifecycle."""
-    async with app.state.telegram_lock:
-        try:
-            for attr in ("telegram_task", "pinned_task", "trade_alert_task", "mt5_watchdog_task"):
-                task = getattr(app.state, attr, None)
-                if task is not None:
-                    task.cancel()
-                    try:
-                        await asyncio.wait_for(task, timeout=3.0)
-                    except (asyncio.TimeoutError, asyncio.CancelledError):
-                        pass
-
-            token, chat_id = _effective_telegram(app)
-            app.state.telegram = TelegramClient(token, chat_id) if token and chat_id else None
-            set_active_client(app.state.telegram)
-            if app.state.telegram and settings.miniapp_public_url:
-                try:
-                    await asyncio.to_thread(app.state.telegram.set_chat_menu_button, settings.miniapp_public_url)
-                except Exception:
-                    pass
-            app.state.telegram_task = (
-                asyncio.create_task(telegram_poller(app)) if app.state.telegram else None)
-            app.state.pinned_task = (
-                asyncio.create_task(pinned_editor(app)) if app.state.telegram else None)
-            app.state.trade_alert_task = (
-                asyncio.create_task(trade_alert_listener(app)) if app.state.telegram else None)
-            app.state.mt5_watchdog_task = (
-                asyncio.create_task(mt5_heartbeat_watchdog_listener(app)) if app.state.telegram else None)
-        except Exception:
-            log.exception("rebuilding the Telegram client/tasks failed")
+    await TelegramBotService.rebuild(app)
 
 
 @asynccontextmanager
@@ -132,8 +94,12 @@ async def lifespan(app: FastAPI):
     app.state.last_candles = None
     app.state.recent_candles = None
     app.state.candles_cache = None
-    app.state.overlays_cache = {}
+    app.state.overlays_cache = OverlayCache()
     app.state.sr_cache = {}
+    try:
+        app.state.db.prune_old_heartbeats(keep_days=30)
+    except Exception:
+        pass
     app.state.candle_buffer = CandleBufferManager(window_cap=_CANDLE_WINDOW_CAP)
     app.state.candle_buffer.seed_from_db(app.state.db)
     app.state.candles_by_series = app.state.candle_buffer.series_dict
@@ -159,18 +125,7 @@ async def lifespan(app: FastAPI):
     app.state.agent = None
     await _apply_telegram(app)
     yield
-    for task in (
-        app.state.telegram_task,
-        app.state.pinned_task,
-        app.state.trade_alert_task,
-        app.state.mt5_watchdog_task,
-    ):
-        if task is not None:
-            task.cancel()
-            try:
-                await asyncio.wait_for(task, timeout=3.0)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
-                pass
+    await TelegramBotService.stop_tasks(app)
     set_active_client(None)
 
 
@@ -187,5 +142,9 @@ from app.routers.ea import analyze  # noqa: E402, F401
 from app.routers.ui import ui_candles, ui_overlays  # noqa: E402, F401
 from app.tg.service import (  # noqa: E402, F401
     mirror_command_text as _mirror_command_text,
+    mt5_heartbeat_watchdog_listener,
+    pinned_editor,
     send_chart_snapshot as _send_chart_snapshot,
+    telegram_poller,
+    trade_alert_listener,
 )

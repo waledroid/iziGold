@@ -470,5 +470,17 @@ class SignalDb(
         except sqlite3.Error:
             pass
 
+    def prune_old_heartbeats(self, keep_days: int = 30) -> int:
+        """Delete heartbeat history older than `keep_days` to keep VPS SQLite lean."""
+        if keep_days <= 0:
+            return 0
+        try:
+            cutoff = int(time.time()) - int(keep_days) * 86400
+            cur = self.conn.execute("DELETE FROM heartbeats WHERE ts < ?", (cutoff,))
+            self.conn.commit()
+            return int(cur.rowcount or 0)
+        except sqlite3.Error:
+            return 0
+
     def _row_to_dict(self, cur, row):
         return row_to_dict(cur, row)

@@ -16,6 +16,7 @@ from app import chart_spec, overlays, preview
 from app.indicators import compute_volume_profile
 from app.db import profile_completion
 from app.models import Candle
+from app.runtime_state import OverlayCache, RuntimeState
 from app.sr_zones import sr_zones_from_db
 
 log = logging.getLogger("uvicorn.error")
@@ -510,11 +511,7 @@ def ui_move_sl(req: MoveSlRequest, request: Request = None) -> dict:
 
 
 def _dump_obj(obj) -> dict:
-    if hasattr(obj, "model_dump"):
-        return obj.model_dump()
-    if isinstance(obj, dict):
-        return dict(obj)
-    return dict(vars(obj))
+    return RuntimeState.dump_obj(obj)
 
 
 @router.get("/api/state")
@@ -711,12 +708,17 @@ def ui_overlays(strategy: str = "", symbol: str = "", request: Request = None):
     if builder is None:
         return {}
 
-    key = (symbol or (rc.get("symbol") if rc else "XAUUSD"), tf, len(candles), candles[-1].t if candles else 0, candles[-1].c if candles else 0.0)
+    sym_key = symbol or (rc.get("symbol") if rc else "XAUUSD")
+    fingerprint = (tf, len(candles), candles[-1].t if candles else 0, candles[-1].c if candles else 0.0)
+    legacy_key = (sym_key, *fingerprint)
 
     cache = getattr(target_app.state, "overlays_cache", None)
     if cache is None:
-        cache = target_app.state.overlays_cache = {}
-    hit = cache.get((key, strategy))
+        cache = target_app.state.overlays_cache = OverlayCache()
+    if isinstance(cache, OverlayCache):
+        hit = cache.get(sym_key, strategy, fingerprint)
+    else:
+        hit = cache.get((legacy_key, strategy))
     if hit is not None:
         return hit
 
@@ -724,7 +726,7 @@ def ui_overlays(strategy: str = "", symbol: str = "", request: Request = None):
     payload = builder(candles, closes)
     payload["sr_zones"] = sr_zones_from_db(
         target_app.state.db, target_app.state.sr_cache,
-        symbol=key[0], candles=candles,
+        symbol=sym_key, candles=candles,
     )
     # Match MT5 CVolumeProfile::ComputeSnapshot(lookback=100, bins=28, vaPct=0.70)
     # strictly over the prior 100 closed bars (shift 1..100).
@@ -743,9 +745,12 @@ def ui_overlays(strategy: str = "", symbol: str = "", request: Request = None):
     payload["preview"] = prev
     payload["chart"] = chart_spec.load()
 
-    for stale in [k for k in cache if k[0] != key]:
-        cache.pop(stale, None)
-    cache[(key, strategy)] = payload
+    if isinstance(cache, OverlayCache):
+        cache.set(sym_key, strategy, fingerprint, payload)
+    else:
+        for stale in [k for k in cache if k[0] != legacy_key]:
+            cache.pop(stale, None)
+        cache[(legacy_key, strategy)] = payload
     return payload
 
 

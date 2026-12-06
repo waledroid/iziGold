@@ -11,6 +11,7 @@ import time
 
 from app import config
 from app.chart_cmd import merge_forming_bar
+from app.runtime_state import RuntimeState
 from app.tg.callbacks import handle_callback
 from app.tg.client import pinned_tick
 from app.tg.commands import BUTTON_COMMAND_MAP, handle_channel_post, handle_command
@@ -378,18 +379,7 @@ def is_trade_alert_enabled(db) -> bool:
 def active_open_positions_count(app, now: float | None = None) -> int:
     """Count open positions across all fresh symbol heartbeats."""
     from app.tg.formatters import _EA_CONNECTED_MAX_AGE_S
-    now_ts = time.time() if now is None else float(now)
-    hbs = getattr(app.state, "latest_heartbeats", {}) or {}
-    if hbs:
-        total = 0
-        for ts, hb in hbs.values():
-            if now_ts - ts <= _EA_CONNECTED_MAX_AGE_S:
-                total += len(getattr(hb, "positions", None) or [])
-        return total
-    latest = getattr(app.state, "latest_heartbeat", None)
-    if latest is not None and (now_ts - latest[0]) <= _EA_CONNECTED_MAX_AGE_S:
-        return len(getattr(latest[1], "positions", None) or [])
-    return 0
+    return RuntimeState.open_positions_count(app, max_age_s=_EA_CONNECTED_MAX_AGE_S, now=now)
 
 
 def trade_alert_tick(app, tg=None, now: float | None = None) -> bool:
@@ -476,23 +466,8 @@ def _format_duration_short(seconds: float) -> str:
 
 def _freshest_ea_heartbeat(app) -> tuple[float | None, str]:
     """Return (timestamp, symbol) of the most recent EA heartbeat across all symbols."""
-    best_ts: float | None = None
-    best_sym = "MT5"
-    hbs = getattr(app.state, "latest_heartbeats", None) or {}
-    for sym_key, pair in hbs.items():
-        if not pair or not isinstance(pair, tuple):
-            continue
-        ts, hb = pair[0], pair[1]
-        if best_ts is None or float(ts) > best_ts:
-            best_ts = float(ts)
-            best_sym = str(getattr(hb, "symbol", None) or sym_key or "MT5").upper()
-    single = getattr(app.state, "latest_heartbeat", None)
-    if single and isinstance(single, tuple):
-        ts, hb = single[0], single[1]
-        if best_ts is None or float(ts) > best_ts:
-            best_ts = float(ts)
-            best_sym = str(getattr(hb, "symbol", None) or "MT5").upper()
-    return best_ts, best_sym
+    ts, _hb, sym = RuntimeState.freshest_heartbeat(app)
+    return ts, sym
 
 
 def _latest_mt5_log_hint() -> str:
