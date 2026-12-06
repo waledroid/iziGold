@@ -1154,6 +1154,25 @@ body {
         if (body.account) applyAccount(body.account);
         if (body.positions) renderPositions(body.positions);
         renderRiskRewardTool();
+        // Zoom in cleanly on the current candle at page load / timeframe switch
+        if (chart && rows.length > 0) {
+          var zoomNow = function () {
+            var lastIdx = rows.length - 1;
+            var bars = (window.innerWidth < 600) ? 24 : 36;
+            try { chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
+            try {
+              chart.timeScale().setVisibleLogicalRange({
+                from: Math.max(0, lastIdx - bars + 1),
+                to: lastIdx + 12
+              });
+            } catch (e) {}
+          };
+          zoomNow();
+          requestAnimationFrame(function () {
+            setTimeout(zoomNow, 60);
+            setTimeout(zoomNow, 220);
+          });
+        }
         // Past-trade markers: refetched after every successful history
         // load (initial boot, TF switch, and the bar-rollover refetch in
         // handleMessage's "candle" branch all funnel through here), using

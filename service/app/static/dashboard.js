@@ -1470,8 +1470,8 @@ function initChart(){
       borderColor:'#2a2e39',
       timeVisible:true,
       secondsVisible:false,
-      rightOffset: 16,
-      barSpacing: 10,
+      rightOffset: 14,
+      barSpacing: 16,
       minBarSpacing: 3
     },
     crosshair:{
@@ -2052,9 +2052,18 @@ async function refreshChartAndTrades(){
       requestAnimationFrame(()=>renderRiskRewardTool(_lastBasketData));
 
       if(assetChanged || tabChanged || !_lastCandleCount){
-        zoomToRecentCandles(70, 16);
+        zoomToRecentCandles();
         requestAnimationFrame(()=>{
-          setTimeout(()=>zoomToRecentCandles(70, 16), 60);
+          setTimeout(()=>{
+            zoomToRecentCandles();
+            if(_lastVpData) renderVolumeProfile(_lastVpData);
+            if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
+          }, 80);
+          setTimeout(()=>{
+            zoomToRecentCandles();
+            if(_lastVpData) renderVolumeProfile(_lastVpData);
+            if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
+          }, 240);
         });
       }
 
@@ -2087,18 +2096,24 @@ function setTab(t){
   refreshChartAndTrades();
 }
 
-function zoomToRecentCandles(numBars = 70, rightOffset = 16){
+function defaultZoomBars(){
+  return (window.innerWidth < 768) ? 26 : 38;
+}
+
+function zoomToRecentCandles(numBars = defaultZoomBars(), rightOffset = 14){
   if(!chart || !_pcData || !_pcData.candles || !_pcData.candles.length) return;
   const count = _pcData.candles.length;
+  const lastIdx = count - 1;
+  try { chart.priceScale('right').applyOptions({ autoScale: true }); } catch(e) {}
   try {
     chart.timeScale().setVisibleLogicalRange({
-      from: Math.max(0, count - numBars),
-      to: count + rightOffset
+      from: Math.max(0, lastIdx - numBars + 1),
+      to: lastIdx + rightOffset
     });
   } catch(e) {
     try {
       const bSec = barSec();
-      const lastT = _pcData.candles[count - 1].t;
+      const lastT = _pcData.candles[lastIdx].t;
       chart.timeScale().setVisibleRange({
         from: lastT - numBars * bSec,
         to: lastT + rightOffset * bSec
@@ -2113,7 +2128,7 @@ function toggleExpand(){
   if($('expandBtn')) $('expandBtn').innerHTML = _expanded ? '⤢' : '⛶';
   if($('expandBtn')) $('expandBtn').title = _expanded ? 'Restore Chart' : 'Expand Chart';
   requestAnimationFrame(()=>{
-    if(chart) zoomToRecentCandles(70, 16);
+    if(chart) zoomToRecentCandles();
     renderSrBoxes();
     if(_lastVpData) renderVolumeProfile(_lastVpData);
     if(_lastBasketData) renderRiskRewardTool(_lastBasketData);

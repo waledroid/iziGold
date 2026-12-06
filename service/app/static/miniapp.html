@@ -2300,13 +2300,20 @@ body {
         if (!keepZoom) {
           try { chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
           resizeChart();
+          zoomToRecentCandles();
           requestAnimationFrame(function () {
             setTimeout(function () {
-              zoomToRecentCandles(70, 16);
+              zoomToRecentCandles();
               renderVolumeProfile();
               renderRiskRewardTool();
               updateMt5Hud();
-            }, 50);
+            }, 60);
+            setTimeout(function () {
+              zoomToRecentCandles();
+              renderVolumeProfile();
+              renderRiskRewardTool();
+              updateMt5Hud();
+            }, 220);
           });
         } else {
           renderVolumeProfile();
@@ -2317,19 +2324,25 @@ body {
       .catch(function () {});
   }
 
+  function defaultZoomBars() {
+    return (window.innerWidth < 600) ? 24 : 36;
+  }
+
   function zoomToRecentCandles(numBars, rightOffset) {
-    numBars = numBars || 65;
-    rightOffset = rightOffset != null ? rightOffset : 6;
+    numBars = numBars || defaultZoomBars();
+    rightOffset = rightOffset != null ? rightOffset : 12;
     if (!chart || !_lastCandles || !_lastCandles.length) return;
     var count = _lastCandles.length;
+    var lastIdx = count - 1;
+    try { chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
     try {
       chart.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, count - numBars),
-        to: count + rightOffset
+        from: Math.max(0, lastIdx - numBars + 1),
+        to: lastIdx + rightOffset
       });
     } catch (e) {
       try {
-        var lastT = _lastCandles[count - 1].time;
+        var lastT = _lastCandles[lastIdx].time;
         var bSec = (currentTf === "M5" ? 300 : 900);
         chart.timeScale().setVisibleRange({
           from: lastT - numBars * bSec,
@@ -2637,7 +2650,7 @@ body {
     if (tab === "chart") {
       setTimeout(function () {
         resizeChart();
-        zoomToRecentCandles(65, 12);
+        zoomToRecentCandles();
         renderVolumeProfile();
         renderRiskRewardTool();
       }, 60);
@@ -2715,7 +2728,7 @@ body {
     if (btn) btn.classList.toggle("active", isExp);
     setTimeout(function () {
       resizeChart();
-      zoomToRecentCandles(65, 12);
+      zoomToRecentCandles();
       renderVolumeProfile();
       renderRiskRewardTool();
     }, 30);
@@ -2891,7 +2904,7 @@ body {
       layout: { background: { type: "solid", color: "#131722" }, textColor: "#a8b2c4" },
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
       rightPriceScale: { borderColor: "#2a2e39" },
-      timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false, rightOffset: 16, barSpacing: 9 },
+      timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false, rightOffset: 12, barSpacing: 14 },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
       autoSize: true
     });
