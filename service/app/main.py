@@ -44,6 +44,7 @@ from app.telegram import (
     set_active_client,
 )
 from app.tg.service import (
+    mt5_heartbeat_watchdog_listener,
     pinned_editor,
     telegram_poller,
     trade_alert_listener,
@@ -77,7 +78,7 @@ async def _apply_telegram(app: FastAPI) -> None:
     """Single owner of the Telegram client/task lifecycle."""
     async with app.state.telegram_lock:
         try:
-            for attr in ("telegram_task", "pinned_task", "trade_alert_task"):
+            for attr in ("telegram_task", "pinned_task", "trade_alert_task", "mt5_watchdog_task"):
                 task = getattr(app.state, attr, None)
                 if task is not None:
                     task.cancel()
@@ -100,6 +101,8 @@ async def _apply_telegram(app: FastAPI) -> None:
                 asyncio.create_task(pinned_editor(app)) if app.state.telegram else None)
             app.state.trade_alert_task = (
                 asyncio.create_task(trade_alert_listener(app)) if app.state.telegram else None)
+            app.state.mt5_watchdog_task = (
+                asyncio.create_task(mt5_heartbeat_watchdog_listener(app)) if app.state.telegram else None)
         except Exception:
             log.exception("rebuilding the Telegram client/tasks failed")
 
@@ -145,6 +148,10 @@ async def lifespan(app: FastAPI):
     app.state.telegram_task = None
     app.state.pinned_task = None
     app.state.trade_alert_task = None
+    app.state.mt5_watchdog_task = None
+    app.state.mt5_watchdog_started_at = None
+    app.state.mt5_stale_alert_active = False
+    app.state.mt5_stale_since = None
     app.state.trade_alert_flat_since = None
     app.state.trade_alert_last_sent = 0.0
     app.state.telegram_lock = asyncio.Lock()
@@ -152,7 +159,12 @@ async def lifespan(app: FastAPI):
     app.state.agent = None
     await _apply_telegram(app)
     yield
-    for task in (app.state.telegram_task, app.state.pinned_task, app.state.trade_alert_task):
+    for task in (
+        app.state.telegram_task,
+        app.state.pinned_task,
+        app.state.trade_alert_task,
+        app.state.mt5_watchdog_task,
+    ):
         if task is not None:
             task.cancel()
             try:

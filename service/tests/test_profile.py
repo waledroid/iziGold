@@ -149,9 +149,9 @@ async def test_apply_telegram_concurrent_calls_leave_no_orphan_tasks(monkeypatch
                              main._apply_telegram(main.app))
 
         live = {main.app.state.telegram_task, main.app.state.pinned_task,
-                main.app.state.trade_alert_task}
+                main.app.state.trade_alert_task, main.app.state.mt5_watchdog_task}
         assert None not in live
-        assert len(live) == 3                    # exactly one live triple
+        assert len(live) == 4                    # exactly one live quadruple
 
         orphans = [t for t in created if t not in live]
         assert orphans                            # one call really did supersede the other

@@ -14,3 +14,4 @@ import os
 os.environ["AGENT_ENABLED"] = "false"
 os.environ["AGENT_BASE_URL"] = ""
 os.environ["AGENT_API_KEY"] = ""
+os.environ["MT5_STALE_ALERT_ENABLED"] = "false"

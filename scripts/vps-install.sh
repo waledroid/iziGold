@@ -73,9 +73,31 @@ if [[ -n "$MT5_EXE" ]]; then
     cp -f "$ROOT/mt5/Templates/XauAssistant.tpl" "$MT5_DIR/MQL5/Profiles/Templates/" 2>/dev/null || true
     echo "    Copied XauAssistant EA, includes, scripts, and template into $MT5_DIR/MQL5"
   fi
+  # Snapshot the known-good MT5 binary right away for instant rollback
+  WINEPREFIX="$WINEPREFIX" bash "$ROOT/scripts/vps-launch.sh" snapshot-mt5 || true
 else
   MT5_EXE="$WINEPREFIX/drive_c/Program Files/MetaTrader 5/terminal64.exe"
   echo "    WARNING: MT5 not yet installed in $WINEPREFIX (placeholder path written to systemd unit)"
+fi
+
+# Verify WineHQ 11+ (Ubuntu repackaged wine 10.0 fails MT5 build 6380+ anti-debug check)
+WINE_BIN=""
+for _wc in /opt/wine-stable/bin/wine /opt/wine-devel/bin/wine /opt/wine-staging/bin/wine "$(command -v wine 2>/dev/null || true)" /usr/bin/wine; do
+  if [[ -n "$_wc" && -x "$_wc" ]]; then
+    WINE_BIN="$_wc"
+    break
+  fi
+done
+if [[ -n "$WINE_BIN" ]]; then
+  WINE_VER="$("$WINE_BIN" --version 2>/dev/null || echo unknown)"
+  echo "    Detected Wine: $WINE_VER ($WINE_BIN)"
+  WINE_MAJOR="$(printf '%s' "$WINE_VER" | sed -nE 's/^wine-([0-9]+)\..*/\1/p')"
+  if [[ -n "$WINE_MAJOR" && "$WINE_MAJOR" -lt 11 ]]; then
+    echo "    WARNING: Wine < 11 ($WINE_VER) fails newer MT5 builds (e.g. build 6380 anti-debug dialog)." >&2
+    echo "    Install official WineHQ stable (11+): https://wiki.winehq.org/Ubuntu" >&2
+  fi
+else
+  echo "    WARNING: Wine not found. Install official winehq-stable (11+) before starting MT5." >&2
 fi
 
 if [[ -z "$WINE_PYTHON" ]]; then
@@ -112,6 +134,38 @@ if [[ "$INSTALL_SYSTEMD" -eq 1 ]]; then
     systemctl daemon-reload
   else
     sudo systemctl daemon-reload
+  fi
+
+  # Pin WineHQ packages against unattended VPS apt upgrades so MT5 never breaks mid-week
+  if command -v apt-mark >/dev/null 2>&1; then
+    WINE_PKGS=()
+    for _pkg in winehq-stable wine-stable wine-stable-amd64 wine-stable-i386; do
+      if dpkg -s "$_pkg" >/dev/null 2>&1; then
+        WINE_PKGS+=("$_pkg")
+      fi
+    done
+    if [[ ${#WINE_PKGS[@]} -gt 0 ]]; then
+      if [[ $EUID -eq 0 ]]; then
+        apt-mark hold "${WINE_PKGS[@]}" >/dev/null && echo "    Pinned Wine packages with apt-mark hold: ${WINE_PKGS[*]}"
+      else
+        sudo apt-mark hold "${WINE_PKGS[@]}" >/dev/null && echo "    Pinned Wine packages with apt-mark hold: ${WINE_PKGS[*]}"
+      fi
+    fi
+    if [[ -d /etc/apt/apt.conf.d ]]; then
+      APT_BLACKLIST_CONTENT='// Managed by iziGold vps-install.sh — prevent unattended-upgrades from bumping Wine mid-week
+Unattended-Upgrade::Package-Blacklist {
+    "wine";
+    "winehq-";
+    "wine-stable";
+};
+'
+      if [[ -w /etc/apt/apt.conf.d ]]; then
+        printf '%s' "$APT_BLACKLIST_CONTENT" > /etc/apt/apt.conf.d/99-izigold-hold-wine
+      else
+        printf '%s' "$APT_BLACKLIST_CONTENT" | sudo tee /etc/apt/apt.conf.d/99-izigold-hold-wine >/dev/null
+      fi
+      echo "    Blocked unattended-upgrades on wine* (/etc/apt/apt.conf.d/99-izigold-hold-wine)"
+    fi
   fi
 else
   echo "    Skipped (--no-systemd)"

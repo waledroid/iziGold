@@ -11,7 +11,8 @@ Environment=DISPLAY=:99
 Environment=WINEPREFIX=@WINEPREFIX@
 Environment=WINEDEBUG=-all
 EnvironmentFile=-@REPO@/service/.env
-ExecStart=/usr/bin/wine "@WINE_PYTHON@" "@FEED_SCRIPT_WIN@"
+ExecStartPre=/bin/sleep 4
+ExecStart=/bin/bash @REPO@/scripts/vps-launch.sh _run-feed
 Restart=always
 RestartSec=5
 

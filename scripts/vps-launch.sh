@@ -13,14 +13,20 @@ CMD="start"
 SKIP_MT5=0
 RESTART_MT5=0
 LOG_TARGET=""
+MT5_SNAPSHOT_ONLY_HEALTHY=0
+MT5_ROLLBACK_TARGET=""
+MT5_SKIP_UPDATE_OVERRIDE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    start|stop|restart|status|logs|update|install-systemd|watchdog|install-watchdog|_run-mt5|_run-feed)
+    start|stop|restart|status|logs|update|install-systemd|snapshot-mt5|rollback-mt5|watchdog|install-watchdog|_run-mt5|_run-feed)
       CMD="$1"
       shift
       if [[ "$CMD" == "logs" && $# -gt 0 && "${1:0:1}" != "-" ]]; then
         LOG_TARGET="$1"
+        shift
+      elif [[ "$CMD" == "rollback-mt5" && $# -gt 0 && "${1:0:1}" != "-" ]]; then
+        MT5_ROLLBACK_TARGET="$1"
         shift
       fi
       ;;
@@ -32,24 +38,36 @@ while [[ $# -gt 0 ]]; do
       RESTART_MT5=1
       shift
       ;;
+    --allow-mt5-update)
+      MT5_SKIP_UPDATE_OVERRIDE="0"
+      shift
+      ;;
+    --only-if-healthy)
+      MT5_SNAPSHOT_ONLY_HEALTHY=1
+      shift
+      ;;
     -h|--help)
       cat <<'EOF'
-Usage: izivps [start|stop|restart|status|logs [service]] [--skip-mt5] [--restart-mt5]
+Usage: izivps [start|stop|restart|status|logs [service]|snapshot-mt5|rollback-mt5 [tag]] [flags]
 
 Commands:
-  start          Start all vps-branch services (default; skips already running ones)
-  stop           Stop all vps-branch services (gracefully closes MT5 via stop-mt5.sh)
-  restart        Stop then start all services
-  status            Show process status and live /health + /healthz checks
-  logs [name]       Tail logs (main|miniapp|relay|ngrok|mt5|feed, or all if omitted)
-  update            Backup DB, git pull --ff-only, and selectively restart changed services
-  install-systemd   Install & enable rootless systemd --user units + daily backup timer (replaces cron)
-  watchdog          Legacy nohup health check (unneeded once systemd --user is installed)
-  install-watchdog  Legacy cron watchdog installer (use install-systemd instead)
+  start                Start all vps-branch services (default; skips already running ones)
+  stop                 Stop all vps-branch services (gracefully closes MT5 via stop-mt5.sh)
+  restart              Stop then start all services
+  status               Show process status, Wine/MT5 pinning info, and live health checks
+  logs [name]          Tail logs (main|miniapp|relay|ngrok|mt5|feed, or all if omitted)
+  update               Backup DB, git pull --ff-only, and selectively restart changed services
+  install-systemd      Install & enable rootless systemd --user units + daily backup timer (replaces cron)
+  snapshot-mt5         Save known-good terminal64.exe + metaeditor64.exe to backups/mt5-bin/
+  rollback-mt5 [tag]   Restore a previous known-good MT5 binary snapshot (or list if none given/needed)
+  watchdog             Legacy nohup health check (unneeded once systemd --user is installed)
+  install-watchdog     Legacy cron watchdog installer (use install-systemd instead)
 
 Flags:
-  --skip-mt5     Do not start Wine MT5 terminal or MT5 feed bridge
-  --restart-mt5  Gracefully restart MT5 and feed bridge before starting
+  --skip-mt5           Do not start Wine MT5 terminal or MT5 feed bridge
+  --restart-mt5        Gracefully restart MT5 and feed bridge before starting
+  --allow-mt5-update   Omit /skipupdate on MT5 launch (for planned weekend MT5 build upgrades)
+  --only-if-healthy    With snapshot-mt5: only snapshot when MT5 is running with a fresh heartbeat
 EOF
       exit 0
       ;;
@@ -70,6 +88,11 @@ fi
 
 MINIAPP_PORT="${MINIAPP_PORT:-9101}"
 WINEPREFIX="${WINEPREFIX:-$HOME/.mt5}"
+MT5_SKIP_UPDATE="${MT5_SKIP_UPDATE:-1}"
+if [[ -n "$MT5_SKIP_UPDATE_OVERRIDE" ]]; then
+  MT5_SKIP_UPDATE="$MT5_SKIP_UPDATE_OVERRIDE"
+fi
+MT5_BIN_BACKUP_DIR="$ROOT/backups/mt5-bin"
 DISP="${DISPLAY:-:0}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 if [[ -z "${XAUTHORITY:-}" ]]; then
@@ -107,6 +130,80 @@ detect_wine_bin() {
     fi
   done
   return 1
+}
+
+ensure_clean_wineserver() {
+  # If Wine was upgraded (e.g. Ubuntu wine 10.0 -> WineHQ /opt/wine-stable 11.0),
+  # a leftover wineserver from the old binary directory will reject new wine clients.
+  local wine_bin="$1"
+  local expected_dir
+  expected_dir="$(dirname "$(readlink -f "$wine_bin" 2>/dev/null || echo "$wine_bin")")"
+  local ws_pid ws_exe
+  for ws_pid in $(pgrep -u "$(id -u)" -x wineserver 2>/dev/null || true); do
+    ws_exe="$(readlink -f "/proc/$ws_pid/exe" 2>/dev/null || true)"
+    if [[ -n "$ws_exe" && "$(dirname "$ws_exe")" != "$expected_dir" ]]; then
+      echo "Stopping mismatched wineserver (PID $ws_pid: $ws_exe; expected dir: $expected_dir)..."
+      kill "$ws_pid" 2>/dev/null || true
+      sleep 1
+      kill -9 "$ws_pid" 2>/dev/null || true
+    fi
+  done
+}
+
+detect_mt5_build_tag() {
+  local mt5_exe="$1"
+  local mt5_dir sha build="unknown" latest_log
+  mt5_dir="$(dirname "$mt5_exe")"
+  sha="$(sha256sum "$mt5_exe" 2>/dev/null | awk '{print substr($1,1,8)}')"
+  latest_log="$(ls -t "$mt5_dir/logs/"*.log 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$latest_log" && -f "$latest_log" ]]; then
+    local py_bin="$ROOT/service/.venv/bin/python"
+    [[ -x "$py_bin" ]] || py_bin="python3"
+    build="$("$py_bin" - "$latest_log" <<'PY' 2>/dev/null || echo unknown
+import re, sys
+try:
+    raw = open(sys.argv[1], "rb").read()
+    txt = raw.decode("utf-16-le", errors="ignore") if b"\x00" in raw[:256] else raw.decode("utf-8", errors="ignore")
+    m = re.findall(r"MetaTrader\s+5[^\r\n]*?build\s+(\d{4,5})", txt)
+    print(m[-1] if m else "unknown")
+except Exception:
+    print("unknown")
+PY
+)"
+  fi
+  printf 'build-%s-%s' "${build:-unknown}" "${sha:-nosha}"
+}
+
+mt5_heartbeat_is_fresh() {
+  local py_bin="$ROOT/service/.venv/bin/python"
+  [[ -x "$py_bin" ]] || py_bin="python3"
+  local state_json
+  state_json="$(curl -fsS --max-time 2 http://127.0.0.1:9000/api/state 2>/dev/null || true)"
+  [[ -n "$state_json" ]] || return 1
+  "$py_bin" - "$state_json" <<'PY'
+import json, sys, time
+try:
+    data = json.loads(sys.argv[1])
+except Exception:
+    sys.exit(1)
+now = time.time()
+ages = []
+for key in ("age_s", "heartbeat_age_s"):
+    val = data.get(key)
+    if isinstance(val, (int, float)):
+        ages.append(float(val))
+for group in ("heartbeats", "symbols"):
+    for sym_data in (data.get(group) or {}).values():
+        if isinstance(sym_data, dict):
+            for key in ("age_s", "heartbeat_age_s"):
+                a = sym_data.get(key)
+                if isinstance(a, (int, float)):
+                    ages.append(float(a))
+            ts = sym_data.get("heartbeat_ts") or sym_data.get("ts")
+            if isinstance(ts, (int, float)) and ts > 0:
+                ages.append(max(0.0, now - float(ts)))
+sys.exit(0 if (ages and min(ages) <= 60.0) else 1)
+PY
 }
 
 detect_wine_python() {
@@ -231,6 +328,9 @@ cmd_status() {
   echo "=== iziGold VPS Status (branch: $branch | manager: $mgr) ==="
   local name pid unit_st
   for name in main miniapp relay ngrok mt5 feed; do
+    if [[ "$name" == "ngrok" && -z "${NGROK_DOMAIN:-}" && ! -f "$SYSTEMD_USER_DIR/izigold-ngrok.service" ]] && ! is_running ngrok; then
+      continue
+    fi
     if use_systemd && [[ -f "$SYSTEMD_USER_DIR/izigold-${name}.service" ]]; then
       unit_st="$(systemctl --user is-active "izigold-${name}.service" 2>/dev/null || true)"
       pid="$(systemctl --user show -p MainPID --value "izigold-${name}.service" 2>/dev/null || true)"
@@ -258,7 +358,38 @@ cmd_status() {
   if [[ -n "${NGROK_DOMAIN:-}" ]]; then
     ngrok_h="$(curl -fsS --max-time 4 -H 'ngrok-skip-browser-warning: true' "https://${NGROK_DOMAIN}/healthz" 2>/dev/null || echo 'UNREACHABLE')"
     echo "  ngrok   (https://${NGROK_DOMAIN}): $ngrok_h"
+  elif [[ -n "${MINIAPP_PUBLIC_URL:-}" ]]; then
+    local pub_url="${MINIAPP_PUBLIC_URL%/}"
+    local pub_h
+    pub_h="$(curl -fsS --max-time 4 "${pub_url}/healthz" 2>/dev/null || echo 'UNREACHABLE')"
+    echo "  public  (${pub_url}): $pub_h"
   fi
+
+  local wb wver hold_lbl snap_lbl skip_lbl
+  wb="$(detect_wine_bin 2>/dev/null || true)"
+  if [[ -n "$wb" ]]; then
+    wver="$("$wb" --version 2>/dev/null || echo unknown)"
+  else
+    wver="not found"
+  fi
+  if command -v apt-mark >/dev/null 2>&1; then
+    if apt-mark showhold 2>/dev/null | grep -q '^winehq-stable$'; then
+      hold_lbl="HELD"
+    else
+      hold_lbl="UNHELD (pin: sudo apt-mark hold winehq-stable wine-stable wine-stable-amd64)"
+    fi
+  else
+    hold_lbl="n/a"
+  fi
+  skip_lbl="$( [[ "${MT5_SKIP_UPDATE:-1}" != "0" ]] && echo "ON (/skipupdate)" || echo "OFF" )"
+  snap_lbl="none"
+  if [[ -L "$MT5_BIN_BACKUP_DIR/latest" ]]; then
+    snap_lbl="$(basename "$(readlink -f "$MT5_BIN_BACKUP_DIR/latest" 2>/dev/null || echo none)")"
+  fi
+  echo ""
+  echo "Wine / MT5 Guardrails:"
+  echo "  wine:     ${wver} (${wb:-none}) | apt-hold: ${hold_lbl}"
+  echo "  mt5:      skipupdate=${skip_lbl} | latest snapshot: ${snap_lbl}"
 }
 
 cmd_stop() {
@@ -433,15 +564,19 @@ cmd_start() {
       echo "  [mt5]     already running (PID $(get_pid_label mt5))"
     else
       sync_ea_binary "$mt5_exe"
-      local mt5_ini_win
+      local mt5_ini_win wine_bin
       mt5_ini_win="Z:$(printf '%s' "$ROOT/scripts/mt5-start.ini" | tr '/' '\\')"
+      wine_bin="$(detect_wine_bin)"
+      ensure_clean_wineserver "$wine_bin"
+      local mt5_args=(/portable "/config:$mt5_ini_win")
+      if [[ "${MT5_SKIP_UPDATE:-1}" != "0" ]]; then
+        mt5_args+=(/skipupdate)
+      fi
       DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
-        local wine_bin
-        wine_bin="$(detect_wine_bin)"
-        setsid nohup "$wine_bin" "$mt5_exe" /portable "/config:$mt5_ini_win" \
+        setsid nohup "$wine_bin" "$mt5_exe" "${mt5_args[@]}" \
         </dev/null >"$RUN_DIR/vps-mt5.log" 2>&1 &
       echo $! > "$RUN_DIR/vps-mt5.pid"
-      echo "  [mt5]     started (PID $(cat "$RUN_DIR/vps-mt5.pid")) on DISPLAY=$DISP"
+      echo "  [mt5]     started (PID $(cat "$RUN_DIR/vps-mt5.pid")) on DISPLAY=$DISP (${mt5_args[*]})"
       mt5_just_started=1
     fi
 
@@ -453,11 +588,10 @@ cmd_start() {
       if [[ "$mt5_just_started" -eq 1 ]]; then
         sleep 5
       fi
-      local feed_win
+      local feed_win wine_bin
       feed_win="Z:$(printf '%s' "$ROOT/bridge/mt5_feed.py" | tr '/' '\\')"
+      wine_bin="$(detect_wine_bin)"
       DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
-        local wine_bin
-        wine_bin="$(detect_wine_bin)"
         setsid nohup "$wine_bin" "$wine_py" "$feed_win" \
         </dev/null >"$RUN_DIR/vps-feed.log" 2>&1 &
       echo $! > "$RUN_DIR/vps-feed.pid"
@@ -499,11 +633,135 @@ cmd_run_mt5() {
     echo "ERROR: wine binary not found" >&2
     exit 1
   fi
+  ensure_clean_wineserver "$wine_bin"
   sync_ea_binary "$mt5_exe"
   local mt5_ini_win
   mt5_ini_win="Z:$(printf '%s' "$ROOT/scripts/mt5-start.ini" | tr '/' '\\')"
+  local mt5_args=(/portable "/config:$mt5_ini_win")
+  if [[ "${MT5_SKIP_UPDATE:-1}" != "0" ]]; then
+    mt5_args+=(/skipupdate)
+  fi
+  echo "Starting MT5 via $wine_bin (${mt5_args[*]})"
   exec env DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
-    "$wine_bin" "$mt5_exe" /portable "/config:$mt5_ini_win"
+    "$wine_bin" "$mt5_exe" "${mt5_args[@]}"
+}
+
+cmd_snapshot_mt5() {
+  local mt5_exe mt5_dir tag dst wine_bin wver
+  mt5_exe="$(detect_mt5_exe || true)"
+  if [[ -z "$mt5_exe" ]]; then
+    echo "MT5 snapshot skipped: terminal64.exe not found in $WINEPREFIX" >&2
+    return 1
+  fi
+  if [[ "$MT5_SNAPSHOT_ONLY_HEALTHY" -eq 1 ]]; then
+    if ! is_running mt5 || ! mt5_heartbeat_is_fresh; then
+      echo "MT5 snapshot skipped (--only-if-healthy: MT5 not live with fresh heartbeat)."
+      return 0
+    fi
+  fi
+  mt5_dir="$(dirname "$mt5_exe")"
+  tag="$(detect_mt5_build_tag "$mt5_exe")"
+  dst="$MT5_BIN_BACKUP_DIR/$tag"
+  mkdir -p "$MT5_BIN_BACKUP_DIR"
+
+  if [[ -f "$dst/terminal64.exe" ]] && cmp -s "$mt5_exe" "$dst/terminal64.exe"; then
+    ln -sfn "$dst" "$MT5_BIN_BACKUP_DIR/latest"
+    echo "MT5 binary snapshot already up to date: $tag"
+    return 0
+  fi
+
+  mkdir -p "$dst"
+  cp -f "$mt5_exe" "$dst/terminal64.exe"
+  if [[ -f "$mt5_dir/metaeditor64.exe" ]]; then
+    cp -f "$mt5_dir/metaeditor64.exe" "$dst/metaeditor64.exe"
+  fi
+  wine_bin="$(detect_wine_bin 2>/dev/null || true)"
+  wver="$( [[ -n "$wine_bin" ]] && "$wine_bin" --version 2>/dev/null || echo unknown )"
+  {
+    echo "tag=$tag"
+    echo "captured_at=$(date -Iseconds)"
+    echo "wine=$wver ($wine_bin)"
+    sha256sum "$dst/terminal64.exe"
+    [[ -f "$dst/metaeditor64.exe" ]] && sha256sum "$dst/metaeditor64.exe"
+  } > "$dst/metadata.txt"
+  ln -sfn "$dst" "$MT5_BIN_BACKUP_DIR/latest"
+
+  # Prune old snapshots, keeping the 3 most recent distinct builds
+  local old_dirs
+  old_dirs="$(ls -1dt "$MT5_BIN_BACKUP_DIR"/build-* 2>/dev/null | tail -n +4 || true)"
+  if [[ -n "$old_dirs" ]]; then
+    while IFS= read -r od; do
+      [[ -n "$od" && -d "$od" ]] && rm -rf "$od"
+    done <<< "$old_dirs"
+  fi
+  echo "MT5 binary snapshot saved: $dst"
+}
+
+cmd_rollback_mt5() {
+  local mt5_exe mt5_dir
+  mt5_exe="$(detect_mt5_exe || true)"
+  if [[ -z "$mt5_exe" ]]; then
+    echo "ERROR: terminal64.exe not found in $WINEPREFIX" >&2
+    exit 1
+  fi
+  mt5_dir="$(dirname "$mt5_exe")"
+
+  if [[ ! -d "$MT5_BIN_BACKUP_DIR" ]]; then
+    echo "No MT5 binary snapshots found in $MT5_BIN_BACKUP_DIR." >&2
+    echo "Run: bash scripts/vps-launch.sh snapshot-mt5" >&2
+    exit 1
+  fi
+
+  local target_dir=""
+  if [[ -n "$MT5_ROLLBACK_TARGET" ]]; then
+    if [[ -d "$MT5_BIN_BACKUP_DIR/$MT5_ROLLBACK_TARGET" ]]; then
+      target_dir="$MT5_BIN_BACKUP_DIR/$MT5_ROLLBACK_TARGET"
+    else
+      echo "Snapshot not found: $MT5_ROLLBACK_TARGET" >&2
+      echo "Available snapshots:" >&2
+      ls -1dt "$MT5_BIN_BACKUP_DIR"/build-* 2>/dev/null | xargs -r -n1 basename >&2 || true
+      exit 1
+    fi
+  else
+    # Pick the newest snapshot that differs from the currently installed terminal64.exe
+    local cand
+    while IFS= read -r cand; do
+      [[ -f "$cand/terminal64.exe" ]] || continue
+      if ! cmp -s "$mt5_exe" "$cand/terminal64.exe"; then
+        target_dir="$cand"
+        break
+      fi
+    done < <(ls -1dt "$MT5_BIN_BACKUP_DIR"/build-* 2>/dev/null || true)
+
+    if [[ -z "$target_dir" ]]; then
+      echo "Installed terminal64.exe already matches the only available snapshot(s):"
+      ls -1dt "$MT5_BIN_BACKUP_DIR"/build-* 2>/dev/null | xargs -r -n1 basename || true
+      return 0
+    fi
+  fi
+
+  local tag
+  tag="$(basename "$target_dir")"
+  echo "==> Rolling back MT5 binaries to snapshot: $tag"
+  if use_systemd; then
+    systemctl --user stop izigold-feed.service izigold-mt5.service 2>/dev/null || true
+  else
+    stop_by_pidfile feed
+    pkill -f "mt5_feed\.py" 2>/dev/null || true
+    WINEPREFIX="$WINEPREFIX" bash "$ROOT/scripts/stop-mt5.sh" || true
+  fi
+
+  cp -f "$target_dir/terminal64.exe" "$mt5_exe"
+  if [[ -f "$target_dir/metaeditor64.exe" ]]; then
+    cp -f "$target_dir/metaeditor64.exe" "$mt5_dir/metaeditor64.exe"
+  fi
+  echo "Restored terminal64.exe from $tag. Restarting MT5 & feed..."
+
+  if use_systemd; then
+    systemctl --user start izigold-mt5.service izigold-feed.service
+  else
+    cmd_start
+  fi
 }
 
 cmd_run_feed() {
@@ -819,6 +1077,8 @@ case "$CMD" in
   logs)             cmd_logs ;;
   update)           cmd_update ;;
   install-systemd)  cmd_install_systemd ;;
+  snapshot-mt5)     cmd_snapshot_mt5 ;;
+  rollback-mt5)     cmd_rollback_mt5 ;;
   _run-mt5)         cmd_run_mt5 ;;
   _run-feed)        cmd_run_feed ;;
   watchdog)         cmd_watchdog ;;

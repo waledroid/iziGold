@@ -108,6 +108,12 @@ class Settings(BaseSettings):
     # service is authoritative so a running EA cannot keep a stale saved input.
     heartbeat_sec: int = 1
 
+    # MT5 heartbeat-stale Telegram watchdog: sends 1 alert if ALL EAs go silent
+    # for >= mt5_stale_alert_sec (catches frozen Wine popups / dead MT5 builds)
+    # and 1 recovery notice when heartbeats resume. Set <= 0 or enabled=False to disable.
+    mt5_stale_alert_enabled: bool = True
+    mt5_stale_alert_sec: int = 120
+
     # Optional dashboard PIN protection for state mutations over public tunnels.
     # Empty string = no PIN required (fail-open for local development).
     dashboard_pin: str = ""

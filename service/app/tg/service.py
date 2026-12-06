@@ -456,3 +456,164 @@ async def trade_alert_listener(app):
             log.exception("trade_alert_listener error")
         await asyncio.sleep(TRADE_ALERT_POLL_S)
 
+
+# ---------------------------------------------------------------------------
+# MT5 Heartbeat-Stale Watchdog (1 alert when all EAs go silent, 1 on recovery)
+# ---------------------------------------------------------------------------
+MT5_WATCHDOG_POLL_S = 15
+
+
+def _format_duration_short(seconds: float) -> str:
+    secs = max(0, int(round(seconds)))
+    hours, rem = divmod(secs, 3600)
+    mins, sec = divmod(rem, 60)
+    if hours > 0:
+        return f"{hours}h {mins:02d}m {sec:02d}s"
+    if mins > 0:
+        return f"{mins}m {sec:02d}s"
+    return f"{sec}s"
+
+
+def _freshest_ea_heartbeat(app) -> tuple[float | None, str]:
+    """Return (timestamp, symbol) of the most recent EA heartbeat across all symbols."""
+    best_ts: float | None = None
+    best_sym = "MT5"
+    hbs = getattr(app.state, "latest_heartbeats", None) or {}
+    for sym_key, pair in hbs.items():
+        if not pair or not isinstance(pair, tuple):
+            continue
+        ts, hb = pair[0], pair[1]
+        if best_ts is None or float(ts) > best_ts:
+            best_ts = float(ts)
+            best_sym = str(getattr(hb, "symbol", None) or sym_key or "MT5").upper()
+    single = getattr(app.state, "latest_heartbeat", None)
+    if single and isinstance(single, tuple):
+        ts, hb = single[0], single[1]
+        if best_ts is None or float(ts) > best_ts:
+            best_ts = float(ts)
+            best_sym = str(getattr(hb, "symbol", None) or "MT5").upper()
+    return best_ts, best_sym
+
+
+def _latest_mt5_log_hint() -> str:
+    """Best-effort tail of the newest local Wine MT5 terminal log (never raises)."""
+    try:
+        import os
+        from pathlib import Path
+        prefix = Path(os.environ.get("WINEPREFIX") or (Path.home() / ".mt5"))
+        mt5_logs_dir = prefix / "drive_c" / "Program Files" / "MetaTrader 5" / "logs"
+        if not mt5_logs_dir.is_dir():
+            return ""
+        logs = sorted(mt5_logs_dir.glob("*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if not logs:
+            return ""
+        raw = logs[0].read_bytes()[-8192:]
+        text = raw.decode("utf-16-le", errors="ignore") if b"\x00" in raw[:128] else raw.decode("utf-8", errors="ignore")
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        if not lines:
+            return ""
+        last = lines[-1]
+        return last[:180]
+    except Exception:
+        return ""
+
+
+def mt5_heartbeat_watchdog_tick(
+    app,
+    tg=None,
+    now: float | None = None,
+    threshold_s: int | None = None,
+    include_log_hint: bool = True,
+) -> bool:
+    """Check whether all EA heartbeats have gone silent past threshold_s.
+
+    Sends exactly ONE Telegram alert on stale transition (e.g. frozen Wine/MT5
+    anti-debug popup or crashed terminal) and ONE recovery alert when heartbeats
+    resume. Never spams while down.
+    """
+    if threshold_s is None:
+        if not getattr(config.settings, "mt5_stale_alert_enabled", True):
+            return False
+        threshold_s = int(getattr(config.settings, "mt5_stale_alert_sec", 120) or 0)
+    if threshold_s <= 0:
+        return False
+
+    client = tg if tg is not None else getattr(app.state, "telegram", None)
+    if client is None:
+        return False
+
+    now_ts = time.time() if now is None else float(now)
+    started_at = getattr(app.state, "mt5_watchdog_started_at", None)
+    if started_at is None:
+        app.state.mt5_watchdog_started_at = now_ts
+        started_at = now_ts
+
+    active = bool(getattr(app.state, "mt5_stale_alert_active", False))
+    stale_since = getattr(app.state, "mt5_stale_since", None)
+    last_ts, last_sym = _freshest_ea_heartbeat(app)
+
+    if last_ts is None:
+        if (now_ts - started_at) < threshold_s:
+            return False
+        if active:
+            return False
+        dur = _format_duration_short(now_ts - started_at)
+        msg = (
+            f"⚠️ MT5 Heartbeat Missing ({dur} since service start)\n"
+            f"No EA heartbeat received from MT5/relay.\n"
+            f"Check Wine/MT5 terminal: scripts/vps-launch.sh status"
+        )
+        hint = _latest_mt5_log_hint() if include_log_hint else ""
+        if hint:
+            msg += f"\nLast MT5 log: {hint}"
+        client.send_message(msg)
+        app.state.mt5_stale_alert_active = True
+        app.state.mt5_stale_since = started_at
+        return True
+
+    age = now_ts - last_ts
+    if age >= threshold_s:
+        if active:
+            return False
+        dur = _format_duration_short(age)
+        seen_str = time.strftime("%H:%M:%S", time.localtime(last_ts))
+        msg = (
+            f"⚠️ MT5 Heartbeat Stale ({dur} silent)\n"
+            f"Last seen: {last_sym} @ {seen_str}\n"
+            f"MT5 may be frozen (Wine/LiveUpdate popup) or disconnected.\n"
+            f"Check: scripts/vps-launch.sh status"
+        )
+        hint = _latest_mt5_log_hint() if include_log_hint else ""
+        if hint:
+            msg += f"\nLast MT5 log: {hint}"
+        client.send_message(msg)
+        app.state.mt5_stale_alert_active = True
+        app.state.mt5_stale_since = last_ts
+        return True
+
+    if active:
+        downtime = _format_duration_short(now_ts - float(stale_since or started_at))
+        msg = f"✅ MT5 Heartbeat Restored ({last_sym}) after {downtime} silent."
+        client.send_message(msg)
+        app.state.mt5_stale_alert_active = False
+        app.state.mt5_stale_since = None
+        return True
+
+    return False
+
+
+async def mt5_heartbeat_watchdog_listener(app):
+    """Background loop checking MT5 heartbeat freshness every 15s."""
+    while True:
+        try:
+            await asyncio.to_thread(
+                mt5_heartbeat_watchdog_tick,
+                app,
+                getattr(app.state, "telegram", None),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("mt5_heartbeat_watchdog_listener error")
+        await asyncio.sleep(MT5_WATCHDOG_POLL_S)
+

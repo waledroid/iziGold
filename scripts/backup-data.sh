@@ -44,3 +44,8 @@ PY
 
 chmod 600 "$TARGET"
 printf 'Backup created: %s\n' "$TARGET"
+
+# Also snapshot known-good MT5 binaries when MT5 is live with a fresh heartbeat
+if [[ -x "$ROOT/scripts/vps-launch.sh" ]] || [[ -f "$ROOT/scripts/vps-launch.sh" ]]; then
+  bash "$ROOT/scripts/vps-launch.sh" snapshot-mt5 --only-if-healthy || true
+fi
