@@ -5,24 +5,12 @@ set -euo pipefail
 WINEPREFIX="${WINEPREFIX:-$HOME/.mt5}"
 export WINEPREFIX
 
-# wineserver is NOT on PATH on Debian/Ubuntu (it lives in /usr/lib/<arch>/wine/),
-# so the old bare `wineserver -k` here silently failed and left MT5 running —
-# which then looked like "the close did not work". Resolve it like launch.py does.
-WINE_BIN=""
-for _cand in /opt/wine-stable/bin/wine /opt/wine-devel/bin/wine /opt/wine-staging/bin/wine "$(command -v wine 2>/dev/null || true)" /usr/bin/wine; do
-    if [ -n "$_cand" ] && [ -x "$_cand" ]; then
-        WINE_BIN="$_cand"
-        break
-    fi
-done
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/lib/wine_env.sh
+source "$SCRIPT_DIR/lib/wine_env.sh"
 
-WINESERVER=""
-for _cand in /opt/wine-stable/bin/wineserver /opt/wine-devel/bin/wineserver /opt/wine-staging/bin/wineserver "$(command -v wineserver 2>/dev/null || true)" $(ls /usr/lib/*/wine/wineserver 2>/dev/null || true); do
-    if [ -n "$_cand" ] && [ -x "$_cand" ]; then
-        WINESERVER="$_cand"
-        break
-    fi
-done
+WINE_BIN="$(detect_wine_bin 2>/dev/null || true)"
+WINESERVER="$(detect_wineserver_bin 2>/dev/null || true)"
 
 if pgrep -af "terminal64.exe" >/dev/null 2>&1; then
     echo "Sending graceful close to MT5..."

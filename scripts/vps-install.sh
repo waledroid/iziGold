@@ -241,57 +241,8 @@ run_as_user() {
   fi
 }
 
-detect_wine_bin() {
-  local cand
-  for cand in \
-    /opt/wine-stable/bin/wine \
-    /opt/wine-devel/bin/wine \
-    /opt/wine-staging/bin/wine \
-    "$(command -v wine 2>/dev/null || true)" \
-    /usr/bin/wine; do
-    if [[ -n "$cand" && -x "$cand" ]]; then
-      printf '%s' "$cand"
-      return 0
-    fi
-  done
-  return 1
-}
-
-detect_wine_major() {
-  local wb ver
-  wb="$(detect_wine_bin 2>/dev/null || true)"
-  [[ -n "$wb" ]] || return 1
-  ver="$("$wb" --version 2>/dev/null || true)"
-  printf '%s' "$ver" | sed -nE 's/^wine-([0-9]+)\..*/\1/p'
-}
-
-detect_mt5_exe() {
-  local cand
-  for cand in \
-    "$WINEPREFIX/drive_c/Program Files/MetaTrader 5/terminal64.exe" \
-    "$WINEPREFIX/drive_c/Program Files/MetaTrader 5 Terminal/terminal64.exe" \
-    "$WINEPREFIX/drive_c/Program Files/"*"/terminal64.exe"; do
-    if [[ -f "$cand" ]]; then
-      printf '%s' "$cand"
-      return 0
-    fi
-  done
-  return 1
-}
-
-detect_wine_python() {
-  local cand
-  for cand in \
-    "$WINEPREFIX/drive_c/Program Files/Python312/python.exe" \
-    "$WINEPREFIX/drive_c/Program Files/Python311/python.exe" \
-    "$WINEPREFIX/drive_c/Program Files/Python"*"/python.exe"; do
-    if [[ -f "$cand" ]]; then
-      printf '%s' "$cand"
-      return 0
-    fi
-  done
-  return 1
-}
+# shellcheck source=scripts/lib/wine_env.sh
+source "$ROOT/scripts/lib/wine_env.sh"
 
 detect_tailscale_fqdn() {
   command -v tailscale >/dev/null 2>&1 || return 1
