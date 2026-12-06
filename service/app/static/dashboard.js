@@ -199,12 +199,7 @@ function switchDockTab(tabId){
 let _lastStateSnapshot = null;
 
 function evalVpEnergy(vp, dir, px){
-  if(!vp || !Number.isFinite(px) || px <= 0) return '';
-  const val = Number(vp.val || 0), poc = Number(vp.poc || 0), vah = Number(vp.vah || 0);
-  if(!(val > 0 && poc > 0 && vah > 0)) return '';
-  if(dir === 'BUY') return px > vah ? 'HIGH' : (px >= poc ? 'MED' : 'LOW');
-  if(dir === 'SELL') return px < val ? 'HIGH' : (px <= poc ? 'MED' : 'LOW');
-  return (px >= val && px <= vah) ? 'MED' : 'HIGH';
+  return window.IziShared ? window.IziShared.VolumeProfile.evalEnergy(vp, dir, px) : '';
 }
 
 function updateChartStatusHud(){
@@ -730,24 +725,18 @@ function closeMoveSlModal(e){
 
 function fillMoveSlPreset(preset){
   const meta = _activeBasketMeta() || _moveSlCtx;
-  if(!meta) return;
+  if(!meta || !window.IziShared) return;
   const inp = $('moveSlPriceInput');
   const hint = $('moveSlHint');
-  let px = meta.avgEntry;
-  if(preset === 'half' && meta.livePx > 0){
-    const inProfit = meta.dir === 'BUY' ? (meta.livePx > meta.avgEntry) : (meta.livePx < meta.avgEntry);
-    if(!inProfit){
-      if(hint){ hint.style.color = '#fb7185'; hint.textContent = 'Trade is not in profit yet for +50% lock.'; }
-      return;
-    }
-    px = (meta.avgEntry + meta.livePx) / 2;
+  const res = window.IziShared.MoveSlMath.computePreset(preset, meta);
+  if(!res.ok){
+    if(hint){ hint.style.color = '#fb7185'; hint.textContent = res.error; }
+    return;
   }
-  if(inp) inp.value = px.toFixed(2);
+  if(inp) inp.value = res.price.toFixed(2);
   if(hint){
     hint.style.color = '#34d399';
-    hint.textContent = preset === 'be'
-      ? `Filled Breakeven (${px.toFixed(2)}) — click Apply New SL`
-      : `Filled +50% Profit Lock (${px.toFixed(2)}) — click Apply New SL`;
+    hint.textContent = `Filled ${res.label} (${res.price.toFixed(2)}) — click Apply New SL`;
   }
 }
 
@@ -1754,33 +1743,7 @@ function toggleVp(){
 
 function renderVolumeProfile(vp){
   _lastVpData = vp || _lastVpData;
-  const canvas = $('vpCanvas');
-  if(!canvas) return;
-  const ctx = canvas.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-
-  canvas.width = rect.width * dpr;
-  canvas.height = rect.height * dpr;
-  ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, rect.width, rect.height);
-
-  const w = rect.width;
-  const h = rect.height;
-
-  if(!_vpWanted || !vp || !Array.isArray(vp.bins) || !vp.bins.length || !candleSeries) return;
-
-  // Match MT5 VolumeProfile.mqh (VP_THEME_INSTITUTIONAL, VpShowDelta=false, VP_ANCHOR_RIGHT_MARGIN):
-  // Docked flush to the right price-scale edge inside the dedicated right margin lane.
-  let priceScaleW = 66;
-  try {
-    const psW = chart && chart.priceScale('right') && chart.priceScale('right').width();
-    if(Number.isFinite(psW) && psW > 20) priceScaleW = psW;
-  } catch(e){}
-  const xRight = Math.max(80, w - priceScaleW - 4);
-  const maxBarWidth = Math.min(84, Math.max(42, Math.round(w * 0.085)));
-
-  // Active HalfTrend wave direction (0=BUY, 1=SELL) for MT5 VAH/VAL trigger rail highlighting
+  if(!window.IziShared) return;
   let activeWaveDir = null;
   const htArr = _pcData && _pcData.ov && Array.isArray(_pcData.ov.halftrend) ? _pcData.ov.halftrend : null;
   if(htArr){
@@ -1791,86 +1754,12 @@ function renderVolumeProfile(vp){
       }
     }
   }
-
-  // Rail start: 20 bars before latest candle (matches MT5 lineStart = now - 20 * barSecs)
-  let railStartX = Math.max(12, xRight - maxBarWidth - 220);
-  try {
-    const candles = _pcData && Array.isArray(_pcData.candles) ? _pcData.candles : null;
-    if(candles && candles.length >= 2 && chart){
-      const idx20 = Math.max(0, candles.length - 21);
-      const cx = chart.timeScale().timeToCoordinate(candles[idx20].t);
-      if(Number.isFinite(cx)) railStartX = Math.max(0, Math.min(cx, xRight - maxBarWidth - 36));
-    }
-  } catch(e){}
-
-  // 1. Institutional monochrome slate/graphite histogram with amber POC bin
-  // Exact MT5 CVolumeProfile colours:
-  //   clrPocBg = C'115,82,24', clrVaIn = C'36,48,68', clrVaOut = C'24,30,42'
-  vp.bins.forEach((b, idx) => {
-    if(!b || !Number.isFinite(b.low) || !Number.isFinite(b.high)) return;
-    try {
-      const yHigh = candleSeries.priceToCoordinate(b.high);
-      const yLow = candleSeries.priceToCoordinate(b.low);
-      if(yHigh == null || yLow == null) return;
-
-      const top = Math.min(yHigh, yLow);
-      const barH = Math.max(1.8, Math.abs(yLow - yHigh) - 0.5);
-      const totW = Math.max(2, Math.round((b.pct || 0) * maxBarWidth));
-      if(totW <= 0) return;
-
-      const isPoc = !!b.is_poc || (vp.poc_bin != null && idx === vp.poc_bin);
-      const inVa = !!b.in_va;
-      ctx.fillStyle = isPoc
-        ? 'rgba(115, 82, 24, 0.94)'
-        : (inVa ? 'rgba(36, 48, 68, 0.92)' : 'rgba(24, 30, 42, 0.88)');
-      ctx.fillRect(xRight - totW, top, totW, barH);
-    } catch(err){}
+  window.IziShared.VolumeProfile.render($('vpCanvas'), chart, candleSeries, _lastVpData, {
+    enabled: _vpWanted,
+    compact: false,
+    waveDir: activeWaveDir,
+    candles: _pcData && Array.isArray(_pcData.candles) ? _pcData.candles : null,
   });
-
-  const lblX = xRight - maxBarWidth - 6;
-
-  // Helper matching MT5 DrawRail (clean non-clipped label just left of histogram)
-  function drawVpRail(price, color, dashPattern, labelText){
-    if(!Number.isFinite(price) || price <= 0) return;
-    try {
-      const y = candleSeries.priceToCoordinate(price);
-      if(y == null || y < 0 || y > h) return;
-      const yCrisp = Math.round(y) + 0.5;
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
-      ctx.setLineDash(dashPattern || []);
-      ctx.beginPath();
-      ctx.moveTo(railStartX, yCrisp);
-      ctx.lineTo(xRight, yCrisp);
-      ctx.stroke();
-
-      ctx.setLineDash([]);
-      ctx.fillStyle = color;
-      ctx.font = '600 9.5px "JetBrains Mono", Consolas, monospace';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(labelText, lblX, Math.max(11, yCrisp - 2));
-      ctx.restore();
-    } catch(e){}
-  }
-
-  // 2. POC rail: solid 1px amber #f59e0b (C'245,158,11')
-  drawVpRail(vp.poc, '#f59e0b', [], 'POC');
-
-  // 3. VAH & VAL rails: unified VA slate-blue #587398 (C'88,115,152'), dashed on active-wave trigger
-  drawVpRail(
-    vp.vah,
-    '#587398',
-    activeWaveDir === 'BUY' ? [5, 3] : [2, 3],
-    activeWaveDir === 'BUY' ? 'VAH > BUY' : 'VAH'
-  );
-  drawVpRail(
-    vp.val,
-    '#587398',
-    activeWaveDir === 'SELL' ? [5, 3] : [2, 3],
-    activeWaveDir === 'SELL' ? 'VAL < SELL' : 'VAL'
-  );
 }
 
 function setHt(arr){
@@ -2097,29 +1986,16 @@ function setTab(t){
 }
 
 function defaultZoomBars(){
-  return (window.innerWidth < 768) ? 26 : 38;
+  return window.IziShared ? window.IziShared.Viewport.defaultZoomBars(768, 26, 38) : 38;
 }
 
 function zoomToRecentCandles(numBars = defaultZoomBars(), rightOffset = 14){
-  if(!chart || !_pcData || !_pcData.candles || !_pcData.candles.length) return;
-  const count = _pcData.candles.length;
-  const lastIdx = count - 1;
-  try { chart.priceScale('right').applyOptions({ autoScale: true }); } catch(e) {}
-  try {
-    chart.timeScale().setVisibleLogicalRange({
-      from: Math.max(0, lastIdx - numBars + 1),
-      to: lastIdx + rightOffset
-    });
-  } catch(e) {
-    try {
-      const bSec = barSec();
-      const lastT = _pcData.candles[lastIdx].t;
-      chart.timeScale().setVisibleRange({
-        from: lastT - numBars * bSec,
-        to: lastT + rightOffset * bSec
-      });
-    } catch(err){}
-  }
+  if(!window.IziShared || !_pcData) return;
+  window.IziShared.Viewport.zoomToCurrent(chart, _pcData.candles, {
+    numBars,
+    rightOffset,
+    barSec: barSec(),
+  });
 }
 
 function toggleExpand(){

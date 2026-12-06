@@ -113,6 +113,12 @@ app.mount("/static/vendor", StaticFiles(directory=STATIC_DIR / "vendor"),
           name="static-vendor")
 
 
+@app.get("/static/chart_shared.js")
+def serve_chart_shared_js():
+    """Explicit single-file static route for shared chart classes (never mounts full static/)."""
+    return FileResponse(STATIC_DIR / "chart_shared.js", media_type="application/javascript")
+
+
 class _Hub:
     """WS clients + broadcast. Slow/dead clients are dropped, never
     awaited to death (send failures disconnect that client only)."""

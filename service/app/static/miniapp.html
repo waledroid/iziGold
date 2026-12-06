@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="/static/chart_shared.js?v=20261206_shared1"></script>
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <style>
 :root {
@@ -1372,163 +1373,31 @@ body {
 
   // ---- MT5-Matched Volume Profile (100 closed bars, 28 bins, 70% VA) & Real-Time Energy ----
   function computeVolumeProfile(rawCandles, lookback, bins, vaPct) {
-    lookback = lookback || 100;
-    bins = bins || 28;
-    vaPct = vaPct || 0.70;
-    if (!Array.isArray(rawCandles) || rawCandles.length < 22) return null;
-    // Prior `lookback` closed bars (excluding forming last bar to match MT5 shift 1..100)
-    var end = rawCandles.length - 1;
-    var start = Math.max(0, end - lookback);
-    var sl = rawCandles.slice(start, end);
-    if (sl.length < 20) return null;
-
-    var maxP = -Infinity, minP = Infinity, totalVol = 0;
-    for (var i = 0; i < sl.length; i++) {
-      var b = sl[i];
-      if (!b || !isNumeric(b.h) || !isNumeric(b.l)) continue;
-      if (b.h > maxP) maxP = b.h;
-      if (b.l < minP) minP = b.l;
-      var v = (isNumeric(b.v) && b.v > 0) ? b.v : 1;
-      totalVol += v;
-    }
-    if (!isFinite(maxP) || !isFinite(minP) || maxP <= minP || totalVol <= 0) return null;
-    var binSize = (maxP - minP) / bins;
-    if (binSize <= 0) return null;
-
-    var binVol = new Array(bins);
-    for (var k = 0; k < bins; k++) binVol[k] = 0;
-
-    for (var j = 0; j < sl.length; j++) {
-      var c = sl[j];
-      var vol = (isNumeric(c.v) && c.v > 0) ? c.v : 1;
-      var sb = Math.max(0, Math.min(bins - 1, Math.floor((c.l - minP) / binSize)));
-      var eb = Math.max(0, Math.min(bins - 1, Math.floor((c.h - minP) / binSize)));
-      var span = Math.max(1, eb - sb + 1);
-      var vpb = vol / span;
-      for (var bi = sb; bi <= eb; bi++) binVol[bi] += vpb;
-    }
-
-    var pocBin = 0, maxBinVol = binVol[0], sumBins = binVol[0];
-    for (var m = 1; m < bins; m++) {
-      sumBins += binVol[m];
-      if (binVol[m] > maxBinVol) { maxBinVol = binVol[m]; pocBin = m; }
-    }
-    var avgBinVol = sumBins / bins;
-    var poc = minP + (pocBin + 0.5) * binSize;
-
-    var targetVol = totalVol * vaPct;
-    var curVol = binVol[pocBin];
-    var lo = pocBin, hi = pocBin;
-    while (curVol < targetVol && (lo > 0 || hi < bins - 1)) {
-      var nlo = lo > 0 ? binVol[lo - 1] : -1;
-      var nhi = hi < bins - 1 ? binVol[hi + 1] : -1;
-      if (nhi >= nlo && hi < bins - 1) { hi++; curVol += binVol[hi]; }
-      else if (lo > 0) { lo--; curVol += binVol[lo]; }
-      else break;
-    }
-    return {
-      minP: minP, maxP: maxP, binSize: binSize, bins: bins,
-      binVol: binVol, maxBinVol: maxBinVol, avgBinVol: avgBinVol,
-      pocBin: pocBin, loBin: lo, hiBin: hi,
-      poc: poc, val: minP + lo * binSize, vah: minP + (hi + 1) * binSize
-    };
+    return window.IziShared
+      ? window.IziShared.VolumeProfile.compute(rawCandles, lookback || 100, bins || 28, vaPct || 0.70)
+      : null;
   }
 
   function evalVpEnergy(snap, dir, px) {
-    if (!snap || !isNumeric(px) || px <= 0 || (dir !== "BUY" && dir !== "SELL")) return "";
-    var bi = Math.max(0, Math.min(snap.bins - 1, Math.floor((px - snap.minP) / snap.binSize)));
-    var dens = snap.avgBinVol > 0 ? (snap.binVol[bi] / snap.avgBinVol) : 1.0;
-    var outside = (dir === "BUY") ? (px > snap.vah) : (px < snap.val);
-    var onTrendPoc = (dir === "BUY") ? (px >= snap.poc) : (px <= snap.poc);
-    if (dens > 1.50) return "LOW";
-    if (!outside && !onTrendPoc) return "LOW";
-    if (outside || dens <= 0.85) return "HIGH";
-    return "MED";
+    return window.IziShared
+      ? window.IziShared.VolumeProfile.evalEnergy(snap, dir, px)
+      : "";
   }
 
   function renderVolumeProfile() {
-    var canvas = document.getElementById("vpCanvas");
-    if (!canvas) return;
-    var ctx = canvas.getContext("2d");
-    var dpr = window.devicePixelRatio || 1;
-    var rect = canvas.getBoundingClientRect();
-    canvas.width = Math.max(1, Math.round(rect.width * dpr));
-    canvas.height = Math.max(1, Math.round(rect.height * dpr));
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, rect.width, rect.height);
-
-    if (!_vpWanted || !series || !chart || !_lastVpSnap) return;
-    var snap = _lastVpSnap;
-    var w = rect.width;
-    var h = rect.height;
-
-    // Match MT5 VolumeProfile.mqh (VP_THEME_INSTITUTIONAL, VpShowDelta=false, right-margin docked)
-    var priceScaleW = 62;
-    try {
-      var psW = chart.priceScale("right") && chart.priceScale("right").width();
-      if (isNumeric(psW) && psW > 20) priceScaleW = psW;
-    } catch (e) {}
-    var xRight = Math.max(70, w - priceScaleW - 4);
-    var histMaxW = Math.min(76, Math.max(36, Math.round(w * 0.11)));
-
-    // Rail start: 20 bars left of latest candle (matches MT5 lineStart = now - 20 * barSecs)
-    var railStartX = Math.max(8, xRight - histMaxW - 180);
-    try {
-      if (_lastCandles && _lastCandles.length >= 2) {
-        var idx20 = Math.max(0, _lastCandles.length - 21);
-        var cx = chart.timeScale().timeToCoordinate(_lastCandles[idx20].time);
-        if (isNumeric(cx)) railStartX = Math.max(0, Math.min(cx, xRight - histMaxW - 30));
+    if (!window.IziShared) return;
+    window.IziShared.VolumeProfile.render(
+      document.getElementById("vpCanvas"),
+      chart,
+      series,
+      _lastVpSnap,
+      {
+        enabled: _vpWanted,
+        compact: true,
+        waveDir: _lastWaveDir,
+        candles: _lastCandles
       }
-    } catch (e) {}
-
-    // 1. Monochrome institutional slate/graphite histogram + warm amber POC bar
-    for (var b = 0; b < snap.bins; b++) {
-      if (snap.binVol[b] <= 0 || snap.maxBinVol <= 0) continue;
-      var pLo = snap.minP + b * snap.binSize;
-      var pHi = pLo + snap.binSize;
-      var yTop = series.priceToCoordinate(pHi);
-      var yBot = series.priceToCoordinate(pLo);
-      if (yTop == null || yBot == null) continue;
-      var barH = Math.max(1.6, Math.abs(yBot - yTop) - 0.5);
-      var y0 = Math.min(yTop, yBot);
-      if (y0 + barH < 0 || y0 > h) continue;
-      var barW = Math.max(2, Math.round((snap.binVol[b] / snap.maxBinVol) * histMaxW));
-      if (b === snap.pocBin) {
-        ctx.fillStyle = "rgba(115, 82, 24, 0.94)";
-      } else if (b >= snap.loBin && b <= snap.hiBin) {
-        ctx.fillStyle = "rgba(36, 48, 68, 0.92)";
-      } else {
-        ctx.fillStyle = "rgba(24, 30, 42, 0.88)";
-      }
-      ctx.fillRect(xRight - barW, y0, barW, barH);
-    }
-
-    // 2. VAH / POC / VAL Rails (exact MT5 #f59e0b POC + #587398 VA slate-blue)
-    var lblX = xRight - histMaxW - 5;
-    var rails = [
-      { price: snap.poc, color: "#f59e0b", dash: [], label: "POC" },
-      { price: snap.vah, color: "#587398", dash: (_lastWaveDir === "BUY") ? [5, 3] : [2, 3], label: (_lastWaveDir === "BUY") ? "VAH > BUY" : "VAH" },
-      { price: snap.val, color: "#587398", dash: (_lastWaveDir === "SELL") ? [5, 3] : [2, 3], label: (_lastWaveDir === "SELL") ? "VAL < SELL" : "VAL" }
-    ];
-    ctx.font = '600 9px "JetBrains Mono", Consolas, monospace';
-    ctx.textBaseline = "bottom";
-    ctx.textAlign = "right";
-    for (var r = 0; r < rails.length; r++) {
-      var rl = rails[r];
-      var y = series.priceToCoordinate(rl.price);
-      if (y == null || y < 8 || y > h - 8) continue;
-      var yCrisp = Math.round(y) + 0.5;
-      ctx.strokeStyle = rl.color;
-      ctx.lineWidth = 1;
-      if (ctx.setLineDash) ctx.setLineDash(rl.dash);
-      ctx.beginPath();
-      ctx.moveTo(railStartX, yCrisp);
-      ctx.lineTo(xRight, yCrisp);
-      ctx.stroke();
-      if (ctx.setLineDash) ctx.setLineDash([]);
-      ctx.fillStyle = rl.color;
-      ctx.fillText(rl.label, lblX, Math.max(11, yCrisp - 2));
-    }
+    );
   }
 
   var _lastLiveHud = { paused: false, wavePhase: "", gateStatus: "", gateBlocked: false, vpEnergy: "", windowOpen: true };
@@ -2325,31 +2194,16 @@ body {
   }
 
   function defaultZoomBars() {
-    return (window.innerWidth < 600) ? 24 : 36;
+    return window.IziShared ? window.IziShared.Viewport.defaultZoomBars(600, 24, 36) : 36;
   }
 
   function zoomToRecentCandles(numBars, rightOffset) {
-    numBars = numBars || defaultZoomBars();
-    rightOffset = rightOffset != null ? rightOffset : 12;
-    if (!chart || !_lastCandles || !_lastCandles.length) return;
-    var count = _lastCandles.length;
-    var lastIdx = count - 1;
-    try { chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
-    try {
-      chart.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, lastIdx - numBars + 1),
-        to: lastIdx + rightOffset
-      });
-    } catch (e) {
-      try {
-        var lastT = _lastCandles[lastIdx].time;
-        var bSec = (currentTf === "M5" ? 300 : 900);
-        chart.timeScale().setVisibleRange({
-          from: lastT - numBars * bSec,
-          to: lastT + rightOffset * bSec
-        });
-      } catch (err) {}
-    }
+    if (!window.IziShared) return;
+    window.IziShared.Viewport.zoomToCurrent(chart, _lastCandles, {
+      numBars: numBars || defaultZoomBars(),
+      rightOffset: rightOffset != null ? rightOffset : 12,
+      barSec: (currentTf === "M5" ? 300 : 900)
+    });
   }
 
   // ---- Market Switcher (Gold vs Bitcoin) ----
@@ -2495,22 +2349,18 @@ body {
 
   function fillMoveSlPreset(preset) {
     var meta = _activeBasketMeta();
-    if (!meta) return;
+    if (!meta || !window.IziShared) return;
     var inp = document.getElementById("mslPriceInput");
     var hint = document.getElementById("mslHint");
-    var px = meta.avgEntry;
-    if (preset === "half" && meta.livePx > 0) {
-      var inProfit = meta.dir === "BUY" ? meta.livePx > meta.avgEntry : meta.livePx < meta.avgEntry;
-      if (!inProfit) {
-        if (hint) { hint.style.color = "#fb7185"; hint.textContent = "Not in profit yet for +50% lock."; }
-        return;
-      }
-      px = (meta.avgEntry + meta.livePx) / 2;
+    var res = window.IziShared.MoveSlMath.computePreset(preset, meta);
+    if (!res.ok) {
+      if (hint) { hint.style.color = "#fb7185"; hint.textContent = res.error; }
+      return;
     }
-    if (inp) inp.value = px.toFixed(2);
+    if (inp) inp.value = res.price.toFixed(2);
     if (hint) {
       hint.style.color = "#34d399";
-      hint.textContent = (preset === "be" ? "Breakeven " : "Lock +50% ") + px.toFixed(2);
+      hint.textContent = res.label + " " + res.price.toFixed(2);
     }
   }
 

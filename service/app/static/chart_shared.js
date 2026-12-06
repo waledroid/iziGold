@@ -1,0 +1,310 @@
+/* Shared chart, Volume Profile, viewport, and Move-SL math classes used by
+ * both the local Webapp (:9000 dashboard.js) and Telegram Mini-App (:9101 miniapp.html).
+ * Single source of truth for MT5 institutional styling & interaction math.
+ */
+(function (global) {
+  "use strict";
+
+  function isFiniteNum(v) {
+    return typeof v === "number" && Number.isFinite(v);
+  }
+
+  class IziVolumeProfile {
+    /**
+     * Compute closed-bar Volume Profile matching MT5 CStage7VolumeProfile (shift 1..lookback).
+     */
+    static compute(rawCandles, lookback = 100, bins = 28, vaPct = 0.70) {
+      if (!Array.isArray(rawCandles) || rawCandles.length < 22) return null;
+      const end = rawCandles.length - 1;
+      const start = Math.max(0, end - lookback);
+      const sl = rawCandles.slice(start, end);
+      if (sl.length < 20) return null;
+
+      let maxP = -Infinity;
+      let minP = Infinity;
+      let totalVol = 0;
+      for (let i = 0; i < sl.length; i++) {
+        const b = sl[i];
+        if (!b || !isFiniteNum(b.h) || !isFiniteNum(b.l)) continue;
+        if (b.h > maxP) maxP = b.h;
+        if (b.l < minP) minP = b.l;
+        totalVol += (isFiniteNum(b.v) && b.v > 0) ? b.v : 1;
+      }
+      if (!Number.isFinite(maxP) || !Number.isFinite(minP) || maxP <= minP || totalVol <= 0) return null;
+
+      const binSize = (maxP - minP) / bins;
+      if (binSize <= 0) return null;
+
+      const binVol = new Array(bins).fill(0);
+      for (let j = 0; j < sl.length; j++) {
+        const c = sl[j];
+        const vol = (isFiniteNum(c.v) && c.v > 0) ? c.v : 1;
+        const sb = Math.max(0, Math.min(bins - 1, Math.floor((c.l - minP) / binSize)));
+        const eb = Math.max(0, Math.min(bins - 1, Math.floor((c.h - minP) / binSize)));
+        const span = Math.max(1, eb - sb + 1);
+        const vpb = vol / span;
+        for (let bi = sb; bi <= eb; bi++) binVol[bi] += vpb;
+      }
+
+      let pocBin = 0;
+      let maxBinVol = binVol[0];
+      let sumBins = binVol[0];
+      for (let m = 1; m < bins; m++) {
+        sumBins += binVol[m];
+        if (binVol[m] > maxBinVol) {
+          maxBinVol = binVol[m];
+          pocBin = m;
+        }
+      }
+      const avgBinVol = sumBins / bins;
+      const poc = minP + (pocBin + 0.5) * binSize;
+
+      const targetVol = totalVol * vaPct;
+      let curVol = binVol[pocBin];
+      let lo = pocBin;
+      let hi = pocBin;
+      while (curVol < targetVol && (lo > 0 || hi < bins - 1)) {
+        const nlo = lo > 0 ? binVol[lo - 1] : -1;
+        const nhi = hi < bins - 1 ? binVol[hi + 1] : -1;
+        if (nhi >= nlo && hi < bins - 1) { hi++; curVol += binVol[hi]; }
+        else if (lo > 0) { lo--; curVol += binVol[lo]; }
+        else break;
+      }
+
+      return {
+        minP, maxP, binSize, bins,
+        binVol, maxBinVol, avgBinVol,
+        pocBin, loBin: lo, hiBin: hi,
+        poc,
+        val: minP + lo * binSize,
+        vah: minP + (hi + 1) * binSize,
+      };
+    }
+
+    /**
+     * Evaluate Stage 7 VP energy ("HIGH" | "MED" | "LOW") from either a full
+     * client-computed snapshot or a server `/api/overlays` volume_profile object.
+     */
+    static evalEnergy(vp, dir, px) {
+      if (!vp || !isFiniteNum(px) || px <= 0) return "";
+      if (Array.isArray(vp.binVol) && vp.binSize > 0 && (dir === "BUY" || dir === "SELL")) {
+        const bi = Math.max(0, Math.min(vp.bins - 1, Math.floor((px - vp.minP) / vp.binSize)));
+        const dens = vp.avgBinVol > 0 ? (vp.binVol[bi] / vp.avgBinVol) : 1.0;
+        const outside = (dir === "BUY") ? (px > vp.vah) : (px < vp.val);
+        const onTrendPoc = (dir === "BUY") ? (px >= vp.poc) : (px <= vp.poc);
+        if (dens > 1.50) return "LOW";
+        if (!outside && !onTrendPoc) return "LOW";
+        if (outside || dens <= 0.85) return "HIGH";
+        return "MED";
+      }
+      const val = Number(vp.val || 0);
+      const poc = Number(vp.poc || 0);
+      const vah = Number(vp.vah || 0);
+      if (!(val > 0 && poc > 0 && vah > 0)) return "";
+      if (dir === "BUY") return px > vah ? "HIGH" : (px >= poc ? "MED" : "LOW");
+      if (dir === "SELL") return px < val ? "HIGH" : (px <= poc ? "MED" : "LOW");
+      return (px >= val && px <= vah) ? "MED" : "HIGH";
+    }
+
+    /**
+     * Render MT5 institutional right-margin Volume Profile histogram + POC/VAH/VAL rails.
+     * Accepts either server format (`vp.bins = [{low,high,pct,in_va,is_poc}]`)
+     * or client format (`vp.binVol = [...]`).
+     */
+    static render(canvas, chart, series, vp, opts = {}) {
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      if (opts.enabled === false || !vp || !series || !chart) return;
+
+      const w = rect.width;
+      const h = rect.height;
+      const compact = !!opts.compact;
+
+      let priceScaleW = compact ? 62 : 66;
+      try {
+        const psW = chart.priceScale("right") && chart.priceScale("right").width();
+        if (isFiniteNum(psW) && psW > 20) priceScaleW = psW;
+      } catch (e) {}
+
+      const xRight = Math.max(compact ? 70 : 80, w - priceScaleW - 4);
+      const histMaxW = compact
+        ? Math.min(76, Math.max(36, Math.round(w * 0.11)))
+        : Math.min(84, Math.max(42, Math.round(w * 0.085)));
+
+      // Rail start: 20 bars left of latest candle (matches MT5 lineStart = now - 20 * barSecs)
+      let railStartX = Math.max(8, xRight - histMaxW - (compact ? 180 : 220));
+      const candles = Array.isArray(opts.candles) ? opts.candles : null;
+      try {
+        if (candles && candles.length >= 2) {
+          const idx20 = Math.max(0, candles.length - 21);
+          const cItem = candles[idx20];
+          const tVal = (cItem && cItem.t != null) ? cItem.t : (cItem ? cItem.time : null);
+          if (tVal != null) {
+            const cx = chart.timeScale().timeToCoordinate(tVal);
+            if (isFiniteNum(cx)) {
+              railStartX = Math.max(0, Math.min(cx, xRight - histMaxW - 32));
+            }
+          }
+        }
+      } catch (e) {}
+
+      // Normalize bins into unified [{low, high, pct, inVa, isPoc}]
+      let normBins = [];
+      if (Array.isArray(vp.bins) && vp.bins.length) {
+        normBins = vp.bins.map((b, idx) => ({
+          low: b.low,
+          high: b.high,
+          pct: b.pct || 0,
+          inVa: !!b.in_va,
+          isPoc: !!b.is_poc || (vp.poc_bin != null && idx === vp.poc_bin),
+        }));
+      } else if (Array.isArray(vp.binVol) && vp.maxBinVol > 0) {
+        for (let b = 0; b < vp.bins; b++) {
+          if (vp.binVol[b] <= 0) continue;
+          const pLo = vp.minP + b * vp.binSize;
+          normBins.push({
+            low: pLo,
+            high: pLo + vp.binSize,
+            pct: vp.binVol[b] / vp.maxBinVol,
+            inVa: b >= vp.loBin && b <= vp.hiBin,
+            isPoc: b === vp.pocBin,
+          });
+        }
+      }
+      if (!normBins.length) return;
+
+      // 1. Monochrome institutional slate/graphite histogram + amber POC bar
+      for (let i = 0; i < normBins.length; i++) {
+        const b = normBins[i];
+        if (!isFiniteNum(b.low) || !isFiniteNum(b.high)) continue;
+        try {
+          const yHigh = series.priceToCoordinate(b.high);
+          const yLow = series.priceToCoordinate(b.low);
+          if (yHigh == null || yLow == null) continue;
+          const top = Math.min(yHigh, yLow);
+          const barH = Math.max(1.6, Math.abs(yLow - yHigh) - 0.5);
+          if (top + barH < 0 || top > h) continue;
+          const totW = Math.max(2, Math.round(b.pct * histMaxW));
+          ctx.fillStyle = b.isPoc
+            ? "rgba(115, 82, 24, 0.94)"
+            : (b.inVa ? "rgba(36, 48, 68, 0.92)" : "rgba(24, 30, 42, 0.88)");
+          ctx.fillRect(xRight - totW, top, totW, barH);
+        } catch (err) {}
+      }
+
+      // 2. POC (#f59e0b) + VAH/VAL (#587398) trigger rails
+      const waveDir = opts.waveDir || null;
+      const lblX = xRight - histMaxW - (compact ? 5 : 6);
+      const rails = [
+        { price: vp.poc, color: "#f59e0b", dash: [], label: "POC" },
+        { price: vp.vah, color: "#587398", dash: waveDir === "BUY" ? [5, 3] : [2, 3], label: waveDir === "BUY" ? "VAH > BUY" : "VAH" },
+        { price: vp.val, color: "#587398", dash: waveDir === "SELL" ? [5, 3] : [2, 3], label: waveDir === "SELL" ? "VAL < SELL" : "VAL" },
+      ];
+      ctx.font = (compact ? '600 9px' : '600 9.5px') + ' "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = "right";
+      ctx.textBaseline = "bottom";
+
+      for (let r = 0; r < rails.length; r++) {
+        const rl = rails[r];
+        if (!isFiniteNum(rl.price) || rl.price <= 0) continue;
+        try {
+          const y = series.priceToCoordinate(rl.price);
+          if (y == null || y < 0 || y > h) continue;
+          const yCrisp = Math.round(y) + 0.5;
+          ctx.save();
+          ctx.strokeStyle = rl.color;
+          ctx.lineWidth = 1;
+          if (ctx.setLineDash) ctx.setLineDash(rl.dash);
+          ctx.beginPath();
+          ctx.moveTo(railStartX, yCrisp);
+          ctx.lineTo(xRight, yCrisp);
+          ctx.stroke();
+          if (ctx.setLineDash) ctx.setLineDash([]);
+          ctx.fillStyle = rl.color;
+          ctx.fillText(rl.label, lblX, Math.max(11, yCrisp - 2));
+          ctx.restore();
+        } catch (err) {}
+      }
+    }
+  }
+
+  class IziChartViewport {
+    static defaultZoomBars(mobileBreakpoint = 768, mobileBars = 26, desktopBars = 38) {
+      return (window.innerWidth < mobileBreakpoint) ? mobileBars : desktopBars;
+    }
+
+    static zoomToCurrent(chart, candles, opts = {}) {
+      if (!chart || !Array.isArray(candles) || !candles.length) return;
+      const numBars = opts.numBars || IziChartViewport.defaultZoomBars(
+        opts.mobileBreakpoint || 768,
+        opts.mobileBars || 26,
+        opts.desktopBars || 38
+      );
+      const rightOffset = (opts.rightOffset != null) ? opts.rightOffset : 14;
+      const lastIdx = candles.length - 1;
+      try { chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
+      try {
+        chart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, lastIdx - numBars + 1),
+          to: lastIdx + rightOffset,
+        });
+      } catch (e) {
+        try {
+          const lastC = candles[lastIdx];
+          const lastT = (lastC.t != null) ? lastC.t : lastC.time;
+          const bSec = opts.barSec || 900;
+          chart.timeScale().setVisibleRange({
+            from: lastT - numBars * bSec,
+            to: lastT + rightOffset * bSec,
+          });
+        } catch (err) {}
+      }
+    }
+  }
+
+  class IziMoveSlMath {
+    /**
+     * Compute target SL price for 'be' (Breakeven) or 'half' (Lock +50% profit).
+     * Returns { ok: boolean, price?: number, error?: string, label?: string }.
+     */
+    static computePreset(preset, meta) {
+      if (!meta || !isFiniteNum(meta.avgEntry)) {
+        return { ok: false, error: "No active trade." };
+      }
+      if (preset === "half") {
+        if (!isFiniteNum(meta.livePx) || meta.livePx <= 0) {
+          return { ok: false, error: "Live price unavailable." };
+        }
+        const inProfit = meta.dir === "BUY"
+          ? (meta.livePx > meta.avgEntry)
+          : (meta.livePx < meta.avgEntry);
+        if (!inProfit) {
+          return { ok: false, error: "Trade is not in profit yet for +50% lock." };
+        }
+        return {
+          ok: true,
+          price: (meta.avgEntry + meta.livePx) / 2,
+          label: "+50% Profit Lock",
+        };
+      }
+      return {
+        ok: true,
+        price: meta.avgEntry,
+        label: "Breakeven",
+      };
+    }
+  }
+
+  global.IziShared = {
+    VolumeProfile: IziVolumeProfile,
+    Viewport: IziChartViewport,
+    MoveSlMath: IziMoveSlMath,
+  };
+})(window);
