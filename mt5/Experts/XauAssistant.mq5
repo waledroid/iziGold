@@ -22,6 +22,8 @@
 #include <XauAssistant/UiSink.mqh>
 #include <XauAssistant/VolumeProfile.mqh>
 #include <XauAssistant/ChartHud.mqh>
+#include <XauAssistant/ChartWorkspace.mqh>
+#include <XauAssistant/CommandDispatcher.mqh>
 #include <XauAssistant/EntryPipeline/EntryPipeline.mqh>
 #include <XauAssistant/Modules/WaveEngine.mqh>
 
@@ -416,20 +418,9 @@ void ApplyDarkTheme()
    ChartRedraw();
   }
 
-void EnsureChartView()
-  {
-   static bool s_done = false;
-   if(!s_done)
-     {
-      ChartSetInteger(0, CHART_SCALE, 4);
-      ChartSetInteger(0, CHART_SHIFT, true);
-      ChartSetDouble(0, CHART_SHIFT_SIZE, 25.0);
-      ChartSetInteger(0, CHART_AUTOSCROLL, true);
-      ChartNavigate(0, CHART_END, 0);
-      ChartRedraw(0);
-      s_done = true;
-     }
-  }
+CChartWorkspace   g_workspace;
+
+void EnsureChartView() { g_workspace.EnsureChartView(); }
 
 void DrawTradingWindowMarkers()
   {
@@ -1153,16 +1144,8 @@ bool ApplyIziTemplate(long chartId)
    return false;
   }
 
-bool IsGoldSymbol(const string sym)
-  {
-   return (StringFind(sym, "XAU") >= 0 || StringFind(sym, "xau") >= 0 ||
-           StringFind(sym, "GOLD") >= 0 || StringFind(sym, "gold") >= 0);
-  }
-
-bool IsBtcSymbol(const string sym)
-  {
-   return (StringFind(sym, "BTC") >= 0 || StringFind(sym, "btc") >= 0);
-  }
+bool IsGoldSymbol(const string sym) { return CChartWorkspace::IsGoldSymbol(sym); }
+bool IsBtcSymbol(const string sym)  { return CChartWorkspace::IsBtcSymbol(sym); }
 
 void OnTimer()
   {
@@ -1223,36 +1206,7 @@ void OnTimer()
             CheckContinuousEntry();
            }
         }
-      long cid = ChartFirst();
-      while(cid >= 0)
-        {
-         long nextCid = ChartNext(cid);
-         if(cid != ChartID())
-           {
-            string cSym = ChartSymbol(cid);
-            if(StringLen(cSym) == 0) { cid = nextCid; continue; }
-            ENUM_TIMEFRAMES cTf = ChartPeriod(cid);
-            bool isGold = IsGoldSymbol(cSym);
-            bool isBtc  = IsBtcSymbol(cSym);
-
-            if(IsGoldSymbol(_Symbol) && isGold && cTf == Period())
-              {
-               PrintFormat("iziBot: closing duplicate Gold %s chart (sym=%s, id=%I64d)", EnumToString(cTf), cSym, cid);
-               ChartClose(cid);
-              }
-            else if(IsBtcSymbol(_Symbol) && isBtc && cTf == Period())
-              {
-               PrintFormat("iziBot: closing duplicate Bitcoin %s chart (sym=%s, id=%I64d)", EnumToString(cTf), cSym, cid);
-               ChartClose(cid);
-              }
-            else if(!isGold && !isBtc)
-              {
-               PrintFormat("iziBot: closing non-whitelisted chart (sym=%s, id=%I64d)", cSym, cid);
-               ChartClose(cid);
-              }
-           }
-         cid = nextCid;
-        }
+      CChartWorkspace::PruneDuplicateAndForeignCharts();
      }
 
    // Multi-chart trade security: monitor chart DOES NOT manage trades, post heartbeats or auto-spawn!
@@ -1261,147 +1215,16 @@ void OnTimer()
       return;
      }
 
-   // Periodic auto-spawn / template re-attachment of Bitcoin chart from the Gold instance
-   static datetime g_lastBtcSpawnCheck = 0;
-   if(AutoSpawnBtcChart && IsGoldSymbol(_Symbol))
+   // Companion Gold <-> Bitcoin chart auto-spawn / template re-attachment (15s cadence)
+   long companionCid = g_workspace.CheckCompanionChart(AutoSpawnBtcChart, BtcPreferredSymbol, BtcTimeframe);
+   if(companionCid > 0)
      {
-      datetime now = TimeCurrent();
-      if(now - g_lastBtcSpawnCheck >= 15)
-        {
-         g_lastBtcSpawnCheck = now;
-         bool btcRunning = false;
-         for(long cid = ChartFirst(); cid >= 0; cid = ChartNext(cid))
-           {
-            string sym = ChartSymbol(cid);
-            if(IsBtcSymbol(sym))
-              {
-               string ea = ChartGetString(cid, CHART_EXPERT_NAME);
-               if(ea != "")
-                 {
-                  btcRunning = true;
-                  break;
-                 }
-               else
-                 {
-                  PrintFormat("iziBot: found %s chart (id %I64d) without EA, applying template...", sym, cid);
-                  if(ApplyIziTemplate(cid))
-                    {
-                     btcRunning = true;
-                     break;
-                    }
-                  else
-                    {
-                     PrintFormat("iziBot: ApplyIziTemplate failed on chart %I64d (err=%d)", cid, GetLastError());
-                    }
-                 }
-              }
-           }
-         if(!btcRunning)
-           {
-            string btcCandidates[] = {BtcPreferredSymbol, "BTCUSD", "BTCUSDm", "BTCUSDc", "BTCUSD.raw", "BTCUSD.r", "BTCUSDT", "BTCUSD.a", "BTCUSDto"};
-            string btcSym = "";
-            bool is_custom = false;
-            for(int i = 0; i < ArraySize(btcCandidates); i++)
-              {
-               if(SymbolExist(btcCandidates[i], is_custom))
-                 {
-                  btcSym = btcCandidates[i];
-                  break;
-                 }
-              }
-            if(btcSym != "")
-              {
-               SymbolSelect(btcSym, true);
-               long btcCid = ChartOpen(btcSym, BtcTimeframe);
-               if(btcCid > 0)
-                 {
-                  PrintFormat("iziBot: auto-spawned %s %s chart (id %I64d)",
-                              btcSym, EnumToString(BtcTimeframe), btcCid);
-                  if(!ApplyIziTemplate(btcCid))
-                     PrintFormat("iziBot: ApplyIziTemplate failed on %I64d (err=%d)", btcCid, GetLastError());
-                 }
-              }
-            else
-              {
-               Print("iziBot: auto-spawn BTC skipped (no matching Bitcoin symbol found in Market Watch)");
-              }
-           }
-        }
-       if(g_trades.OpenCount() == 0 && !g_agentPaused)
-         {
-          CheckContinuousEntry();
-         }
+      if(!ApplyIziTemplate(companionCid))
+         PrintFormat("iziBot: ApplyIziTemplate failed on chart %I64d (err=%d)", companionCid, GetLastError());
      }
-
-   // Periodic auto-spawn of Gold M15 chart from the Bitcoin instance
-   static datetime g_lastXauSpawnCheck = 0;
-   if(AutoSpawnBtcChart && IsBtcSymbol(_Symbol))
+   if(g_trades.OpenCount() == 0 && !g_agentPaused)
      {
-      datetime now = TimeCurrent();
-      if(now - g_lastXauSpawnCheck >= 15)
-        {
-         g_lastXauSpawnCheck = now;
-         bool xauRunning = false;
-         for(long cid = ChartFirst(); cid >= 0; cid = ChartNext(cid))
-           {
-            string sym = ChartSymbol(cid);
-            if(IsGoldSymbol(sym))
-              {
-               string ea = ChartGetString(cid, CHART_EXPERT_NAME);
-               if(ea != "")
-                 {
-                  xauRunning = true;
-                  break;
-                 }
-               else
-                 {
-                  PrintFormat("iziBot: found %s chart (id %I64d) without EA, applying template...", sym, cid);
-                  if(ApplyIziTemplate(cid))
-                    {
-                     xauRunning = true;
-                     break;
-                    }
-                  else
-                    {
-                     PrintFormat("iziBot: ApplyIziTemplate failed on chart %I64d (err=%d)", cid, GetLastError());
-                    }
-                 }
-              }
-           }
-         if(!xauRunning)
-           {
-            string xauCandidates[] = {"XAUUSD", "XAUUSDm", "XAUUSDc", "XAUUSD.raw", "XAUUSD.r", "GOLD", "XAUUSD.a", "XAUUSDto"};
-            string xauSym = "";
-            bool is_custom = false;
-            for(int i = 0; i < ArraySize(xauCandidates); i++)
-              {
-               if(SymbolExist(xauCandidates[i], is_custom))
-                 {
-                  xauSym = xauCandidates[i];
-                  break;
-                 }
-              }
-            if(xauSym != "")
-              {
-               SymbolSelect(xauSym, true);
-               long xauCid = ChartOpen(xauSym, PERIOD_M15);
-               if(xauCid > 0)
-                 {
-                  PrintFormat("iziBot: auto-spawned %s M15 chart (id %I64d)", xauSym, xauCid);
-                  if(!ApplyIziTemplate(xauCid))
-                     PrintFormat("iziBot: ApplyIziTemplate failed on %I64d (err=%d)", xauCid, GetLastError());
-                 }
-              }
-            else
-              {
-               Print("iziBot: auto-spawn Gold skipped (no matching Gold symbol found in Market Watch)");
-              }
-           }
-        }
-       if(g_trades.OpenCount() == 0 && !g_agentPaused)
-         {
-          CheckContinuousEntry();
-         }
+      CheckContinuousEntry();
      }
    // At most once per 60s: back-fill any close reports missed while MT5 or
    // the service was down (fail-open, throttled — see ReconcileOfflineCloses).
@@ -1555,143 +1378,14 @@ void OnTimer()
         }
      }
 
-   if(cmd == "execute" && (cmdDir == "BUY" || cmdDir == "SELL"))
+   if(cmd != "")
      {
-      // Mirrors the OnInit/OnTimer-mode-switch live-account guard: a
-      // Telegram-approved MANUAL command must not be able to open a
-      // real-money order when the account is real and AllowLiveTrading is
-      // off, regardless of what the service side thinks the exec mode is.
-      if(!AllowLiveTrading && AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_REAL)
-        {
-         g_ui.PostProposalResult(cmdId, false, "live trading not allowed");
-        }
-      else
-        {
-         string why = "";
-         // newsOverride=true: an approved execute during a blackout is the
-         // owner's explicit decision (2026-09-01 blackout-goes-manual flow).
-         if(!g_risk.CanEnter(why, true))
-           {
-            g_ui.PostProposalResult(cmdId, false, why);
-           }
-         else
-           {
-            ENUM_SIGNAL dir = (cmdDir == "BUY") ? SIGNAL_BUY : SIGNAL_SELL;
-            double atrVal = GetSafeAtr();
-            CStrategy *act = g_registry.Active();
-            bool opened = false;
-            if(atrVal > 0 && act != NULL)
-               opened = g_trades.OnSignal(dir, atrVal, act.StopPrice(dir),
-                                          (g_entryMode == ENTRY_FIXED), FixedLots,
-                                          true, (int)g_entryMode,
-                                          act.RiskRatioMultiplier());   // owner-approved
-            bool ok = opened || g_trades.BasketDirection() == dir;
-            g_ui.PostProposalResult(cmdId, ok,
-                                    ok ? "opened" : "blocked by risk checks");
-           }
-        }
-       if(g_trades.OpenCount() == 0 && !g_agentPaused)
-         {
-          CheckContinuousEntry();
-         }
-     }
-   else if(cmd == "reset_brake")
-     {
-      // Owner tapped [Reset brake for today] (Telegram brakereset: →
-      // pre-approved proposal → this command). Re-bases the daily loss
-      // brake at the realized P/L of this instant (it re-arms after ANOTHER
-      // MaxDailyLossPct% loss); never touches the kill switch. Same guard
-      // level as close_all: no live-account check — a reset opens no order
-      // by itself, and every entry path still runs the AllowLiveTrading and
-      // CanEnter gates.
-      // Authoritative guard: the [Reset] button on an old notice (yesterday's,
-      // or the 70% notice after a reset already happened) stays tappable
-      // forever — refuse unless the brake is actually ≥70% spent right now,
-      // so a stale tap can't silently re-base today's measure.
-      double brakePct = g_risk.DailyLossUsedPct();
-      if(brakePct < 70.0)
-         g_ui.PostProposalResult(cmdId, false,
-            StringFormat("brake at %.0f%% — nothing to reset", brakePct));
-      else
-        {
-         g_risk.ResetDailyBrake();
-         g_ui.PostProposalResult(cmdId, true,
-            StringFormat("Brake reset for today — re-arms after another %.1f%%",
-                         g_risk.MaxDailyLossPct()));
-        }
-     }
-   else if(cmd == "move_sl")
-     {
-      // Owner tapped [🔒 Move SL to here] on the target alert. Same guard
-      // level as close_all: no live-account check — a stop move opens no
-      // order, only tightens protection on an existing basket. Tighten-only
-      // and stops-level handling live in TradeManager.MoveStopsTight; a
-      // stale tap on a flat account reports "nothing open" honestly.
-      string detail = "";
-      bool ok = g_trades.MoveStopsTight(detail);
-      g_ui.PostProposalResult(cmdId, ok, detail);
-     }
-   else if(cmd == "move_sl_be")
-     {
-      string detail = "";
-      bool ok = g_trades.MoveStopsBreakeven(detail);
-      g_ui.PostProposalResult(cmdId, ok, detail);
-     }
-   else if(cmd == "move_sl_px")
-     {
-      string detail = "";
-      double targetSl = StringToDouble(cmdDir);
-      bool ok = g_trades.MoveStopsToPrice(targetSl, detail);
-      g_ui.PostProposalResult(cmdId, ok, detail);
-     }
-   else if(cmd == "close_half")
-     {
-      string detail = "";
-      bool ok = g_trades.CloseHalf(detail);
-      g_ui.PostProposalResult(cmdId, ok, detail);
-     }
-
-   else if(cmd == "close_ticket")
-     {
-      ulong tk = (ulong)StringToInteger(cmdDir);
-      bool ok = false;
-      if(tk > 0)
-        {
-         ok = g_trades.CloseTicket(tk);
-         if(!ok)
-           {
-            for(int pi = PositionsTotal() - 1; pi >= 0; pi--)
-              {
-               if(PositionGetTicket(pi) == tk)
-                 {
-                  ok = g_trades.CloseTicket(tk);
-                  break;
-                 }
-              }
-           }
-        }
-      if(!ok && g_trades.OpenCount() == 1)
-        {
-         g_trades.CloseAll("remote exit fallback");
-         ok = (g_trades.OpenCount() == 0);
-        }
-      g_ui.PostProposalResult(cmdId, ok, ok ? "position closed" : "position close failed");
-     }
-
-   else if(cmd == "close_all")
-     {
-      int before = g_trades.OpenCount();
-      g_trades.CloseAll("remote exit");
-      int left = g_trades.OpenCount();
-      // Honest partial-close reporting: during the daily maintenance break
-      // (or off quotes) some legs can be rejected [market closed]; the user
-      // must see that legs remain rather than a false "closed".
-      if(left == 0)
-         g_ui.PostProposalResult(cmdId, true, "basket closed");
-      else
-         g_ui.PostProposalResult(cmdId, false,
-            StringFormat("partial close - %d of %d legs still open (market closed?), retry shortly",
-                         left, before));
+      bool wasExec = CCommandDispatcher::Dispatch(
+         cmd, cmdId, cmdDir, AllowLiveTrading, FixedLots,
+         (int)g_entryMode, GetSafeAtr(),
+         g_risk, g_registry, g_trades, g_ui);
+      if(wasExec && g_trades.OpenCount() == 0 && !g_agentPaused)
+         CheckContinuousEntry();
      }
   }
 

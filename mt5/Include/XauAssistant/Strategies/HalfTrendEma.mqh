@@ -205,8 +205,9 @@ private:
       ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
       ObjectSetInteger(0, name, OBJPROP_BACK, true);
-      // rolling window: drop the segment that just left the 500-bar window
-      datetime old = t2 - 500 * PeriodSeconds(m_tf);
+      // rolling window: drop the segment that just left the 160-bar paint window
+      // (keeps ~640 GDI objects max instead of 2,400+ to keep Wine MT5 CPU low)
+      datetime old = t2 - 160 * PeriodSeconds(m_tf);
       ObjectDelete(0, prefix + (string)(long)old);
      }
 
@@ -1134,6 +1135,9 @@ public:
 
          datetime bt = iTime(_Symbol, m_tf, s);
          if(bt == 0) continue;
+         // Compute full HalfTrend warmup for bit-identical trend state, but only create
+         // chart objects for the most recent 160 bars (~40h on M15) to keep Wine CPU low.
+         if(s > 160) continue;
          if(lPrevBar != 0 && (lPrevBar >= bt || (bt - lPrevBar) > maxGapSec))
            {
             lPrevBar = 0; lPrevHt = 0.0; lPrevEma = 0.0;
