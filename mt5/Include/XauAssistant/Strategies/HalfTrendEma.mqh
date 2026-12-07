@@ -185,18 +185,15 @@ private:
    double   m_prevRefHt;
    int      m_prevRefHtTrend;
 
-   // Purely visual HalfTrend smoothing helper (Option 2: break on trend flips,
-   // light EMA smoothing alpha=0.45 within a same-trend run). NEVER touches
-   // strategy state or trading decisions.
+   // Purely visual HalfTrend smoothing helper (continuous line — NO breaks on flips,
+   // light EMA smoothing alpha=0.45 within a same-trend run, anchored to exact rawHt
+   // on every flip). NEVER touches strategy state or trading decisions.
    static double SmoothHtVisual(double rawHt, int trend, double prevDisp, int prevTrend,
                                 bool &outShouldDraw)
      {
+      outShouldDraw = (prevDisp > 0.0);
       if(prevTrend != trend || prevDisp <= 0.0)
-        {
-         outShouldDraw = false;   // clean break on trend flip (no diagonal slash across candles)
-         return rawHt;            // anchor exact raw HalfTrend value at flip start
-        }
-      outShouldDraw = true;
+         return rawHt;            // anchor exact raw HalfTrend value on flip (continuous line)
       return prevDisp + 0.45 * (rawHt - prevDisp);
      }
 
