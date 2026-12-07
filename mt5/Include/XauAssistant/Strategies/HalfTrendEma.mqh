@@ -291,11 +291,11 @@ private:
       // for every chart surface) -- test_chart_spec.py enforces the match.
       color htClr = (m_trend == 0) ? C'30,144,255' : C'255,69,0';
       DrawSeg("xau_ht_", m_prevPaintBar, m_prevHt, bt, ht, htClr, 2);
-      // Visual-only former HalfTrend(4) reference line (light purple UP / light pink DOWN)
+      // Visual-only former HalfTrend(4) reference line (lime green UP / hot magenta DOWN)
       if(m_amplitude != 4 && m_refTrend >= 0)
         {
          double refHt = (m_refTrend == 0) ? m_refMaxLow : m_refMinHigh;
-         color refClr = (m_refTrend == 0) ? C'216,180,254' : C'249,168,212';
+         color refClr = (m_refTrend == 0) ? C'74,222,128' : C'236,72,153';
          DrawSeg("xau_ht4_", m_prevPaintBar, m_prevRefHt, bt, refHt, refClr, 1, STYLE_DASH);
          m_prevRefHt = refHt;
         }
@@ -1215,7 +1215,7 @@ public:
          if(m_amplitude != 4 && lRefTrend >= 0)
            {
             double refHt = (lRefTrend == 0) ? lRefMaxLow : lRefMinHigh;
-            color refClr = (lRefTrend == 0) ? C'216,180,254' : C'249,168,212';
+            color refClr = (lRefTrend == 0) ? C'74,222,128' : C'236,72,153';
             DrawSeg("xau_ht4_", lPrevBar, lPrevRefHt, bt, refHt, refClr, 1, STYLE_DASH);
             lPrevRefHt = refHt;
            }
