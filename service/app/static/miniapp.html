@@ -1358,14 +1358,11 @@ body {
       if (isNumeric(v200)) e200.push({ time: t, value: v200 });
       var htPt = arrAt(body.halftrend, orig);
       if (htPt && isNumeric(htPt.v) && (htPt.trend === 0 || htPt.trend === 1)) {
-        ht.push({ time: t, value: htPt.v, trend: htPt.trend, color: htPt.trend === 0 ? HT_UP_COLOR : HT_DOWN_COLOR });
+        ht.push({ time: t, value: htPt.v, color: htPt.trend === 0 ? HT_UP_COLOR : HT_DOWN_COLOR });
         lastHtTrend = htPt.trend;
       } else {
         ht.push({ time: t });
       }
-    }
-    if (window.IziShared && window.IziShared.HalfTrend) {
-      ht = window.IziShared.HalfTrend.smoothPoints(ht, 0.45);
     }
     _lastWaveDir = (lastHtTrend === 0) ? "BUY" : ((lastHtTrend === 1) ? "SELL" : "NONE");
     try { if (ema21Series) ema21Series.setData(e21); } catch (e) {}

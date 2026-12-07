@@ -1764,14 +1764,10 @@ function renderVolumeProfile(vp){
 
 function setHt(arr){
   if(!arr||!_pcData){S.ht.setData([]);return;}
-  const pts = _pcData.candles.map((c,i)=>{
+  S.ht.setData(_pcData.candles.map((c,i)=>{
     const e=arr[i]; if(e==null) return null;
-    return {time:c.t,value:e[0],trend:e[1],color:htPointColor(e[1])};
-  }).filter(Boolean);
-  const smoothed = (window.IziShared && window.IziShared.HalfTrend)
-    ? window.IziShared.HalfTrend.smoothPoints(pts, 0.45)
-    : pts.map(p=>({time:p.time,value:p.value,color:p.color}));
-  S.ht.setData(smoothed);
+    return {time:c.t,value:e[0],color:htPointColor(e[1])};
+  }).filter(Boolean));
 }
 
 function barSec(){const c=_pcData&&_pcData.candles;return c&&c.length>1?c[1].t-c[0].t:300;}

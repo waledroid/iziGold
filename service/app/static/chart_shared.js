@@ -302,40 +302,9 @@
     }
   }
 
-  class IziHalfTrend {
-    /**
-     * Visual-only HalfTrend curve smoothing (alpha = 0.45 within each same-trend run,
-     * reset to the exact raw HalfTrend anchor on every trend flip). Never mutates source data.
-     * Input items: { time, value, trend, color } or whitespace { time }.
-     */
-    static smoothPoints(points, alpha = 0.45) {
-      if (!Array.isArray(points)) return [];
-      const out = [];
-      let prevDisp = null;
-      let prevTrend = null;
-      for (let i = 0; i < points.length; i++) {
-        const pt = points[i];
-        if (!pt || !isFiniteNum(pt.value) || (pt.trend !== 0 && pt.trend !== 1)) {
-          prevDisp = null;
-          prevTrend = null;
-          if (pt && pt.time != null) out.push({ time: pt.time });
-          continue;
-        }
-        const disp = (prevDisp === null || prevTrend !== pt.trend)
-          ? pt.value
-          : (prevDisp + alpha * (pt.value - prevDisp));
-        out.push({ time: pt.time, value: disp, color: pt.color });
-        prevDisp = disp;
-        prevTrend = pt.trend;
-      }
-      return out;
-    }
-  }
-
   global.IziShared = {
     VolumeProfile: IziVolumeProfile,
     Viewport: IziChartViewport,
     MoveSlMath: IziMoveSlMath,
-    HalfTrend: IziHalfTrend,
   };
 })(window);

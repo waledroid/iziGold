@@ -169,69 +169,10 @@ private:
 
    datetime m_prevPaintBar;
    double   m_prevHt;
-   int      m_prevHtTrend;
    double   m_prevEma;
    double   m_prevEma9;
    double   m_prevEma21;
    double   m_prevEma200;
-
-   // Visual-only HalfTrend(4) reference overlay (painted in lime green / hot magenta
-   // when primary amplitude != 4 so the owner can visually compare amp=2 vs former amp=4;
-   // NEVER consulted by any entry, exit, pyramid, or wave decision).
-   int      m_refTrend;
-   int      m_refNextTrend;
-   double   m_refMaxLow;
-   double   m_refMinHigh;
-   double   m_prevRefHt;
-   int      m_prevRefHtTrend;
-
-   // Purely visual HalfTrend smoothing helper (continuous line — NO breaks on flips,
-   // light EMA smoothing alpha=0.45 within a same-trend run, anchored to exact rawHt
-   // on every flip). NEVER touches strategy state or trading decisions.
-   static double SmoothHtVisual(double rawHt, int trend, double prevDisp, int prevTrend,
-                                bool &outShouldDraw)
-     {
-      outShouldDraw = (prevDisp > 0.0);
-      if(prevTrend != trend || prevDisp <= 0.0)
-         return rawHt;            // anchor exact raw HalfTrend value on flip (continuous line)
-      return prevDisp + 0.45 * (rawHt - prevDisp);
-     }
-
-   bool StepRefHt4(int shift, int &trend, int &nextTrend, double &maxLow, double &minHigh)
-     {
-      const int refAmp = 4;
-      double hi[], lo[], cl[];
-      if(CopyHigh(_Symbol, m_tf, shift, refAmp, hi) != refAmp) return false;
-      if(CopyLow(_Symbol, m_tf, shift, refAmp, lo)  != refAmp) return false;
-      if(CopyClose(_Symbol, m_tf, shift, 1, cl) != 1) return false;
-      double highPrice = hi[ArrayMaximum(hi)];
-      double lowPrice  = lo[ArrayMinimum(lo)];
-      double highma = 0.0, lowma = 0.0;
-      for(int i = 0; i < refAmp; i++) { highma += hi[i]; lowma += lo[i]; }
-      highma /= refAmp;
-      lowma  /= refAmp;
-      double close    = cl[0];
-      double prevLow  = iLow(_Symbol, m_tf, shift + 1);
-      double prevHigh = iHigh(_Symbol, m_tf, shift + 1);
-      if(trend < 0)
-        {
-         trend = 0; nextTrend = 0;
-         maxLow = prevLow; minHigh = prevHigh;
-        }
-      if(nextTrend == 1)
-        {
-         maxLow = MathMax(lowPrice, maxLow);
-         if(highma < maxLow && close < prevLow)
-           { trend = 1; nextTrend = 0; minHigh = highPrice; }
-        }
-      else
-        {
-         minHigh = MathMin(highPrice, minHigh);
-         if(lowma > minHigh && close > prevHigh)
-           { trend = 0; nextTrend = 1; maxLow = lowPrice; }
-        }
-      return true;
-     }
 
    void DrawSeg(string prefix, datetime t1, double v1, datetime t2, double v2,
                 color clr, int width, ENUM_LINE_STYLE style = STYLE_SOLID)
@@ -293,9 +234,6 @@ private:
         {
          m_prevPaintBar = 0;
          m_prevHt = 0;
-         m_prevHtTrend = -1;
-         m_prevRefHt = 0;
-         m_prevRefHtTrend = -1;
          m_prevEma = 0;
          m_prevEma9 = 0;
          m_prevEma21 = 0;
@@ -306,22 +244,7 @@ private:
       // Colours are pinned to config/chart_spec.json (single source of truth
       // for every chart surface) -- test_chart_spec.py enforces the match.
       color htClr = (m_trend == 0) ? C'30,144,255' : C'255,69,0';
-      bool drawHt = false;
-      double dispHt = SmoothHtVisual(ht, m_trend, m_prevHt, m_prevHtTrend, drawHt);
-      if(drawHt)
-         DrawSeg("xau_ht_", m_prevPaintBar, m_prevHt, bt, dispHt, htClr, 2);
-      // Visual-only former HalfTrend(4) reference line (lime green UP / hot magenta DOWN)
-      if(m_amplitude != 4 && m_refTrend >= 0)
-        {
-         double refHt = (m_refTrend == 0) ? m_refMaxLow : m_refMinHigh;
-         color refClr = (m_refTrend == 0) ? C'74,222,128' : C'236,72,153';
-         bool drawRef = false;
-         double dispRef = SmoothHtVisual(refHt, m_refTrend, m_prevRefHt, m_prevRefHtTrend, drawRef);
-         if(drawRef)
-            DrawSeg("xau_ht4_", m_prevPaintBar, m_prevRefHt, bt, dispRef, refClr, 1, STYLE_DASH);
-         m_prevRefHt = dispRef;
-         m_prevRefHtTrend = m_refTrend;
-        }
+      DrawSeg("xau_ht_", m_prevPaintBar, m_prevHt, bt, ht, htClr, 2);
       if(emaVal > 0)
          DrawSeg("xau_ema_", m_prevPaintBar, m_prevEma, bt, emaVal, C'245,197,66', 2);
       // Context EMAs: EMA9 off by default (unused by strategy); EMA21 muted cyan solid width 1 (core wave pullback/exit line)
@@ -330,7 +253,7 @@ private:
       if(m_showEma21)
          PaintContextEma(m_ema21Handle,  "xau_ema21_",  C'61,141,161',  shift, bt, m_prevEma21,  STYLE_SOLID, 1);
       PaintContextEma(m_ema200Handle, "xau_ema200_", C'167,139,250', shift, bt, m_prevEma200, STYLE_SOLID, 1);
-      m_prevPaintBar = bt; m_prevHt = dispHt; m_prevHtTrend = m_trend;
+      m_prevPaintBar = bt; m_prevHt = ht;
       if(emaVal > 0) m_prevEma = emaVal;
      }
 
@@ -501,8 +424,6 @@ private:
          if(close > emaVal)      { m_consecAbove++; m_consecBelow = 0; }
          else if(close < emaVal) { m_consecBelow++; m_consecAbove = 0; }
         }
-      if(m_paint && m_amplitude != 4)
-         StepRefHt4(shift, m_refTrend, m_refNextTrend, m_refMaxLow, m_refMinHigh);
       PaintBar(shift, haveEma ? emaVal : 0);
      }
 
@@ -572,9 +493,8 @@ public:
         m_pastDirCount(0), m_flipMid(0.0),
         m_mandatoryFlipExit(false), m_probationLots(0.0), m_adxHandle(INVALID_HANDLE),
         m_showEma9(false), m_showEma21(true),
-        m_prevPaintBar(0), m_prevHt(0), m_prevHtTrend(-1), m_prevEma(0),
+        m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
         m_prevEma9(0), m_prevEma21(0), m_prevEma200(0),
-        m_refTrend(-1), m_refNextTrend(0), m_refMaxLow(0), m_refMinHigh(0), m_prevRefHt(0), m_prevRefHtTrend(-1),
         m_plSrWaveGuard(true), m_plSrStopIntact(true), m_plSrClear(true),
         m_plReCap(true), m_plReCooldown(true), m_plReEma55Hold(true), m_plReDirEma21(true),
         m_plReTrigEma21(true), m_plReTrigSrBounce(true), m_plReH4Wall(true),
@@ -1138,7 +1058,6 @@ public:
    static bool IsIndicatorSegName(string name)
      {
       return (StringFind(name, "xau_ht_") == 0 ||
-              StringFind(name, "xau_ht4_") == 0 ||
               StringFind(name, "xau_ema_") == 0 ||
               StringFind(name, "xau_ema9_") == 0 ||
               StringFind(name, "xau_ema21_") == 0 ||
@@ -1177,11 +1096,8 @@ public:
 
       int      lTrend = -1, lNextTrend = 0;
       double   lMaxLow = 0.0, lMinHigh = 0.0;
-      int      lRefTrend = -1, lRefNextTrend = 0;
-      double   lRefMaxLow = 0.0, lRefMinHigh = 0.0;
       datetime lPrevBar = 0;
-      double   lPrevHt = 0.0, lPrevRefHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma200 = 0.0;
-      int      lPrevHtTrend = -1, lPrevRefHtTrend = -1;
+      double   lPrevHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma200 = 0.0;
 
       for(int s = from; s >= 1; s--)
         {
@@ -1218,9 +1134,6 @@ public:
               { lTrend = 0; lNextTrend = 1; lMaxLow = lowPrice; }
            }
 
-         if(m_amplitude != 4)
-            StepRefHt4(s, lRefTrend, lRefNextTrend, lRefMaxLow, lRefMinHigh);
-
          datetime bt = iTime(_Symbol, m_tf, s);
          if(bt == 0) continue;
          // Compute full HalfTrend warmup for bit-identical trend state, but only create
@@ -1228,28 +1141,13 @@ public:
          if(s > 160) continue;
          if(lPrevBar != 0 && (lPrevBar >= bt || (bt - lPrevBar) > maxGapSec))
            {
-            lPrevBar = 0; lPrevHt = 0.0; lPrevHtTrend = -1; lPrevRefHt = 0.0; lPrevRefHtTrend = -1; lPrevEma = 0.0;
+            lPrevBar = 0; lPrevHt = 0.0; lPrevEma = 0.0;
             lPrevEma9 = 0.0; lPrevEma21 = 0.0; lPrevEma200 = 0.0;
            }
 
          double ht = (lTrend == 0) ? lMaxLow : lMinHigh;
          color htClr = (lTrend == 0) ? C'30,144,255' : C'255,69,0';
-         bool drawHt = false;
-         double dispHt = SmoothHtVisual(ht, lTrend, lPrevHt, lPrevHtTrend, drawHt);
-         if(drawHt)
-            DrawSeg("xau_ht_", lPrevBar, lPrevHt, bt, dispHt, htClr, 2);
-
-         if(m_amplitude != 4 && lRefTrend >= 0)
-           {
-            double refHt = (lRefTrend == 0) ? lRefMaxLow : lRefMinHigh;
-            color refClr = (lRefTrend == 0) ? C'74,222,128' : C'236,72,153';
-            bool drawRef = false;
-            double dispRef = SmoothHtVisual(refHt, lRefTrend, lPrevRefHt, lPrevRefHtTrend, drawRef);
-            if(drawRef)
-               DrawSeg("xau_ht4_", lPrevBar, lPrevRefHt, bt, dispRef, refClr, 1, STYLE_DASH);
-            lPrevRefHt = dispRef;
-            lPrevRefHtTrend = lRefTrend;
-           }
+         DrawSeg("xau_ht_", lPrevBar, lPrevHt, bt, ht, htClr, 2);
 
          double emaVal = GetSafeEma(s);
          if(emaVal > 0.0)
@@ -1272,26 +1170,18 @@ public:
             lPrevEma200 = buf[0];
            }
 
-         lPrevBar     = bt;
-         lPrevHt      = dispHt;
-         lPrevHtTrend = lTrend;
+         lPrevBar = bt;
+         lPrevHt  = ht;
          if(emaVal > 0.0) lPrevEma = emaVal;
         }
 
       // Sync paint chain anchor to the latest painted closed bar so live PaintBar() continues seamlessly
-      m_prevPaintBar   = lPrevBar;
-      m_prevHt         = lPrevHt;
-      m_prevHtTrend    = lPrevHtTrend;
-      m_prevRefHt      = lPrevRefHt;
-      m_prevRefHtTrend = lPrevRefHtTrend;
-      m_refTrend       = lRefTrend;
-      m_refNextTrend   = lRefNextTrend;
-      m_refMaxLow      = lRefMaxLow;
-      m_refMinHigh     = lRefMinHigh;
-      m_prevEma        = lPrevEma;
-      m_prevEma9       = lPrevEma9;
-      m_prevEma21      = lPrevEma21;
-      m_prevEma200     = lPrevEma200;
+      m_prevPaintBar = lPrevBar;
+      m_prevHt       = lPrevHt;
+      m_prevEma      = lPrevEma;
+      m_prevEma9     = lPrevEma9;
+      m_prevEma21    = lPrevEma21;
+      m_prevEma200   = lPrevEma200;
       ChartRedraw(0);
      }
 
@@ -1299,17 +1189,14 @@ public:
      {
       if(!m_paint) return;
       PurgeCorruptLines();
-      // Check bar 1 OR bar 2 (in case bar 1 was an exact flip break with no incoming segment)
-      datetime checkBar  = (m_lastProcessed > 0) ? m_lastProcessed : iTime(_Symbol, m_tf, 1);
-      datetime checkBar2 = iTime(_Symbol, m_tf, 2);
+      // Check bar 2 (or bar 1 once processed) so we don't repaint redundantly in the split-second before Evaluate()
+      datetime checkBar = (m_lastProcessed > 0) ? m_lastProcessed : iTime(_Symbol, m_tf, 1);
       if(checkBar <= 0) return;
-      bool hasRecentHt  = (ObjectFind(0, "xau_ht_"  + (string)(long)checkBar)  >= 0) ||
-                          (checkBar2 > 0 && ObjectFind(0, "xau_ht_"  + (string)(long)checkBar2) >= 0);
-      bool hasRecentHt4 = (m_amplitude == 4) ||
-                          (ObjectFind(0, "xau_ht4_" + (string)(long)checkBar)  >= 0) ||
-                          (checkBar2 > 0 && ObjectFind(0, "xau_ht4_" + (string)(long)checkBar2) >= 0);
-      bool hasRecentEma = (ObjectFind(0, "xau_ema_" + (string)(long)checkBar)  >= 0);
-      if(!hasRecentHt || !hasRecentHt4 || (!hasRecentEma && BarsCalculated(m_emaHandle) > 0))
+      string htName  = "xau_ht_"  + (string)(long)checkBar;
+      string emaName = "xau_ema_" + (string)(long)checkBar;
+      bool hasRecentHt  = (ObjectFind(0, htName) >= 0);
+      bool hasRecentEma = (ObjectFind(0, emaName) >= 0);
+      if(!hasRecentHt || (!hasRecentEma && BarsCalculated(m_emaHandle) > 0))
         {
          RepaintHistory();
         }
@@ -1322,8 +1209,7 @@ public:
       CStrategy::EnablePaint(on);
       if(on)
         {
-         m_prevPaintBar = 0; m_prevHt = 0; m_prevHtTrend = -1;
-         m_prevRefHt = 0; m_prevRefHtTrend = -1; m_prevEma = 0;
+         m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
          m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
          RepaintHistory();
         }
