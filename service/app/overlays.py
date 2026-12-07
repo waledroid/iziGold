@@ -17,9 +17,33 @@ Two wire formats are intentionally preserved, one per caller:
 
 from __future__ import annotations
 
+import json
+from functools import lru_cache
+from pathlib import Path
+
 from app import chart_spec
 from app.indicators import bollinger, ema, halftrend, rsi
 from app.models import Candle
+
+_STRATEGY_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "strategy.json"
+
+
+@lru_cache(maxsize=1)
+def _strategy_blocks() -> dict:
+    try:
+        with open(_STRATEGY_CONFIG_PATH, "r", encoding="utf-8") as fh:
+            return json.load(fh).get("strategies", {})
+    except Exception:
+        return {}
+
+
+def _ht_amplitude(tf: str = "M5") -> int:
+    """HalfTrend amplitude sourced from config/strategy.json so chart overlays
+    match the live EA (M15 -> iziGold15/iziBit15 = 2, M5 -> iziGold5 = 4)."""
+    blocks = _strategy_blocks()
+    key = "iziGold15" if tf.upper() == "M15" else "iziGold5"
+    default = 2 if tf.upper() == "M15" else 4
+    return int(blocks.get(key, {}).get("ht_amplitude", default))
 
 
 def _closes(candles: list) -> list[float]:
@@ -27,8 +51,8 @@ def _closes(candles: list) -> list[float]:
 
 
 def build_izi5(candles: list, closes: list) -> dict:
-    """izi5 (M5 lane): EMA-9/21/trade/200 + HalfTrend(4) on the M5 bars."""
-    ht = halftrend(candles, amplitude=4)
+    """izi5 (M5 lane): EMA-9/21/trade/200 + HalfTrend on the M5 bars."""
+    ht = halftrend(candles, amplitude=_ht_amplitude("M5"))
     ema_len = chart_spec.trade_ema_len("M5")
     return {
         "halftrend": [list(v) if v is not None else None for v in ht],
@@ -70,7 +94,7 @@ def build_izi15(candles: list, closes: list) -> dict:
         return {}
     m15_objs = [type("C", (), b)() for b in m15]
     closes15 = [b["c"] for b in m15]
-    ht15 = halftrend(m15_objs, amplitude=4)
+    ht15 = halftrend(m15_objs, amplitude=_ht_amplitude("M15"))
     # M15 trades EMA 50 (owner 2026-08-31, sweep-checked). "ema55" stays as
     # the wire SLOT name every chart frontend already binds to — the value is
     # the lane's trading EMA.
@@ -136,7 +160,7 @@ def indicator_series(rows: list[dict], tf: str = "M5") -> dict:
     """
     closes = [r["c"] for r in rows]
     candle_objs = [Candle(**r) for r in rows]
-    ht = halftrend(candle_objs, amplitude=4)
+    ht = halftrend(candle_objs, amplitude=_ht_amplitude(tf))
     ema_len = chart_spec.trade_ema_len(tf)
     return {
         "ema9": ema(closes, 9),

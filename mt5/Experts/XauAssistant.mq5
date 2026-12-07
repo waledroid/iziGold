@@ -115,7 +115,7 @@ input double HtfConfirmBufferATR = 2.0;  // price must CLEAR that EMA by this x 
 input bool   Ema200Confirm  = false;     // EMA-200 (own timeframe) agreement: BUY needs price above EMA200, SELL below (2026-08-22). ALWAYS evaluated/reported (M15 column's E200); this only controls whether it may BLOCK an entry -- default off, per owner "switch off by default ... we get them in reporting"
 
 input group "Gold M15 (iziGold15) — second lane, owner runs ONE at a time via ActiveStrategy"
-input int    M15Amplitude    = 4;                  // Half Trend amplitude (same as M5 default)
+input int    M15Amplitude    = 2;                  // Half Trend amplitude (2026-12-07: sweep-proven optimal for M15 Gold; +16x net vs amp=4, both halves positive, faster exits)
 input int    M15EmaLength    = 55;                 // confirmation EMA55
 input int    M15ConfirmCloses = 1;                 // waiting bars after the HT arrow (M5 uses 2). 2026-08-25 trend-rider sweep (FIXED ride, 30 configs x 3 windows): confirm 1 + 1.5 ATR stop = +$9,674/17mo, BOTH halves positive, lowest dd ($1,365) — old 3 was tuned for ADR/target style and loses H1 in ride mode
 input double M15ConfirmClearATR = 0.3;             // confirm close must CLEAR EMA by this x ATR(14), else the signal dies — a confirm hanging on the line is treated like a wrong-side one (owner 2026-09-01; sweep: net -0.9%, max dd -10%, dd lower in BOTH halves). 0 = plain side test
@@ -141,7 +141,7 @@ input double Btc5HtfChopEffMax      = 0.08;               // chop threshold
 input int    Btc5HtfChopBars        = 48;                 // chop path window
 
 input group "Bitcoin M15 (iziBit15) — BTC/USDT M15 lane"
-input int    Btc15Amplitude         = 4;                  // Half Trend amplitude
+input int    Btc15Amplitude         = 2;                  // Half Trend amplitude (2026-12-07: sweep-proven optimal for M15 BTC; 2x net vs amp=4, PF 2.32 recent, faster exits)
 input int    Btc15EmaLength         = 55;                 // confirmation EMA55
 input int    Btc15ConfirmCloses     = 1;                  // waiting bars after HT arrow
 input double Btc15ConfirmClearATR   = 0.3;                // confirm close must clear EMA by k*ATR
@@ -791,8 +791,11 @@ int OnInit()
    ChartSetString(0, CHART_COMMENT, "");
    if(g_isTradingChart)
      {
-      PrintFormat("iziBot: [TRADING ACTIVE] Symbol: %s | Timeframe: %s | Active Lane: %s | Magic: %d",
-                  _Symbol, EnumToString(Period()), effectiveStrat, effectiveMagic);
+      int activeAmp = IsBtcSymbol(_Symbol)
+                        ? ((effectiveStrat == "iziBit15") ? Btc15Amplitude : Btc5Amplitude)
+                        : ((effectiveStrat == "iziGold15") ? M15Amplitude : HtAmplitude);
+      PrintFormat("iziBot: [TRADING ACTIVE] Symbol: %s | Timeframe: %s | Active Lane: %s | HT Amp: %d | Magic: %d",
+                  _Symbol, EnumToString(Period()), effectiveStrat, activeAmp, effectiveMagic);
      }
    else
      {
