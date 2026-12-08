@@ -554,6 +554,7 @@ async def heartbeat(hb: HeartbeatRequest):
         "bar_c": hb.bar_c,
         "age_s": 0.0
     })
+    from app.config import get_sr_m15_wave_min_atr
     from app.entry_pipeline import serialize_overrides_csv
     return HeartbeatResponse(
         switch_to=app.state.pending_switch,
@@ -572,6 +573,7 @@ async def heartbeat(hb: HeartbeatRequest):
         window_start_hour=runtime["window_start_hour"],
         window_end_hour=runtime["window_end_hour"],
         max_daily_exposure_min=runtime["max_daily_exposure_min"],
+        sr_m15_wave_min_atr=get_sr_m15_wave_min_atr(),
         heartbeat_sec=max(1, min(int(settings.heartbeat_sec), 60)),
         entry_modules=serialize_overrides_csv(),
         command=command

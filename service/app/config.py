@@ -127,6 +127,9 @@ class Settings(BaseSettings):
 settings = Settings()
 
 
+_STRATEGY_CONFIG_MTIME: float = -1.0
+
+
 @lru_cache(maxsize=1)
 def load_strategy_config() -> dict[str, Any]:
     """Load config/strategy.json, cached in memory."""
@@ -139,12 +142,32 @@ def load_strategy_config() -> dict[str, Any]:
 
 def clear_strategy_config_cache() -> None:
     """Clear cached strategy JSON (useful for hot-reload or test fixtures)."""
+    global _STRATEGY_CONFIG_MTIME
+    _STRATEGY_CONFIG_MTIME = -1.0
     load_strategy_config.cache_clear()
 
 
 def get_shared_strategy_config() -> dict[str, Any]:
-    """Return the shared block of strategy.json (risk, stops, window)."""
+    """Return the shared block of strategy.json (risk, stops, window, wave wall)."""
+    global _STRATEGY_CONFIG_MTIME
+    try:
+        mtime = STRATEGY_CONFIG_PATH.stat().st_mtime
+        if mtime != _STRATEGY_CONFIG_MTIME:
+            _STRATEGY_CONFIG_MTIME = mtime
+            load_strategy_config.cache_clear()
+    except OSError:
+        pass
     return dict(load_strategy_config().get("shared", {}))
+
+
+def get_sr_m15_wave_min_atr() -> float:
+    """Return minimum full-wave ATR travel before M15 S/R walls activate (default 2.0)."""
+    shared = get_shared_strategy_config()
+    try:
+        val = float(shared.get("sr_m15_wave_min_atr", 2.0))
+        return val if val > 0.0 else 2.0
+    except (TypeError, ValueError):
+        return 2.0
 
 
 def get_lane_config(strategy_id: str) -> dict[str, Any]:

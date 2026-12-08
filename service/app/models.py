@@ -153,6 +153,9 @@ class HeartbeatResponse(BaseModel):
     window_start_hour: int = 4
     window_end_hour: int = 22
     max_daily_exposure_min: int = 0
+    # Minimum full-wave ATR travel (from WaveEngine true swing start) before M15 S/R walls activate.
+    # Live-synced from config/strategy.json shared.sr_m15_wave_min_atr so JSON tweaks take effect immediately.
+    sr_m15_wave_min_atr: float = 2.0
     # Compact CSV of plug-and-play 5-Stage Entry Pipeline states from config/entry_pipeline.json
     entry_modules: str = ""
     command: dict | None = None

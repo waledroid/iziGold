@@ -11,7 +11,8 @@
     "adx_trend_threshold": 10.0,
     "max_daily_exposure_min": 0,
     "trading_window_start_hour": 4,
-    "trading_window_end_hour": 22
+    "trading_window_end_hour": 22,
+    "sr_m15_wave_min_atr": 2.0
   },
   "strategies": {
     "iziGold5": {

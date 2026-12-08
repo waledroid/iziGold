@@ -350,6 +350,38 @@ private:
       return 0.0;
      }
 
+   double GetSafeEma200(int shift = 1)
+     {
+      double eb[];
+      if(m_ema200Handle == INVALID_HANDLE)
+         m_ema200Handle = iMA(_Symbol, m_tf, 200, 0, MODE_EMA, PRICE_CLOSE);
+      if(m_ema200Handle != INVALID_HANDLE)
+        {
+         if(CopyBuffer(m_ema200Handle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
+            return eb[0];
+         m_ema200Handle = iMA(_Symbol, m_tf, 200, 0, MODE_EMA, PRICE_CLOSE);
+         if(m_ema200Handle != INVALID_HANDLE && CopyBuffer(m_ema200Handle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
+            return eb[0];
+        }
+      return 0.0;
+     }
+
+   double GetSafeRsi(int shift = 1)
+     {
+      double rb[];
+      if(m_rsiHandle == INVALID_HANDLE)
+         m_rsiHandle = iRSI(_Symbol, m_tf, 14, PRICE_CLOSE);
+      if(m_rsiHandle != INVALID_HANDLE)
+        {
+         if(CopyBuffer(m_rsiHandle, 0, shift, 1, rb) == 1 && rb[0] >= 0.0 && rb[0] <= 100.0 && rb[0] != EMPTY_VALUE)
+            return rb[0];
+         m_rsiHandle = iRSI(_Symbol, m_tf, 14, PRICE_CLOSE);
+         if(m_rsiHandle != INVALID_HANDLE && CopyBuffer(m_rsiHandle, 0, shift, 1, rb) == 1 && rb[0] >= 0.0 && rb[0] <= 100.0 && rb[0] != EMPTY_VALUE)
+            return rb[0];
+        }
+      return -1.0;
+     }
+
    void ProcessClosedBar(int shift)
      {
       double hi[], lo[], cl[];
@@ -923,7 +955,9 @@ public:
       m_plCatchupStopIntact = stopIntact;
      }
 
-   virtual double GetEma21(int shift = 1) override { return GetSafeEma21(shift); }
+   virtual double GetEma21(int shift = 1) override  { return GetSafeEma21(shift); }
+   virtual double GetEma200(int shift = 1) override { return GetSafeEma200(shift); }
+   virtual double GetRsi(int shift = 1) override    { return GetSafeRsi(shift); }
 
    // Module 2: Continuous Same-Wave & S/R Re-Entry (CReentryModule)
    virtual ENUM_SIGNAL CheckBlockClearance(double currentPx, double atrVal, double &outSl) override

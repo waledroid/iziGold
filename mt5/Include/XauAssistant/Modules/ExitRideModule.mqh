@@ -144,11 +144,10 @@ public:
      }
 
    // 1b. Extended-Wave M15 S/R Wall Exit (full basket + arms Stage 4 breakout re-entry):
-   //     - Arms ONLY when:
-   //         (a) price enters within 0.30 ATR of an opposing M15 S/R wall, AND
-   //         (b) the incoming trade has ALREADY traveled >= minAdvAtr (2.50 ATR) from entry
-   //             BEFORE entering the 0.30 ATR wall boundary (distBeforeZone >= minAdvAtr * ATR
-   //             and current totalAdv >= minAdvAtr * ATR).
+   //     - Arms ONLY when price enters within 0.30 ATR of an opposing M15 S/R wall AND EITHER:
+   //         (a) Full-wave lifecycle travel from CWaveEngine's true swingStartPrice >= minWaveTravelAtr
+   //             (default 2.00 ATR, live-configurable via config/strategy.json) while basketProfit > 0, OR
+   //         (b) Fallback when waveSwingStartPx is unavailable: entry-to-wall advance >= minAdvAtr (2.50 ATR).
    //     - NEVER exits on first touch: tracks peakPx while pushing into/through the M15 wall.
    //     - Clean breakout past farEdge + 0.30 ATR disarms watcher so real breakouts keep riding.
    //     - Exits ONLY when price retraces back off peakPx (>= 0.35 ATR, or >= 0.30 ATR on a
@@ -159,35 +158,55 @@ public:
                                            string m15ArmedKey, string m15PeakKey, string m15FarKey,
                                            string srExitPriceKey, string srReentryArmedKey, string srReentryDirKey,
                                            string &outExitReason,
-                                           double minAdvAtr = 1.50)
+                                           double minAdvAtr = 2.50,
+                                           double waveSwingStartPx = 0.0,
+                                           double minWaveTravelAtr = 2.00)
      {
       outExitReason = "";
       if(srZones == NULL || atr_value <= 0.0 || oldestOpenPx <= 0.0) return false;
-      double reqAtr = (minAdvAtr > 0.0) ? minAdvAtr : 1.50;
+      double reqAtr     = (minAdvAtr > 0.0) ? minAdvAtr : 2.50;
+      double reqWaveAtr = (minWaveTravelAtr > 0.0) ? minWaveTravelAtr : 2.00;
 
       ENUM_SIGNAL pdir = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
       string wallTier = "";
       double wallEdge = 0.0, farEdge = 0.0;
       int srVerdict = srZones.VerdictWithEdge(pdir, currentPx, 0.30 * atr_value, "M15", wallTier, wallEdge, farEdge);
 
-      double totalAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
-      double armed    = GlobalVariableGet(m15ArmedKey);
+      double totalAdv     = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
+      double waveTotalAdv = (waveSwingStartPx > 0.0)
+                            ? (isBuy ? (currentPx - waveSwingStartPx) : (waveSwingStartPx - currentPx))
+                            : 0.0;
+      double armed        = GlobalVariableGet(m15ArmedKey);
 
-      // Arm ONLY when entering 0.30 ATR of an M15 wall AFTER >= 2.50 ATR travel from entry
+      // Arm when entering 0.30 ATR of an opposing M15 wall once the wave has completed
+      // >= minWaveTravelAtr (2.0 ATR) from its true swing start (while in profit), or entry >= 2.50 ATR.
       if(srVerdict == 0)
         {
          if(armed < 0.5)
            {
             double zoneTrigger    = isBuy ? (wallEdge - 0.30 * atr_value) : (wallEdge + 0.30 * atr_value);
             double distBeforeZone = isBuy ? (zoneTrigger - oldestOpenPx)  : (oldestOpenPx - zoneTrigger);
-            if(distBeforeZone >= reqAtr * atr_value && totalAdv >= reqAtr * atr_value)
+            bool   entryArmedOk   = (distBeforeZone >= reqAtr * atr_value && totalAdv >= reqAtr * atr_value);
+
+            double waveWallDist   = (waveSwingStartPx > 0.0)
+                                    ? (isBuy ? (wallEdge - waveSwingStartPx) : (waveSwingStartPx - wallEdge))
+                                    : 0.0;
+            bool   waveArmedOk    = (waveSwingStartPx > 0.0 && basketProfit > 0.0 &&
+                                     waveWallDist >= reqWaveAtr * atr_value &&
+                                     waveTotalAdv >= reqWaveAtr * atr_value);
+
+            if(waveArmedOk || entryArmedOk)
               {
                GlobalVariableSet(m15ArmedKey, 1.0);
                GlobalVariableSet(m15PeakKey, currentPx);
                GlobalVariableSet(m15FarKey, farEdge);
                armed = 1.0;
-               PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Extended Watcher ARMED (adv=+%.2f ATR, distToWallZone=%.2f ATR >= %.2f | edge=%.2f, px=%.2f)",
-                           totalAdv / atr_value, distBeforeZone / atr_value, reqAtr, wallEdge, currentPx);
+               if(waveArmedOk)
+                  PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Wave Wall Watcher ARMED (wave=+%.2f ATR >= %.2f from swing %.2f, entry=+%.2f ATR | edge=%.2f, px=%.2f)",
+                              waveTotalAdv / atr_value, reqWaveAtr, waveSwingStartPx, totalAdv / atr_value, wallEdge, currentPx);
+               else
+                  PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Extended Watcher ARMED (adv=+%.2f ATR, distToWallZone=%.2f ATR >= %.2f | edge=%.2f, px=%.2f)",
+                              totalAdv / atr_value, distBeforeZone / atr_value, reqAtr, wallEdge, currentPx);
               }
            }
          else
@@ -247,8 +266,12 @@ public:
                GlobalVariableSet(srReentryArmedKey, 1.0);
                GlobalVariableSet(srReentryDirKey, (double)pdir);
 
-               outExitReason = StringFormat("M15 S/R wall rejection (extended +%.2f ATR, retraced %.2f ATR from peak %.2f)",
-                                            totalAdv / atr_value, retrace / atr_value, peakPx);
+               if(waveSwingStartPx > 0.0)
+                  outExitReason = StringFormat("M15 S/R wall rejection (wave +%.2f ATR, entry +%.2f ATR, retraced %.2f ATR from peak %.2f)",
+                                               waveTotalAdv / atr_value, totalAdv / atr_value, retrace / atr_value, peakPx);
+               else
+                  outExitReason = StringFormat("M15 S/R wall rejection (extended +%.2f ATR, retraced %.2f ATR from peak %.2f)",
+                                               totalAdv / atr_value, retrace / atr_value, peakPx);
                PrintFormat("TradeManager: [Module 4: ExitRide] 🛑 %s — closing full basket | Breakout re-entry armed above peak %.2f",
                            outExitReason, rearmPx);
                return true;

@@ -92,7 +92,8 @@ input bool           EnableContinuationReentry = true; // re-enter when trend re
 input bool           EnableSrExit              = true; // exit trade when approaching/touching opposing S/R wall in profit
 input double         SrExitRoomAtr             = 0.3;  // exit distance to opposing S/R wall (x ATR)
 input double         SrExitMinProfitR          = 0.3;  // min profit advance in R before S/R exit activates (requires 0.3R profit before wall exit fires)
-input double         SrM15ExtMinAtr            = 2.50; // min trade advance (x ATR) before entering 0.30 ATR of M15 S/R wall to arm rejection exit
+input double         SrM15ExtMinAtr            = 2.50; // fallback min trade advance (x ATR) when wave swing start is unavailable
+input double         SrM15WaveMinAtr           = 2.0;  // min full-wave ATR travel (from WaveEngine swing start) before M15 S/R wall activates (synced from config/strategy.json)
 input double         SrClearanceMaxChaseAtr    = 2.00; // Stage 4.1 S/R & VA clearance max chase (x ATR) from HalfTrend flip price (0 = off)
 
 input string ActiveStrategy = "iziGold15"; // which registered strategy trades
@@ -768,6 +769,8 @@ int OnInit()
    g_trades.SetReversalExit(EnableReversalExit, ReversalMinPeakAtr, ReversalThresholdAtr, EnableContinuationReentry);
    g_trades.SetSrExit(EnableSrExit, SrExitRoomAtr, SrExitMinProfitR);
    g_trades.SetSrM15ExtMinAtr(SrM15ExtMinAtr);
+   g_trades.SetSrM15WaveMinAtr(SrM15WaveMinAtr);
+   g_trades.SetWaveEngine(&g_wave);
    // Re-arm chart box tracking if a basket was already open before this
    // OnInit (recompile auto-reload, terminal restart, chart re-attach) —
    // otherwise the live box would never receive its final OnClose.
@@ -794,8 +797,8 @@ int OnInit()
       int activeAmp = IsBtcSymbol(_Symbol)
                         ? ((effectiveStrat == "iziBit15") ? Btc15Amplitude : Btc5Amplitude)
                         : ((effectiveStrat == "iziGold15") ? M15Amplitude : HtAmplitude);
-      PrintFormat("iziBot: [TRADING ACTIVE] Symbol: %s | Timeframe: %s | Active Lane: %s | HT Amp: %d | Magic: %d",
-                  _Symbol, EnumToString(Period()), effectiveStrat, activeAmp, effectiveMagic);
+      PrintFormat("iziBot: [TRADING ACTIVE] Symbol: %s | Timeframe: %s | Active Lane: %s | HT Amp: %d | M15 Wave Wall: %.2f ATR | Magic: %d",
+                  _Symbol, EnumToString(Period()), effectiveStrat, activeAmp, g_trades.SrM15WaveMinAtr(), effectiveMagic);
      }
    else
      {
@@ -929,16 +932,20 @@ void CheckContinuousEntry()
          ENUM_VP_ENERGY vpE = g_entryPipeline.m_stage7.EvaluateEnergy(wbSig, livePx, adxNow, true, vpScale, vpAllowPyr, vpHardBlock, vpWhy);
          if(!vpHardBlock)
            {
-            g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
+            bool chopProbe = g_wave.IsPriorChopProbe();
+            ENUM_VP_ENERGY effVpE = chopProbe ? VP_ENERGY_LOW : vpE;
+            double effScale = chopProbe ? MathMin(vpScale, 0.65) : vpScale;
+            g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)effVpE);
             double slPx = active.StopPrice(wbSig);
             bool opened = g_trades.OnSignal(wbSig, atrVal, slPx, true, FixedLots,
-                                            false, (int)g_entryMode, 1.0, 0.0, wbReason, true, vpScale);
+                                            false, (int)g_entryMode, 1.0, 0.0, wbReason, true, effScale);
             if(opened)
               {
                SetGateStatus("", false);
                g_trades.SetActiveWave(active.WaveId());
-               PrintFormat("XauAssistant: 🚀 [WaveEngine] %s opened at %.2f (%s | VP %s)",
-                           SignalToString(wbSig), livePx, wbReason, CStage7VolumeProfile::EnergyToString(vpE));
+               PrintFormat("XauAssistant: 🚀 [WaveEngine] %s opened at %.2f (%s | VP %s, scale=%.2fx%s) | %s",
+                           SignalToString(wbSig), livePx, wbReason, CStage7VolumeProfile::EnergyToString(effVpE),
+                           effScale, chopProbe ? " [CHOP PROBE]" : "", g_wave.SummaryLine());
                return;
               }
            }
@@ -959,15 +966,19 @@ void CheckContinuousEntry()
          PrintFormat("XauAssistant: 🚫 S/R clearance %s hard-blocked by Stage 7 VP: %s", SignalToString(sig), vpWhy);
          return;
         }
-      g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
+      bool chopProbe = g_wave.IsPriorChopProbe();
+      ENUM_VP_ENERGY effVpE = chopProbe ? VP_ENERGY_LOW : vpE;
+      double effScale = chopProbe ? MathMin(vpScale, 0.65) : vpScale;
+      g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)effVpE);
       bool opened = g_trades.OnSignal(sig, atrVal, ctx.stopPrice, true, FixedLots,
-                                      false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true, vpScale);
+                                      false, (int)g_entryMode, 1.0, 0.0, ctx.entryReason, true, effScale);
       if(opened)
         {
          SetGateStatus("", false);
          g_trades.SetActiveWave(active.WaveId());
-         PrintFormat("XauAssistant: ⚡ Opened %s (scale=%.2fx, %s) on S/R clearance / breakout (wave #%I64d) at %.2f",
-                     SignalToString(sig), vpScale, CStage7VolumeProfile::EnergyToString(vpE), active.WaveId(), vpPx);
+         PrintFormat("XauAssistant: ⚡ Opened %s (scale=%.2fx, %s%s) on S/R clearance / breakout (wave #%I64d) at %.2f",
+                     SignalToString(sig), effScale, CStage7VolumeProfile::EnergyToString(effVpE),
+                     chopProbe ? ", CHOP PROBE" : "", active.WaveId(), vpPx);
          return;
         }
      }
@@ -995,15 +1006,19 @@ void CheckContinuousEntry()
             PrintFormat("XauAssistant: 🚫 S/R breakout re-entry %s hard-blocked by Stage 7 VP: %s", SignalToString(reSig), vpWhy);
             return;
            }
-         g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
+         bool chopProbe = g_wave.IsPriorChopProbe();
+         ENUM_VP_ENERGY effVpE = chopProbe ? VP_ENERGY_LOW : vpE;
+         double effScale = chopProbe ? MathMin(vpScale, 0.65) : vpScale;
+         g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)effVpE);
          bool reOpened = g_trades.OnSignal(reSig, atrVal, reSl, true, FixedLots,
-                                           false, (int)g_entryMode, 1.0, 0.0, "S/R breakout re-entry", true, vpScale);
+                                           false, (int)g_entryMode, 1.0, 0.0, "S/R breakout re-entry", true, effScale);
          if(reOpened)
            {
             SetGateStatus("", false);
             g_trades.SetActiveWave(active.WaveId());
-            PrintFormat("XauAssistant: ⚡ Opened S/R Breakout Re-Entry %s (scale=%.2fx, %s) at %.2f (wave #%I64d)",
-                        SignalToString(reSig), vpScale, CStage7VolumeProfile::EnergyToString(vpE), vpPx, active.WaveId());
+            PrintFormat("XauAssistant: ⚡ Opened S/R Breakout Re-Entry %s (scale=%.2fx, %s%s) at %.2f (wave #%I64d)",
+                        SignalToString(reSig), effScale, CStage7VolumeProfile::EnergyToString(effVpE),
+                        chopProbe ? ", CHOP PROBE" : "", vpPx, active.WaveId());
             return;
            }
         }
@@ -1081,6 +1096,7 @@ void OnTick()
             double atrVal = GetSafeAtr();
             if(atrVal > 0.0)
               {
+               UpdateWaveEngine(atrVal);
                ENUM_SIGNAL bDir = g_trades.BasketDirection();
                SyncLiveVpGuard(bDir);
                g_trades.SetAddsAllowed(active.AllowsAdds());
@@ -1276,6 +1292,12 @@ void OnTimer()
     g_risk.ApplyRuntimeConfig(runtimeRiskPct, runtimeMaxDdPct,
                               runtimeWinStart, runtimeWinEnd, runtimeMaxExpoMin);
     g_trades.SetProfitTargetPct(runtimeProfitTargetPct);
+    double srvM15WaveMinAtr = g_ui.LastSrM15WaveMinAtr();
+    if(srvM15WaveMinAtr > 0.0 && MathAbs(srvM15WaveMinAtr - g_trades.SrM15WaveMinAtr()) > 0.001)
+      {
+       g_trades.SetSrM15WaveMinAtr(srvM15WaveMinAtr);
+       PrintFormat("XauAssistant: M15 wave S/R wall threshold -> %.2f ATR (from strategy.json)", srvM15WaveMinAtr);
+      }
     // Supervisory-agent governor: update only on valid heartbeat responses and real changes
     if(mode != "" && entriesPausedResp != g_agentPaused)
       {
@@ -1646,10 +1668,10 @@ void ProcessBar(bool isColdStart = false)
                if(opened && active != NULL)
                  {
                   g_trades.SetActiveWave(active.WaveId());
-                  PrintFormat("XauAssistant: ⚡ [WaveEngine INCEPTION] Primary %s opened (VP %s, chop3=%.2f%s, scale=%.2fx, pyramids=%s, %s)",
+                  PrintFormat("XauAssistant: ⚡ [WaveEngine INCEPTION] Primary %s opened (VP %s, chop3=%.2f%s, scale=%.2fx, pyramids=%s, %s) | %s",
                               SignalToString(flipSig), CStage7VolumeProfile::EnergyToString(effVpE),
                               g_wave.PriorChopRatio(), chopProbe ? " [PROBE]" : "",
-                              flipScale, effAllowPyr ? "ON" : "LOCKED", vpWhy);
+                              flipScale, effAllowPyr ? "ON" : "LOCKED", vpWhy, g_wave.SummaryLine());
                  }
               }
            }

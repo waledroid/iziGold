@@ -8,6 +8,7 @@
 #include <XauAssistant/Modules/ReentryModule.mqh>
 #include <XauAssistant/Modules/PyramidModule.mqh>
 #include <XauAssistant/Modules/ExitRideModule.mqh>
+#include <XauAssistant/Modules/WaveEngine.mqh>
 
 class CTradeManager
   {
@@ -69,6 +70,8 @@ private:
    bool          m_plExitSrH4Only;
    bool          m_plExitSrM15Ext;
    double        m_srM15ExtMinAtr;
+   double        m_srM15WaveMinAtr;
+   CWaveEngine  *m_wave;
    bool          m_plExitHalfHarvest;
    bool          m_plExitHalfBe;
    bool          m_plExitTrendTrail;
@@ -529,6 +532,8 @@ public:
       m_plExitSrH4Only = true;
       m_plExitSrM15Ext = true;
       m_srM15ExtMinAtr = 2.50;
+      m_srM15WaveMinAtr = 2.00;
+      m_wave = NULL;
       m_plExitHalfHarvest = true;
       m_plExitHalfBe = false;
       m_plExitTrendTrail = false;
@@ -1048,7 +1053,10 @@ public:
       m_plExitWaveAtrCap    = waveAtrCap;
      }
 
-   void SetSrM15ExtMinAtr(double minAtr) { if(minAtr > 0.0) m_srM15ExtMinAtr = minAtr; }
+   void SetSrM15ExtMinAtr(double minAtr)  { if(minAtr > 0.0) m_srM15ExtMinAtr = minAtr; }
+   void SetSrM15WaveMinAtr(double minAtr) { if(minAtr > 0.0) m_srM15WaveMinAtr = minAtr; }
+   double SrM15WaveMinAtr() const         { return m_srM15WaveMinAtr; }
+   void SetWaveEngine(CWaveEngine *wave)  { m_wave = wave; }
 
    bool OnSignal(ENUM_SIGNAL sig, double atr_value, double stopPrice = 0,
                 bool entryModeFixed = false, double fixedLots = 0.0,
@@ -1429,17 +1437,25 @@ public:
       // =========================================================================
       // Module 4 (Step 0): S/R Wall Watcher & Quick Reversal Exit (CExitRideModule)
       //   - Standard watcher (H4-only / adds-only per Stage 6 config)
-      //   - Extended-wave M15 watcher (full basket + breakout re-entry when trade
-      //     traveled >= 1.50 ATR from entry before entering 0.30 ATR of M15 wall)
+      //   - Wave-aware M15 watcher (full basket + breakout re-entry when full wave
+      //     traveled >= m_srM15WaveMinAtr (2.0 ATR) from true swing start in profit,
+      //     or fallback entry-to-wall >= m_srM15ExtMinAtr)
       // =========================================================================
       if(m_plExitSrWatcher && m_plExitSrM15Ext)
         {
+         double waveSwingPx = 0.0;
+         if(m_wave != NULL)
+           {
+            ENUM_SIGNAL wDir = m_wave.State().dir;
+            if((isBuy && wDir == SIGNAL_BUY) || (!isBuy && wDir == SIGNAL_SELL))
+               waveSwingPx = m_wave.SwingStartPrice();
+           }
          string m15ExitReason = "";
          if(CExitRideModule::EvaluateM15ExtendedWallExit(
                m_srZones, isBuy, currentPx, oldestOpenPx, atr_value, BasketProfit(),
                SrM15WatcherArmedKey(), SrM15WatcherPeakKey(), SrM15WatcherFarKey(),
                SrExitPriceKey(), SrReentryArmedKey(), SrReentryDirKey(),
-               m15ExitReason, m_srM15ExtMinAtr))
+               m15ExitReason, m_srM15ExtMinAtr, waveSwingPx, m_srM15WaveMinAtr))
            {
             CloseAll(m15ExitReason);
             return;

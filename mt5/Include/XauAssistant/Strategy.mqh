@@ -122,8 +122,10 @@ public:
    virtual double      ProbationLotSize() const { return 0.0; }
    // Continuous Trading & EMA-gated pyramiding state
    virtual bool        EmaConfirmed() { return false; }
-   virtual double      GetEma21(int shift = 1) { return 0.0; }
-   virtual double      GetEma55(int shift = 1) { return 0.0; }
+   virtual double      GetEma21(int shift = 1)  { return 0.0; }
+   virtual double      GetEma55(int shift = 1)  { return 0.0; }
+   virtual double      GetEma200(int shift = 1) { return 0.0; }
+   virtual double      GetRsi(int shift = 1)    { return -1.0; }
    virtual double      WaveOriginPrice() const { return 0.0; }
    virtual long        WaveId() const { return 0; }
    virtual ENUM_SIGNAL CheckWaveReentry(long lastStoppedWave, datetime lastSlTime, double &outSl) { outSl = 0.0; return SIGNAL_NONE; }

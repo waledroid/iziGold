@@ -59,6 +59,7 @@ SHARED_MAPPING = {
     # generically -- kept here only for the EA-side check and completeness.
     "trading_window_start_hour": ("TradingWindowStartHour", None),
     "trading_window_end_hour": ("TradingWindowEndHour", None),
+    "sr_m15_wave_min_atr": ("SrM15WaveMinAtr", None),
 }
 
 # strategy id -> {config key -> EA `input` name for THAT strategy's own inputs}
@@ -272,3 +273,25 @@ def test_every_shared_mapping_entry_has_an_ea_name(key, names):
      for k, v in names.items()])
 def test_every_strategy_mapping_entry_has_an_ea_name(strategy_id, key, ea_name):
     assert ea_name, f"STRATEGY_EA_NAMES[{strategy_id!r}][{key!r}] has no EA input name"
+
+
+def test_wave_m15_wall_threshold_is_wired_end_to_end():
+    """sr_m15_wave_min_atr flows from config/strategy.json -> service HeartbeatResponse
+    -> EA TradeManager -> ExitRideModule Wave-aware M15 S/R wall exit."""
+    from app.config import get_sr_m15_wave_min_atr
+    from app.models import HeartbeatResponse
+
+    config = _load_config()
+    val = config["shared"]["sr_m15_wave_min_atr"]
+    assert val == 2.0
+    assert get_sr_m15_wave_min_atr() == val
+    hb = HeartbeatResponse()
+    assert hb.sr_m15_wave_min_atr == val
+
+    tm = TRADE_MANAGER_PATH.read_text(encoding="utf-8")
+    assert "m_srM15WaveMinAtr" in tm
+    assert "m_wave.SwingStartPrice()" in tm
+    ea = EA_PATH.read_text(encoding="utf-8")
+    assert "g_trades.SetWaveEngine(&g_wave);" in ea
+    assert "g_trades.SetSrM15WaveMinAtr(" in ea
+    assert "g_ui.LastSrM15WaveMinAtr()" in ea
