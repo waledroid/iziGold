@@ -318,17 +318,23 @@ private:
         }
      }
 
+   static double DefaultWaveMaeCap()
+     {
+      return (StringFind(_Symbol, "BTC") >= 0) ? 2.00 : 1.75;
+     }
+
 public:
    CWaveEngine()
       : m_extremeHvnCap(2.50),
         m_h4RoomAtr(0.30),
         m_maxChaseAtr(2.00),
-        m_maxWaveMaeAtr(1.25),
+        m_maxWaveMaeAtr(1.75),
         m_chopProbeThresh(0.25),
         m_btcDeadChopThresh(0.15),
         m_lastHistWaveId(0),
         m_lastScanBar(0)
      {
+      m_maxWaveMaeAtr = DefaultWaveMaeCap();
       m_state.Reset();
      }
 
@@ -337,7 +343,7 @@ public:
       m_extremeHvnCap     = (extremeHvnCap >= 1.80) ? extremeHvnCap : 2.50;
       m_h4RoomAtr         = (h4RoomAtr > 0.0)       ? h4RoomAtr     : 0.30;
       m_maxChaseAtr       = (maxChaseAtr > 0.0)     ? maxChaseAtr   : 2.00;
-      m_maxWaveMaeAtr     = 1.25;
+      m_maxWaveMaeAtr     = DefaultWaveMaeCap();
       m_chopProbeThresh   = 0.25;
       m_btcDeadChopThresh = 0.15;
       m_lastHistWaveId    = 0;
@@ -510,9 +516,12 @@ public:
 
       if(m_state.waitingBreak)
         {
-         // Expire waiting-break if wave already chased > maxChaseAtr or reversed deeply past origin
-         if(m_state.currentAdvAtr > m_maxChaseAtr || m_state.currentAdvAtr < -1.00)
+         // Expire waiting-break ONLY if wave chased > maxChaseAtr or reversed past the real
+         // stop-loss distance (1.75 ATR Gold / 2.00 ATR BTC) — never on a normal pullback wick.
+         if(m_state.currentAdvAtr > m_maxChaseAtr || m_state.currentAdvAtr < -m_maxWaveMaeAtr)
            {
+            PrintFormat("WaveEngine: 🛑 WAITING_BREAK expired on wave #%I64d (adv=%.2f ATR, bounds=[-%.2f, +%.2f])",
+                        m_state.waveId, m_state.currentAdvAtr, m_maxWaveMaeAtr, m_maxChaseAtr);
             m_state.waitingBreak = false;
             m_state.waitReason   = "";
             PersistState();
@@ -664,8 +673,9 @@ public:
                                                        : (livePx < m_state.waitBreakLevel));
       if(!clearedLevel) return SIGNAL_NONE;
 
-      // Must also have cleared the opposing H4 wall and extreme HVN shelf
-      if(m_state.h4WallAhead || m_state.vpDensity >= m_extremeHvnCap)
+      // Must still be clear of an opposing H4 brick wall; once waitBreakLevel is genuinely
+      // broken on an HVN deferral, do not double-block on the edge of the same HVN bin.
+      if(m_state.h4WallAhead)
          return SIGNAL_NONE;
 
       string via = (m_state.waitReason != "") ? m_state.waitReason : "wall";
