@@ -38,7 +38,7 @@
       "sr_clear": true
     },
     "same_wave": {
-      "enabled": true,
+      "enabled": false,
       "cap_limit": true,
       "cooldown": true,
       "ema55_hold": true,

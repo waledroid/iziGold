@@ -893,6 +893,7 @@ public:
      }
    virtual long   WaveId() const override          { return m_waveId; }
    virtual double WaveOriginPrice() const override { return m_confirmClose; }
+   virtual int    HtAmplitude() const override     { return m_amplitude; }
    virtual double GetEma55(int shift = 1) override { return GetSafeEma(shift); }
 
    virtual void SetSrClearanceFlags(bool waveGuard, bool stopIntact, bool srClear) override

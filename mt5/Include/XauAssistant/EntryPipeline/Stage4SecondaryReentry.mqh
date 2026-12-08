@@ -114,7 +114,7 @@ public:
    CSameWaveTriggersGroup  m_triggers;
    CSameWaveH4WallCheck    m_h4Wall;
 
-   CSameWaveReentryPath() : CEntryPath("stage4_secondary_reentry.same_wave", true) {}
+   CSameWaveReentryPath() : CEntryPath("stage4_secondary_reentry.same_wave", false) {}
 
    void Init()
      {

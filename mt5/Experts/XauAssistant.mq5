@@ -945,8 +945,8 @@ void CheckContinuousEntry()
         }
      }
 
-   // Stage 4.1: S/R & VA block clearance
-   ENUM_SIGNAL sig = g_entryPipeline.m_stage4.m_srClearance.TrySignal(ctx);
+   // Stage 4.1: S/R & VA block clearance (blocked if bar-scanned wave MAE already invalidated thesis)
+   ENUM_SIGNAL sig = g_wave.IsMaeInvalidated() ? SIGNAL_NONE : g_entryPipeline.m_stage4.m_srClearance.TrySignal(ctx);
    if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
      {
       double vpPx = (sig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
@@ -983,7 +983,7 @@ void CheckContinuousEntry()
       ENUM_SIGNAL armedDir = (ENUM_SIGNAL)(long)GlobalVariableGet(g_trades.SrReentryDirKeyPub());
       ENUM_SIGNAL htDir    = active.TrendDirection();
       bool condOk = (!g_entryPipeline.m_stage4.m_srBreakout.m_conditionValid.IsEnabled())
-                    || (htDir != SIGNAL_NONE && armedDir != SIGNAL_NONE && htDir == armedDir);
+                    || (htDir != SIGNAL_NONE && armedDir != SIGNAL_NONE && htDir == armedDir && !g_wave.IsMaeInvalidated());
       if(g_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx))
         {
          double vpPx = (reSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
@@ -1632,9 +1632,12 @@ void ProcessBar(bool isColdStart = false)
               }
             else
               {
-               g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)vpE);
+               bool chopProbe   = g_wave.IsPriorChopProbe();
+               ENUM_VP_ENERGY effVpE = chopProbe ? VP_ENERGY_LOW : vpE;
+               bool effAllowPyr = chopProbe ? false : vpAllowPyr;
+               g_trades.SetVolumeProfileGuard(g_entryPipeline.m_stage7.UseNoPocAdds(), g_entryPipeline.m_stage7.CurrentPoc(), (int)effVpE);
                bool srWallProbe = (enforceH4 && active != NULL && active.LastSrAgree() == 0);
-               double flipScale = srWallProbe ? MathMin(vpScale, 0.65) : vpScale;
+               double flipScale = (srWallProbe || chopProbe) ? MathMin(vpScale, 0.65) : vpScale;
                opened = g_trades.OnSignal(flipSig, atrVal, ctx.stopPrice,
                                           ctx.useFixedLots, FixedLots,
                                           false, (int)g_entryMode,
@@ -1643,9 +1646,10 @@ void ProcessBar(bool isColdStart = false)
                if(opened && active != NULL)
                  {
                   g_trades.SetActiveWave(active.WaveId());
-                  PrintFormat("XauAssistant: ⚡ [WaveEngine INCEPTION] Primary %s opened (VP %s, scale=%.2fx, pyramids=%s, %s)",
-                              SignalToString(flipSig), CStage7VolumeProfile::EnergyToString(vpE),
-                              flipScale, vpAllowPyr ? "ON" : "LOCKED", vpWhy);
+                  PrintFormat("XauAssistant: ⚡ [WaveEngine INCEPTION] Primary %s opened (VP %s, chop3=%.2f%s, scale=%.2fx, pyramids=%s, %s)",
+                              SignalToString(flipSig), CStage7VolumeProfile::EnergyToString(effVpE),
+                              g_wave.PriorChopRatio(), chopProbe ? " [PROBE]" : "",
+                              flipScale, effAllowPyr ? "ON" : "LOCKED", vpWhy);
                  }
               }
            }

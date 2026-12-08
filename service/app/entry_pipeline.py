@@ -67,7 +67,7 @@ DEFAULT_PIPELINE: dict[str, Any] = {
             "sr_clear": True,
         },
         "same_wave": {
-            "enabled": True,
+            "enabled": False,
             "cap_limit": True,
             "cooldown": True,
             "ema55_hold": True,

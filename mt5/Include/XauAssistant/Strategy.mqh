@@ -108,6 +108,8 @@ public:
    virtual string      LastRefusalReason() const { return ""; }
    // Active HalfTrend wave direction (SIGNAL_BUY, SIGNAL_SELL, or SIGNAL_NONE)
    virtual ENUM_SIGNAL TrendDirection() const { return SIGNAL_NONE; }
+   // HalfTrend amplitude used by this lane (for WaveEngine bar-scanned prior-wave history)
+   virtual int         HtAmplitude() const { return 2; }
    // Adaptive sizing and target multipliers based on Macro EMA-200 alignment
    virtual double      RiskRatioMultiplier() const { return 1.0; }
    virtual double      TargetRatioMultiplier() const { return 0.5; }
