@@ -3,7 +3,7 @@
 Single source of truth for `config/entry_pipeline.json` (nested JSON grouped by
 Stage 1..6 mother classes and their child sub-modules). Changes are validated
 strictly against the canonical schema, atomically saved to disk, and flattened
-into a compact CSV string delivered to `XauAssistant` on every 1s heartbeat.
+into a compact CSV string delivered to `iziWave` on every 1s heartbeat.
 """
 from __future__ import annotations
 

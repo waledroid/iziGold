@@ -1,16 +1,16 @@
-# iziGold (`vps` branch)
+# iziWave (`vps` branch)
 
-Minimal, production-oriented **Linux VPS** deployment of **iziGold** (`XAUUSD` + `BTCUSD`) — running **natively with Python `.venv` + `systemd` + Wine MT5**, with **no Docker, no PyTorch/Chronos, no DeepSeek/external AI, no backtesting engine, no `matplotlib` PNG snapshots, and no PDF manual tooling**.
+Minimal, production-oriented **Linux VPS** deployment of **iziWave** (`XAUUSD` + `BTCUSD`) — running **natively with Python `.venv` + `systemd` + Wine MT5**, with **no Docker, no PyTorch/Chronos, no DeepSeek/external AI, no backtesting engine, no `matplotlib` PNG snapshots, and no PDF manual tooling**.
 
 ---
 
 ## What's Included on `vps`
 
-- **MT5 Execution Engine (`mt5/`):** **`XauAssistant.mq5` / `XauAssistant.ex5`** + `XauMaintenance.mq5` + `config/strategy.json` (fail-open local execution inside MT5).
+- **MT5 Execution Engine (`mt5/`):** **`iziWave.mq5` / `iziWave.ex5`** + `iziWaveMaintenance.mq5` + `config/strategy.json` (fail-open local execution inside MT5).
 - **Main Service (`127.0.0.1:9000`):** FastAPI + SQLite EA API, web dashboard, Telegram bot control & text-only trade alerts, lightweight `FORECASTER=rules` (or `fake`).
 - **Telegram Mini-App (`127.0.0.1:9101`):** Live interactive TradingView-style charts, S/R walls, trade markers, and owner dock — powered by `bridge/mt5_feed.py` + Cloudflare Tunnel (`cloudflared`).
 - **Linux/Wine Host Relay (`scripts/mt5_relay.py`):** File-relay bridge (`MQL5/Files/xau_relay_req.json` ↔ `127.0.0.1:9000`, bypassing Wine's non-persistent WebRequest allowlist) + Algo Trading auto-recovery watchdog.
-- **Native `systemd` Units (`deploy/systemd/`):** `izigold-xvfb`, `izigold-main`, `izigold-miniapp`, `izigold-relay`, `izigold-mt5`, `izigold-feed`, and optional `izigold-tunnel`.
+- **Native `systemd` Units (`deploy/systemd/`):** `iziwave-xvfb`, `iziwave-main`, `iziwave-miniapp`, `iziwave-relay`, `iziwave-mt5`, `iziwave-feed`, and optional `iziwave-tunnel`.
 
 ## Removed vs `main`
 
@@ -34,7 +34,7 @@ bash scripts/vps-install.sh
 This script:
 1. Creates `service/.venv` and installs minimal `service/requirements.txt` (no `torch`/`matplotlib`/`reportlab`).
 2. Copies `service/.env.example` → `service/.env` if missing and generates `FEED_KEY` if empty.
-3. Copies `mt5/Experts/XauAssistant.ex5`, `mt5/Include/`, `mt5/Scripts/`, and `mt5/Templates/` into your Wine MT5 data directory (when detected).
+3. Copies `mt5/Experts/iziWave.ex5`, `mt5/Include/`, `mt5/Scripts/`, and `mt5/Templates/` into your Wine MT5 data directory (when detected).
 4. Renders `deploy/systemd/*.service` into `/etc/systemd/system/` (with `sudo`) and reloads `systemd`.
 
 ### 3. Configure `service/.env`
@@ -46,19 +46,19 @@ Edit `service/.env`:
 ### 4. Start Services
 ```bash
 sudo systemctl enable --now \
-  izigold-xvfb \
-  izigold-main \
-  izigold-miniapp \
-  izigold-relay \
-  izigold-mt5 \
-  izigold-feed \
-  izigold-tunnel
+  iziwave-xvfb \
+  iziwave-main \
+  iziwave-miniapp \
+  iziwave-relay \
+  iziwave-mt5 \
+  iziwave-feed \
+  iziwave-tunnel
 ```
 
 Check status & logs:
 ```bash
-systemctl status izigold-main izigold-miniapp izigold-relay izigold-mt5 izigold-feed
-journalctl -u izigold-main -u izigold-relay -f
+systemctl status iziwave-main iziwave-miniapp iziwave-relay iziwave-mt5 iziwave-feed
+journalctl -u iziwave-main -u iziwave-relay -f
 ```
 
 ---

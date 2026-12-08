@@ -1,8 +1,8 @@
-"""Telegram inline and reply keyboards and strategy lane constants for XAU Assistant."""
+"""Telegram inline and reply keyboards and strategy lane constants for iziWave."""
 
 from __future__ import annotations
 
-# The strategy lanes the EA registers (Experts/iziBot.mq5 OnInit).
+# The strategy lanes the EA registers (Experts/iziWave.mq5 OnInit).
 STRATEGY_LANES = [("M5", "iziGold5"), ("M15", "iziGold15")]
 BTC_STRATEGY_LANES = [("₿ M5", "iziBit5"), ("₿ M15", "iziBit15")]
 

@@ -1,4 +1,4 @@
-"""Telegram inline button callback handlers and registry for XAU Assistant."""
+"""Telegram inline button callback handlers and registry for iziWave."""
 
 from __future__ import annotations
 

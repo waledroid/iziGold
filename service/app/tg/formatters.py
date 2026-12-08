@@ -1,4 +1,4 @@
-"""Telegram message formatting and helpers for XAU Assistant."""
+"""Telegram message formatting and helpers for iziWave."""
 
 from __future__ import annotations
 

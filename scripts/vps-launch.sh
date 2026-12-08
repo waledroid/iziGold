@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Native Linux launcher for iziGold (vps branch).
+# Native Linux launcher for iziWave (vps branch).
 # Usage:
 #   vps-launch.sh [start|stop|restart|status|logs [name]] [--skip-mt5] [--restart-mt5]
 
@@ -236,20 +236,20 @@ sync_ea_binary() {
   local mt5_exe="$1"
   local mt5_dir
   mt5_dir="$(dirname "$mt5_exe")"
-  if [[ -f "$ROOT/mt5/Experts/XauAssistant.ex5" && -d "$mt5_dir/MQL5/Experts" ]]; then
-    if ! cmp -s "$ROOT/mt5/Experts/XauAssistant.ex5" "$mt5_dir/MQL5/Experts/XauAssistant.ex5" 2>/dev/null; then
-      cp -f "$ROOT/mt5/Experts/XauAssistant.ex5" "$mt5_dir/MQL5/Experts/"
-      cp -f "$ROOT/mt5/Experts/XauAssistant.mq5" "$mt5_dir/MQL5/Experts/"
-      cp -rf "$ROOT/mt5/Include/XauAssistant" "$mt5_dir/MQL5/Include/"
-      echo "Synced updated XauAssistant.ex5 into Wine MT5."
+  if [[ -f "$ROOT/mt5/Experts/iziWave.ex5" && -d "$mt5_dir/MQL5/Experts" ]]; then
+    if ! cmp -s "$ROOT/mt5/Experts/iziWave.ex5" "$mt5_dir/MQL5/Experts/iziWave.ex5" 2>/dev/null; then
+      cp -f "$ROOT/mt5/Experts/iziWave.ex5" "$mt5_dir/MQL5/Experts/"
+      cp -f "$ROOT/mt5/Experts/iziWave.mq5" "$mt5_dir/MQL5/Experts/"
+      cp -rf "$ROOT/mt5/Include/iziWave" "$mt5_dir/MQL5/Include/"
+      echo "Synced updated iziWave.ex5 into Wine MT5."
     fi
   fi
-  if [[ -f "$ROOT/mt5/Templates/XauAssistant.tpl" ]]; then
+  if [[ -f "$ROOT/mt5/Templates/iziWave.tpl" ]]; then
     for tdir in "$mt5_dir/MQL5/Profiles/Templates" "$mt5_dir/Profiles/Templates"; do
       if [[ -d "$tdir" ]]; then
-        cp -f "$ROOT/mt5/Templates/XauAssistant.tpl" "$tdir/XauAssistant.tpl" 2>/dev/null || true
-        cp -f "$ROOT/mt5/Templates/XauAssistant.tpl" "$tdir/default.tpl" 2>/dev/null || true
-        rm -f "$tdir/iziBot.tpl" 2>/dev/null || true
+        cp -f "$ROOT/mt5/Templates/iziWave.tpl" "$tdir/iziWave.tpl" 2>/dev/null || true
+        cp -f "$ROOT/mt5/Templates/iziWave.tpl" "$tdir/default.tpl" 2>/dev/null || true
+        rm -f "$tdir/iziBot.tpl" "$tdir/XauAssistant.tpl" 2>/dev/null || true
       fi
     done
     rm -f "$mt5_dir/MQL5/Experts/iziBot.tpl" 2>/dev/null || true
@@ -259,22 +259,22 @@ sync_ea_binary() {
 SYSTEMD_USER_DIR="$HOME/.config/systemd/user"
 
 use_systemd() {
-  [[ -f "$SYSTEMD_USER_DIR/izigold-main.service" ]] && command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1
+  [[ -f "$SYSTEMD_USER_DIR/iziwave-main.service" ]] && command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1
 }
 
 cmd_status() {
   local branch mgr="nohup"
   branch="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
   if use_systemd; then mgr="systemd --user"; fi
-  echo "=== iziGold VPS Status (branch: $branch | manager: $mgr) ==="
+  echo "=== iziWave VPS Status (branch: $branch | manager: $mgr) ==="
   local name pid unit_st
   for name in main miniapp relay ngrok mt5 feed; do
-    if [[ "$name" == "ngrok" && -z "${NGROK_DOMAIN:-}" && ! -f "$SYSTEMD_USER_DIR/izigold-ngrok.service" ]] && ! is_running ngrok; then
+    if [[ "$name" == "ngrok" && -z "${NGROK_DOMAIN:-}" && ! -f "$SYSTEMD_USER_DIR/iziwave-ngrok.service" ]] && ! is_running ngrok; then
       continue
     fi
-    if use_systemd && [[ -f "$SYSTEMD_USER_DIR/izigold-${name}.service" ]]; then
-      unit_st="$(systemctl --user is-active "izigold-${name}.service" 2>/dev/null || true)"
-      pid="$(systemctl --user show -p MainPID --value "izigold-${name}.service" 2>/dev/null || true)"
+    if use_systemd && [[ -f "$SYSTEMD_USER_DIR/iziwave-${name}.service" ]]; then
+      unit_st="$(systemctl --user is-active "iziwave-${name}.service" 2>/dev/null || true)"
+      pid="$(systemctl --user show -p MainPID --value "iziwave-${name}.service" 2>/dev/null || true)"
       if [[ "$unit_st" == "active" ]]; then
         [[ -z "$pid" || "$pid" == "0" ]] && pid="$(get_pid_label "$name" || true)"
         printf "  %-8s UP   (PID %s | systemd)\n" "$name" "${pid:-?}"
@@ -334,11 +334,11 @@ cmd_status() {
 }
 
 cmd_stop() {
-  echo "==> Stopping iziGold VPS stack..."
+  echo "==> Stopping iziWave VPS stack..."
   if use_systemd; then
     for name in feed mt5 ngrok relay miniapp main; do
-      if [[ -f "$SYSTEMD_USER_DIR/izigold-${name}.service" ]]; then
-        systemctl --user stop "izigold-${name}.service" 2>/dev/null || true
+      if [[ -f "$SYSTEMD_USER_DIR/iziwave-${name}.service" ]]; then
+        systemctl --user stop "iziwave-${name}.service" 2>/dev/null || true
       fi
     done
     echo "All systemd --user services stopped."
@@ -369,14 +369,14 @@ cmd_stop() {
 
 cmd_start() {
   if use_systemd; then
-    local units=(izigold-main.service izigold-miniapp.service izigold-relay.service)
-    [[ -f "$SYSTEMD_USER_DIR/izigold-ngrok.service" ]] && units+=(izigold-ngrok.service)
+    local units=(iziwave-main.service iziwave-miniapp.service iziwave-relay.service)
+    [[ -f "$SYSTEMD_USER_DIR/iziwave-ngrok.service" ]] && units+=(iziwave-ngrok.service)
     if [[ "$SKIP_MT5" -eq 0 ]]; then
-      [[ -f "$SYSTEMD_USER_DIR/izigold-mt5.service" ]] && units+=(izigold-mt5.service)
-      [[ -f "$SYSTEMD_USER_DIR/izigold-feed.service" ]] && units+=(izigold-feed.service)
+      [[ -f "$SYSTEMD_USER_DIR/iziwave-mt5.service" ]] && units+=(iziwave-mt5.service)
+      [[ -f "$SYSTEMD_USER_DIR/iziwave-feed.service" ]] && units+=(iziwave-feed.service)
     fi
     if [[ "$RESTART_MT5" -eq 1 && "$SKIP_MT5" -eq 0 ]]; then
-      systemctl --user restart izigold-mt5.service izigold-feed.service 2>/dev/null || true
+      systemctl --user restart iziwave-mt5.service iziwave-feed.service 2>/dev/null || true
     fi
     systemctl --user start "${units[@]}"
     for _ in $(seq 1 15); do
@@ -417,7 +417,7 @@ cmd_start() {
     fi
   done
 
-  echo "==> Launching iziGold VPS stack (branch: $branch)..."
+  echo "==> Launching iziWave VPS stack (branch: $branch)..."
 
   # 1. Main FastAPI service (--no-access-log keeps logs focused on warnings/errors)
   if is_running main; then
@@ -547,9 +547,9 @@ cmd_start() {
 cmd_logs() {
   if use_systemd; then
     if [[ -n "$LOG_TARGET" ]]; then
-      exec journalctl --user -u "izigold-${LOG_TARGET}.service" -n 80 -f
+      exec journalctl --user -u "iziwave-${LOG_TARGET}.service" -n 80 -f
     fi
-    exec journalctl --user -u "izigold-*.service" -n 80 -f
+    exec journalctl --user -u "iziwave-*.service" -n 80 -f
   fi
   if [[ -n "$LOG_TARGET" ]]; then
     local f="$RUN_DIR/vps-${LOG_TARGET}.log"
@@ -685,7 +685,7 @@ cmd_rollback_mt5() {
   tag="$(basename "$target_dir")"
   echo "==> Rolling back MT5 binaries to snapshot: $tag"
   if use_systemd; then
-    systemctl --user stop izigold-feed.service izigold-mt5.service 2>/dev/null || true
+    systemctl --user stop iziwave-feed.service iziwave-mt5.service 2>/dev/null || true
   else
     stop_by_pidfile feed
     pkill -f "mt5_feed\.py" 2>/dev/null || true
@@ -699,7 +699,7 @@ cmd_rollback_mt5() {
   echo "Restored terminal64.exe from $tag. Restarting MT5 & feed..."
 
   if use_systemd; then
-    systemctl --user start izigold-mt5.service izigold-feed.service
+    systemctl --user start iziwave-mt5.service iziwave-feed.service
   else
     cmd_start
   fi
@@ -730,9 +730,9 @@ cmd_install_systemd() {
   fi
   mkdir -p "$SYSTEMD_USER_DIR"
 
-  cat > "$SYSTEMD_USER_DIR/izigold-main.service" <<EOF
+  cat > "$SYSTEMD_USER_DIR/iziwave-main.service" <<EOF
 [Unit]
-Description=iziGold Main Trading Service (FastAPI :9000 + Telegram)
+Description=iziWave Main Trading Service (FastAPI :9000 + Telegram)
 After=network-online.target
 Wants=network-online.target
 
@@ -749,10 +749,10 @@ TimeoutStopSec=5
 WantedBy=default.target
 EOF
 
-  cat > "$SYSTEMD_USER_DIR/izigold-miniapp.service" <<EOF
+  cat > "$SYSTEMD_USER_DIR/iziwave-miniapp.service" <<EOF
 [Unit]
-Description=iziGold Telegram Mini-App Service (FastAPI :$MINIAPP_PORT)
-After=network-online.target izigold-main.service
+Description=iziWave Telegram Mini-App Service (FastAPI :$MINIAPP_PORT)
+After=network-online.target iziwave-main.service
 Wants=network-online.target
 
 [Service]
@@ -768,10 +768,10 @@ TimeoutStopSec=5
 WantedBy=default.target
 EOF
 
-  cat > "$SYSTEMD_USER_DIR/izigold-relay.service" <<EOF
+  cat > "$SYSTEMD_USER_DIR/iziwave-relay.service" <<EOF
 [Unit]
-Description=iziGold MT5 Host File Relay
-After=izigold-main.service
+Description=iziWave MT5 Host File Relay
+After=iziwave-main.service
 
 [Service]
 Type=simple
@@ -787,10 +787,10 @@ EOF
   local ngrok_bin=""
   ngrok_bin="$(detect_ngrok || true)"
   if [[ -n "$ngrok_bin" && -n "${NGROK_DOMAIN:-}" && -n "${NGROK_AUTHTOKEN:-}" ]]; then
-    cat > "$SYSTEMD_USER_DIR/izigold-ngrok.service" <<EOF
+    cat > "$SYSTEMD_USER_DIR/iziwave-ngrok.service" <<EOF
 [Unit]
-Description=iziGold Mini-App ngrok Tunnel
-After=network-online.target izigold-miniapp.service
+Description=iziWave Mini-App ngrok Tunnel
+After=network-online.target iziwave-miniapp.service
 Wants=network-online.target
 
 [Service]
@@ -806,10 +806,10 @@ EOF
   fi
 
   if detect_mt5_exe >/dev/null 2>&1; then
-    cat > "$SYSTEMD_USER_DIR/izigold-mt5.service" <<EOF
+    cat > "$SYSTEMD_USER_DIR/iziwave-mt5.service" <<EOF
 [Unit]
-Description=iziGold MetaTrader 5 Terminal (Wine)
-After=izigold-main.service izigold-relay.service
+Description=iziWave MetaTrader 5 Terminal (Wine)
+After=iziwave-main.service iziwave-relay.service
 
 [Service]
 Type=simple
@@ -829,10 +829,10 @@ EOF
   fi
 
   if detect_wine_python >/dev/null 2>&1; then
-    cat > "$SYSTEMD_USER_DIR/izigold-feed.service" <<EOF
+    cat > "$SYSTEMD_USER_DIR/iziwave-feed.service" <<EOF
 [Unit]
-Description=iziGold MT5 Read-Only Live Feed Bridge
-After=izigold-miniapp.service izigold-mt5.service
+Description=iziWave MT5 Read-Only Live Feed Bridge
+After=iziwave-miniapp.service iziwave-mt5.service
 
 [Service]
 Type=simple
@@ -849,9 +849,9 @@ WantedBy=default.target
 EOF
   fi
 
-  cat > "$SYSTEMD_USER_DIR/izigold-backup.service" <<EOF
+  cat > "$SYSTEMD_USER_DIR/iziwave-backup.service" <<EOF
 [Unit]
-Description=iziGold Daily SQLite Backup
+Description=iziWave Daily SQLite Backup
 
 [Service]
 Type=oneshot
@@ -859,9 +859,9 @@ WorkingDirectory=$ROOT
 ExecStart=/bin/bash $ROOT/scripts/backup-data.sh
 EOF
 
-  cat > "$SYSTEMD_USER_DIR/izigold-backup.timer" <<EOF
+  cat > "$SYSTEMD_USER_DIR/iziwave-backup.timer" <<EOF
 [Unit]
-Description=Run iziGold Daily SQLite Backup at 03:30
+Description=Run iziWave Daily SQLite Backup at 03:30
 
 [Timer]
 OnCalendar=*-*-* 03:30:00
@@ -872,25 +872,25 @@ WantedBy=timers.target
 EOF
 
   systemctl --user daemon-reload
-  local enable_units=(izigold-main.service izigold-miniapp.service izigold-relay.service izigold-backup.timer)
-  [[ -f "$SYSTEMD_USER_DIR/izigold-ngrok.service" ]] && enable_units+=(izigold-ngrok.service)
-  [[ -f "$SYSTEMD_USER_DIR/izigold-mt5.service" ]] && enable_units+=(izigold-mt5.service)
-  [[ -f "$SYSTEMD_USER_DIR/izigold-feed.service" ]] && enable_units+=(izigold-feed.service)
+  local enable_units=(iziwave-main.service iziwave-miniapp.service iziwave-relay.service iziwave-backup.timer)
+  [[ -f "$SYSTEMD_USER_DIR/iziwave-ngrok.service" ]] && enable_units+=(iziwave-ngrok.service)
+  [[ -f "$SYSTEMD_USER_DIR/iziwave-mt5.service" ]] && enable_units+=(iziwave-mt5.service)
+  [[ -f "$SYSTEMD_USER_DIR/iziwave-feed.service" ]] && enable_units+=(iziwave-feed.service)
   systemctl --user enable "${enable_units[@]}"
-  systemctl --user start izigold-backup.timer
+  systemctl --user start iziwave-backup.timer
 
   # Remove legacy cron watchdog & backup entries so cron never conflicts with systemd
   if command -v crontab >/dev/null 2>&1; then
     local cur cleaned
     cur="$(crontab -l 2>/dev/null || true)"
-    cleaned="$(printf '%s\n' "$cur" | grep -v '# izigold-watchdog' | grep -v '# izigold-backup' || true)"
+    cleaned="$(printf '%s\n' "$cur" | grep -v '# iziwave-watchdog' | grep -v '# iziwave-backup' || true)"
     if [[ "$cur" != "$cleaned" ]]; then
       if [[ -n "$cleaned" ]]; then
         printf '%s\n' "$cleaned" | crontab -
       else
         crontab -r 2>/dev/null || true
       fi
-      echo "Removed legacy izigold cron entries (replaced by systemd --user + izigold-backup.timer)."
+      echo "Removed legacy izigold cron entries (replaced by systemd --user + iziwave-backup.timer)."
     fi
   fi
 
@@ -935,24 +935,24 @@ cmd_update() {
   printf '%s\n' "$changed" | grep -qE '^(service/app/.*\.py|config/.*\.json)$' && need_py=1
   printf '%s\n' "$changed" | grep -q '^scripts/mt5_relay\.py$' && need_relay=1
   printf '%s\n' "$changed" | grep -q '^bridge/mt5_feed\.py$' && need_feed=1
-  printf '%s\n' "$changed" | grep -qE '^mt5/(Experts/XauAssistant\.ex5|Templates/XauAssistant\.tpl)$' && need_mt5=1
+  printf '%s\n' "$changed" | grep -qE '^mt5/(Experts/iziWave\.ex5|Templates/iziWave\.tpl)$' && need_mt5=1
 
   if use_systemd; then
     if [[ "$need_py" -eq 1 ]]; then
-      echo "    Restarting izigold-main & izigold-miniapp..."
-      systemctl --user restart izigold-main.service izigold-miniapp.service
+      echo "    Restarting iziwave-main & iziwave-miniapp..."
+      systemctl --user restart iziwave-main.service iziwave-miniapp.service
     fi
     if [[ "$need_relay" -eq 1 ]]; then
-      echo "    Restarting izigold-relay..."
-      systemctl --user restart izigold-relay.service
+      echo "    Restarting iziwave-relay..."
+      systemctl --user restart iziwave-relay.service
     fi
     if [[ "$need_mt5" -eq 1 ]]; then
-      echo "    Syncing updated EA & gracefully restarting izigold-mt5..."
-      systemctl --user restart izigold-mt5.service
+      echo "    Syncing updated EA & gracefully restarting iziwave-mt5..."
+      systemctl --user restart iziwave-mt5.service
     fi
     if [[ "$need_feed" -eq 1 ]]; then
-      echo "    Restarting izigold-feed..."
-      systemctl --user restart izigold-feed.service
+      echo "    Restarting iziwave-feed..."
+      systemctl --user restart iziwave-feed.service
     fi
     if [[ "$need_py$need_relay$need_feed$need_mt5" == "0000" ]]; then
       echo "    Static/docs/test changes only -> 0 restarts needed (live immediately)."
@@ -996,18 +996,18 @@ cmd_install_watchdog() {
     echo "ERROR: crontab not found on this host." >&2
     exit 1
   fi
-  local wd_line="*/2 * * * * DISPLAY=$DISP WINEPREFIX=$WINEPREFIX bash $ROOT/scripts/vps-launch.sh watchdog # izigold-watchdog"
-  local bk_line="30 3 * * * bash $ROOT/scripts/backup-data.sh >/dev/null 2>&1 # izigold-backup"
+  local wd_line="*/2 * * * * DISPLAY=$DISP WINEPREFIX=$WINEPREFIX bash $ROOT/scripts/vps-launch.sh watchdog # iziwave-watchdog"
+  local bk_line="30 3 * * * bash $ROOT/scripts/backup-data.sh >/dev/null 2>&1 # iziwave-backup"
   local cur
   cur="$(crontab -l 2>/dev/null || true)"
-  cur="$(printf '%s\n' "$cur" | grep -v '# izigold-watchdog' | grep -v '# izigold-backup' || true)"
+  cur="$(printf '%s\n' "$cur" | grep -v '# iziwave-watchdog' | grep -v '# iziwave-backup' || true)"
   {
     [[ -n "$cur" ]] && printf '%s\n' "$cur"
     printf '%s\n' "$wd_line"
     printf '%s\n' "$bk_line"
   } | crontab -
-  echo "Installed iziGold cron jobs (2-min watchdog + daily 03:30 DB backup)."
-  crontab -l | grep -E 'izigold-(watchdog|backup)'
+  echo "Installed iziWave cron jobs (2-min watchdog + daily 03:30 DB backup)."
+  crontab -l | grep -E 'iziwave-(watchdog|backup)'
 }
 
 case "$CMD" in

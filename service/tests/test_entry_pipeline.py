@@ -25,7 +25,7 @@ from app.entry_pipeline import (
 )
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PIPELINE_DIR = ROOT / "mt5" / "Include" / "XauAssistant" / "EntryPipeline"
+PIPELINE_DIR = ROOT / "mt5" / "Include" / "iziWave" / "EntryPipeline"
 PIPELINE_JSON = ROOT / "config" / "entry_pipeline.json"
 
 

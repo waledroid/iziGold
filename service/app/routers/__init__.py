@@ -1,1 +1,1 @@
-"""FastAPI Routers for the iziGold Service."""
+"""FastAPI Routers for the iziWave Service."""

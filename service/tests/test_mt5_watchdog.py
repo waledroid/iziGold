@@ -114,20 +114,20 @@ def test_vps_launch_script_contains_wine_and_mt5_guardrails():
     backup_script = (repo_root / "scripts" / "backup-data.sh").read_text(encoding="utf-8")
     assert "snapshot-mt5 --only-if-healthy" in backup_script
     for unit_name, subcmd in (
-        ("izigold-mt5.service", "_run-mt5"),
-        ("izigold-feed.service", "_run-feed"),
+        ("iziwave-mt5.service", "_run-mt5"),
+        ("iziwave-feed.service", "_run-feed"),
     ):
         unit = (repo_root / "deploy" / "systemd" / unit_name).read_text(encoding="utf-8")
         assert "/usr/bin/wine" not in unit
         assert f"vps-launch.sh {subcmd}" in unit
     install_script = (repo_root / "scripts" / "vps-install.sh").read_text(encoding="utf-8")
     assert "apt-mark hold" in install_script
-    assert "99-izigold-hold-wine" in install_script
+    assert "99-iziwave-hold-wine" in install_script
     assert "snapshot-mt5" in install_script
     assert "tailscale funnel --bg" in install_script
     assert "render_bar" in install_script
     assert "stage01_check" in install_script
     assert "stage09_check" in install_script
     assert "stage10_check" in install_script
-    assert (repo_root / "deploy" / "systemd" / "izigold-backup.timer").is_file()
-    assert (repo_root / "deploy" / "systemd" / "izigold-backup.service").is_file()
+    assert (repo_root / "deploy" / "systemd" / "iziwave-backup.timer").is_file()
+    assert (repo_root / "deploy" / "systemd" / "iziwave-backup.service").is_file()

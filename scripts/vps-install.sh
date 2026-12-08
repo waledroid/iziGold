@@ -2,9 +2,9 @@
 set -euo pipefail
 
 # =============================================================================
-# iziGold Full Single-Script Linux VPS Installer (Idempotent, 10 Stages)
+# iziWave Full Single-Script Linux VPS Installer (Idempotent, 10 Stages)
 # =============================================================================
-# Deploys the complete iziGold trading stack on a fresh or existing Linux VPS:
+# Deploys the complete iziWave trading stack on a fresh or existing Linux VPS:
 #   Stage 01: Base OS packages (Python, Xvfb, curl, git, sqlite3, xdotool)
 #   Stage 02: Official WineHQ Stable (11+, avoids Ubuntu wine 10.0 anti-debug)
 #   Stage 03: Wine update freeze (apt-mark hold + unattended-upgrades blacklist)
@@ -368,7 +368,7 @@ stage03_check() {
   if ! command -v apt-mark >/dev/null 2>&1; then
     return 0
   fi
-  [[ -f /etc/apt/apt.conf.d/99-izigold-hold-wine ]] || return 1
+  [[ -f /etc/apt/apt.conf.d/99-iziwave-hold-wine ]] || return 1
   local held pkg
   held="$(apt-mark showhold 2>/dev/null || true)"
   for pkg in winehq-stable wine-stable; do
@@ -390,14 +390,14 @@ _freeze_wine_updates() {
     run_root apt-mark hold "${pkgs[@]}"
   fi
   if [[ -d /etc/apt/apt.conf.d ]]; then
-    local content='// Managed by iziGold vps-install.sh — prevent unattended-upgrades from bumping Wine mid-week
+    local content='// Managed by iziWave vps-install.sh — prevent unattended-upgrades from bumping Wine mid-week
 Unattended-Upgrade::Package-Blacklist {
     "wine";
     "winehq-";
     "wine-stable";
 };
 '
-    printf '%s' "$content" | run_root tee /etc/apt/apt.conf.d/99-izigold-hold-wine >/dev/null
+    printf '%s' "$content" | run_root tee /etc/apt/apt.conf.d/99-iziwave-hold-wine >/dev/null
   fi
 }
 
@@ -537,9 +537,9 @@ stage06_check() {
   mt5_exe="$(detect_mt5_exe 2>/dev/null || true)"
   [[ -n "$mt5_exe" ]] || return 1
   mt5_dir="$(dirname "$mt5_exe")"
-  cmp -s "$ROOT/mt5/Experts/XauAssistant.ex5" "$mt5_dir/MQL5/Experts/XauAssistant.ex5" 2>/dev/null || return 1
-  if [[ -f "$ROOT/mt5/Templates/XauAssistant.tpl" ]]; then
-    cmp -s "$ROOT/mt5/Templates/XauAssistant.tpl" "$mt5_dir/MQL5/Profiles/Templates/XauAssistant.tpl" 2>/dev/null || return 1
+  cmp -s "$ROOT/mt5/Experts/iziWave.ex5" "$mt5_dir/MQL5/Experts/iziWave.ex5" 2>/dev/null || return 1
+  if [[ -f "$ROOT/mt5/Templates/iziWave.tpl" ]]; then
+    cmp -s "$ROOT/mt5/Templates/iziWave.tpl" "$mt5_dir/MQL5/Profiles/Templates/iziWave.tpl" 2>/dev/null || return 1
   fi
   [[ -L "$ROOT/backups/mt5-bin/latest" && -f "$ROOT/backups/mt5-bin/latest/terminal64.exe" ]] || return 1
   return 0
@@ -550,16 +550,16 @@ _sync_ea_and_snapshot() {
   mt5_exe="$(detect_mt5_exe)"
   mt5_dir="$(dirname "$mt5_exe")"
   run_as_user mkdir -p "$mt5_dir/MQL5/Experts" "$mt5_dir/MQL5/Include" "$mt5_dir/MQL5/Scripts" "$mt5_dir/MQL5/Profiles/Templates"
-  run_as_user cp -f "$ROOT/mt5/Experts/XauAssistant.ex5" "$mt5_dir/MQL5/Experts/"
-  run_as_user cp -f "$ROOT/mt5/Experts/XauAssistant.mq5" "$mt5_dir/MQL5/Experts/"
-  run_as_user cp -rf "$ROOT/mt5/Include/XauAssistant" "$mt5_dir/MQL5/Include/"
+  run_as_user cp -f "$ROOT/mt5/Experts/iziWave.ex5" "$mt5_dir/MQL5/Experts/"
+  run_as_user cp -f "$ROOT/mt5/Experts/iziWave.mq5" "$mt5_dir/MQL5/Experts/"
+  run_as_user cp -rf "$ROOT/mt5/Include/iziWave" "$mt5_dir/MQL5/Include/"
   run_as_user cp -f "$ROOT/mt5/Scripts/XauMaintenance.mq5" "$mt5_dir/MQL5/Scripts/"
-  if [[ -f "$ROOT/mt5/Templates/XauAssistant.tpl" ]]; then
+  if [[ -f "$ROOT/mt5/Templates/iziWave.tpl" ]]; then
     for tdir in "$mt5_dir/MQL5/Profiles/Templates" "$mt5_dir/Profiles/Templates"; do
       if [[ -d "$tdir" ]]; then
-        run_as_user cp -f "$ROOT/mt5/Templates/XauAssistant.tpl" "$tdir/XauAssistant.tpl" 2>/dev/null || true
-        run_as_user cp -f "$ROOT/mt5/Templates/XauAssistant.tpl" "$tdir/default.tpl" 2>/dev/null || true
-        run_as_user rm -f "$tdir/iziBot.tpl" 2>/dev/null || true
+        run_as_user cp -f "$ROOT/mt5/Templates/iziWave.tpl" "$tdir/iziWave.tpl" 2>/dev/null || true
+        run_as_user cp -f "$ROOT/mt5/Templates/iziWave.tpl" "$tdir/default.tpl" 2>/dev/null || true
+        run_as_user rm -f "$tdir/iziBot.tpl" "$tdir/XauAssistant.tpl" 2>/dev/null || true
       fi
     done
     run_as_user rm -f "$mt5_dir/MQL5/Experts/iziBot.tpl" 2>/dev/null || true
@@ -569,7 +569,7 @@ _sync_ea_and_snapshot() {
 
 stage06_run() {
   local t0="$1"
-  run_step_tqdm 6 "EA binary, templates & snap" 15 95 "Syncing XauAssistant EA & snapshotting MT5 build" "$t0" \
+  run_step_tqdm 6 "EA binary, templates & snap" 15 95 "Syncing iziWave EA & snapshotting MT5 build" "$t0" \
     _sync_ea_and_snapshot
 }
 
@@ -676,8 +676,8 @@ _wire_tailscale_url() {
       upsert_env_val "NGROK_DOMAIN" ""
     fi
   fi
-  if [[ -f "$ROOT/service/xau_assistant.db" && -x "$ROOT/service/.venv/bin/python" ]]; then
-    "$ROOT/service/.venv/bin/python" - "$ROOT/service/xau_assistant.db" <<'PY' 2>/dev/null || true
+  if [[ -f "$ROOT/service/iziwave.db" && -x "$ROOT/service/.venv/bin/python" ]]; then
+    "$ROOT/service/.venv/bin/python" - "$ROOT/service/iziwave.db" <<'PY' 2>/dev/null || true
 import sqlite3, sys
 conn = sqlite3.connect(sys.argv[1])
 cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='profile'")
@@ -740,17 +740,17 @@ stage09_run() {
 stage10_check() {
   if [[ "$USE_USER_SYSTEMD" -eq 1 ]]; then
     local udir="$USER_HOME/.config/systemd/user"
-    [[ -f "$udir/izigold-main.service" && -f "$udir/izigold-miniapp.service" && -f "$udir/izigold-relay.service" && -f "$udir/izigold-backup.timer" ]] || return 1
+    [[ -f "$udir/iziwave-main.service" && -f "$udir/iziwave-miniapp.service" && -f "$udir/iziwave-relay.service" && -f "$udir/iziwave-backup.timer" ]] || return 1
     if [[ "$SKIP_MT5" -eq 0 ]]; then
-      [[ -f "$udir/izigold-mt5.service" ]] || return 1
+      [[ -f "$udir/iziwave-mt5.service" ]] || return 1
     fi
     return 0
   fi
 
   local sdir="/etc/systemd/system"
-  local req_units=(izigold-main.service izigold-miniapp.service izigold-relay.service izigold-backup.service izigold-backup.timer)
+  local req_units=(iziwave-main.service iziwave-miniapp.service iziwave-relay.service iziwave-backup.service iziwave-backup.timer)
   if [[ "$SKIP_MT5" -eq 0 ]]; then
-    req_units+=(izigold-xvfb.service izigold-mt5.service izigold-feed.service)
+    req_units+=(iziwave-xvfb.service iziwave-mt5.service iziwave-feed.service)
   fi
   local u
   for u in "${req_units[@]}"; do
@@ -781,7 +781,7 @@ _install_systemd_units() {
     [[ -f "$unit" ]] || continue
     name="$(basename "$unit")"
     # Skip legacy tunnel units when Tailscale Funnel is active
-    if [[ "$name" == "izigold-ngrok.service" || "$name" == "izigold-tunnel.service" ]]; then
+    if [[ "$name" == "iziwave-ngrok.service" || "$name" == "iziwave-tunnel.service" ]]; then
       if [[ "$SKIP_TAILSCALE" -eq 0 ]]; then
         continue
       fi
@@ -800,9 +800,9 @@ _install_systemd_units() {
 
   run_root systemctl daemon-reload
 
-  local enable_units=(izigold-main.service izigold-miniapp.service izigold-relay.service izigold-backup.timer)
+  local enable_units=(iziwave-main.service iziwave-miniapp.service iziwave-relay.service iziwave-backup.timer)
   if [[ "$SKIP_MT5" -eq 0 ]]; then
-    enable_units=(izigold-xvfb.service "${enable_units[@]}" izigold-mt5.service izigold-feed.service)
+    enable_units=(iziwave-xvfb.service "${enable_units[@]}" iziwave-mt5.service iziwave-feed.service)
   fi
   if [[ "$START_SERVICES" -eq 1 ]]; then
     run_root systemctl enable --now "${enable_units[@]}"
@@ -866,7 +866,7 @@ execute_stage() {
 # ---------------------------------------------------------------------------
 TOTAL_T0="$(date +%s)"
 echo ""
-echo "${C_BOLD}=== iziGold Full Linux VPS Installer (10 Stages | Idempotent) ===${C_RESET}"
+echo "${C_BOLD}=== iziWave Full Linux VPS Installer (10 Stages | Idempotent) ===${C_RESET}"
 echo "${C_DIM}Repo: $ROOT | User: $USER_NAME | WinePrefix: $WINEPREFIX | Mode: $([[ $DRY_RUN -eq 1 ]] && echo DRY-RUN || echo APPLY)${C_RESET}"
 echo ""
 
@@ -900,6 +900,6 @@ else
   fi
   if [[ -z "$(read_env_val TELEGRAM_BOT_TOKEN || true)" ]]; then
     echo ""
-    echo "${C_YELLOW}Next step:${C_RESET} set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in $ROOT/service/.env, then restart izigold-main."
+    echo "${C_YELLOW}Next step:${C_RESET} set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in $ROOT/service/.env, then restart iziwave-main."
   fi
 fi

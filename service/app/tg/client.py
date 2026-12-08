@@ -1,4 +1,4 @@
-"""Telegram client transport and pinned message maintenance for XAU Assistant."""
+"""Telegram client transport and pinned message maintenance for iziWave."""
 
 from __future__ import annotations
 

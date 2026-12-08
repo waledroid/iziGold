@@ -1,0 +1,15 @@
+[Unit]
+Description=iziWave ngrok Tunnel (Mini-App HTTPS -> 127.0.0.1:9101)
+After=network-online.target iziwave-miniapp.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+EnvironmentFile=-@REPO@/service/.env
+ExecStart=/bin/sh -c 'exec ngrok http --url="$NGROK_DOMAIN" --inspect=false http://127.0.0.1:9101'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=iziWave Daily SQLite & Healthy MT5 Binary Backup
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@REPO@
+Environment=WINEPREFIX=@WINEPREFIX@
+ExecStart=/bin/bash @REPO@/scripts/backup-data.sh

@@ -3,7 +3,7 @@
 Pure functions over candle lists -- no MT5/MQL5 dependency, no I/O. Used to
 paint the same HalfTrend + EMA context lines on the rendered trade PNGs that
 the EA paints live on the MT5 chart (see
-mt5/Include/XauAssistant/Strategies/HalfTrendEma.mqh). Display-only: nothing
+mt5/Include/iziWave/Strategies/HalfTrendEma.mqh). Display-only: nothing
 here feeds back into signal logic.
 """
 
@@ -64,7 +64,7 @@ def bollinger(
 
 def halftrend(candles, amplitude: int = 4) -> list[tuple[float, int] | None]:
     """Python port of CHalfTrendEmaStrategy::ProcessClosedBar (see
-    mt5/Include/XauAssistant/Strategies/HalfTrendEma.mqh lines 89-151).
+    mt5/Include/iziWave/Strategies/HalfTrendEma.mqh lines 89-151).
 
     `candles` must be oldest -> newest (matches the /analyze payload and
     tests/fixtures.py). Returns a list the same length as `candles`; each

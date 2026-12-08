@@ -4,7 +4,7 @@
 Pure functions: candles in, zones out. This module is the SINGLE Python
 implementation -- the mini-app, the dashboard, the screenshot renders and
 (increment 2) the replay all call it. Its twin is
-mt5/Include/XauAssistant/SrZones.mqh; the two must produce the same boxes
+mt5/Include/iziWave/SrZones.mqh; the two must produce the same boxes
 from the same bars, so the processing order below is a contract, not a
 convenience. Change one, change both.
 """

@@ -1,4 +1,4 @@
-# XAU Assistant
+# iziWave
 
 ## Repository shape
 
@@ -56,4 +56,4 @@
 - MT5 is never containerized. The bridge runs on the host: native Windows Python on Windows, or Windows Python inside `~/.mt5` under Wine on Linux. It is read-only and feeds the mini-app; EA-to-service communication must still work if the bridge is unavailable.
 - Linux MT5 uses the dedicated `WINEPREFIX` (default `~/.mt5`); use `WINEPREFIX=~/.mt5 winecfg` to fix display scaling or clipped windows rather than changing Docker services.
 - The WebRequest allowlist does NOT persist under Wine (tested 2026-09-23): it is GUI-only, stored encrypted in `Config/settings.ini`, and is lost on every MT5 restart even after a clean exit. Startup-ini keys (`WebRequestUrl=`) and `terminal.ini`/`common.ini` `[Experts]` sections have no effect — never re-add them. `err=4014` in the MQL5 log is the symptom and `launch.py` diagnoses it.
-- The durable fix is the FILE RELAY (implemented): `mt5/Include/XauAssistant/Transport.mqh` is the EA's single network path (AUTO probes `/health`; uses HTTP when allowed, else writes `MQL5/Files/xau_relay_req.json`), and `scripts/mt5_relay.py`, started by `launch.py` as a HOST process, answers from `xau_relay_resp.json` over an ordinary socket — no allowlist, no GUI, nothing to re-set. On native Windows WebRequest wins and behaviour is unchanged. Recompile the EA after touching `Transport.mqh`/`AiApi.mqh`/`UiApi.mqh`.
+- The durable fix is the FILE RELAY (implemented): `mt5/Include/iziWave/Transport.mqh` is the EA's single network path (AUTO probes `/health`; uses HTTP when allowed, else writes `MQL5/Files/xau_relay_req.json`), and `scripts/mt5_relay.py`, started by `launch.py` as a HOST process, answers from `xau_relay_resp.json` over an ordinary socket — no allowlist, no GUI, nothing to re-set. On native Windows WebRequest wins and behaviour is unchanged. Recompile the EA after touching `Transport.mqh`/`AiApi.mqh`/`UiApi.mqh`.

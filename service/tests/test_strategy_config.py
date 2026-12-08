@@ -1,6 +1,6 @@
 """Enforcement for config/strategy.json, the single source of truth for
 strategy parameters that used to be declared TWICE: once as an MQL5 `input`
-default in mt5/Experts/XauAssistant.mq5, once as a module constant in
+default in mt5/Experts/iziWave.mq5, once as a module constant in
 scripts/backtest.py. They agreed only because a human remembered to edit
 both files every time.
 
@@ -38,8 +38,8 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "config" / "strategy.json"
-EA_PATH = ROOT / "mt5" / "Experts" / "XauAssistant.mq5"
-TRADE_MANAGER_PATH = ROOT / "mt5" / "Include" / "XauAssistant" / "TradeManager.mqh"
+EA_PATH = ROOT / "mt5" / "Experts" / "iziWave.mq5"
+TRADE_MANAGER_PATH = ROOT / "mt5" / "Include" / "iziWave" / "TradeManager.mqh"
 
 # shared config key -> (EA `input` name, backtest.py module attribute)
 # The trading window is a single EA input pair mapped onto one backtest
@@ -157,7 +157,7 @@ def _load_bt():
 def test_strategy_config_matches_the_ea():
     """Every mapped JSON value -- the shared block AND each strategy's own
     block -- must equal the live EA's `input` default, parsed straight out
-    of mt5/Experts/XauAssistant.mq5. The EA is the authority -- if this
+    of mt5/Experts/iziWave.mq5. The EA is the authority -- if this
     fails, config/strategy.json (or the backtest that reads it) has drifted
     from what actually trades live."""
     config = _load_config()

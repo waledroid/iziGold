@@ -1,4 +1,4 @@
-"""Telegram Bot Background Service Loops & Command Dispatch for XAU Assistant.
+"""Telegram Bot Background Service Loops & Command Dispatch for iziWave.
 
 Manages the long-polling loop, callback routing, pinned command cheat-sheet,
 and lightweight text chart links to the Telegram Mini-App (no matplotlib PNG renders).

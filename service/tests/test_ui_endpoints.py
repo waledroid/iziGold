@@ -143,7 +143,7 @@ def test_dashboard_served(client):
     client.post("/api/profile", json={})  # Skip: profile row must exist for / to serve the dashboard
     r = client.get("/")
     assert r.status_code == 200
-    assert "<title>izi</title>" in r.text
+    assert "<title>iziWave</title>" in r.text
     assert "izi-gold-icon.svg" in r.text
     assert "/static/dashboard.css" in r.text
     assert "/static/dashboard.js" in r.text

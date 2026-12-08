@@ -1,4 +1,4 @@
-"""Telegram bot modular package for XAU Assistant."""
+"""Telegram bot modular package for iziWave."""
 
 from __future__ import annotations
 

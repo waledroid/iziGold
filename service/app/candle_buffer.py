@@ -1,4 +1,4 @@
-"""Unified Multi-Asset In-Memory Candle Buffer Manager for XAU Assistant.
+"""Unified Multi-Asset In-Memory Candle Buffer Manager for iziWave.
 
 Maintains chronological, deduplicated candle series for all active markets
 (Gold M5/M15, BTC M5/M15) with thread-safe updates and bounded window caps.

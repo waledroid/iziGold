@@ -1,4 +1,4 @@
-"""Telegram bot integration for XAU Assistant.
+"""Telegram bot integration for iziWave.
 
 Re-exports all symbols from the modular app.tg package for backward compatibility.
 """

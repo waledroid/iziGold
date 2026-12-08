@@ -1,0 +1,22 @@
+[Unit]
+Description=iziWave MetaTrader 5 Terminal (Wine + iziWave EA)
+After=iziwave-xvfb.service iziwave-main.service iziwave-relay.service
+Requires=iziwave-xvfb.service
+
+[Service]
+Type=simple
+User=@USER@
+Environment=DISPLAY=:99
+Environment=WINEPREFIX=@WINEPREFIX@
+Environment=WINEDEBUG=-all
+EnvironmentFile=-@REPO@/service/.env
+WorkingDirectory=@REPO@
+ExecStart=/bin/bash @REPO@/scripts/vps-launch.sh _run-mt5
+ExecStop=/bin/bash @REPO@/scripts/stop-mt5.sh
+KillMode=process
+TimeoutStopSec=40
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

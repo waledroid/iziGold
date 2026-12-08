@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$ROOT/service/.env"
 
-DB_REL="xau_assistant.db"
+DB_REL="iziwave.db"
 if [[ -f "$ENV_FILE" ]]; then
   ENV_DB="$(grep -E '^DB_PATH=' "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
   if [[ -n "$ENV_DB" ]]; then
@@ -27,7 +27,7 @@ fi
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$ROOT/backups"
-TARGET="$ROOT/backups/xau-assistant-$STAMP.db"
+TARGET="$ROOT/backups/iziwave-$STAMP.db"
 
 PY_BIN="$ROOT/service/.venv/bin/python"
 [[ -x "$PY_BIN" ]] || PY_BIN="python3"

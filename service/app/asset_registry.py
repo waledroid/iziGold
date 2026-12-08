@@ -1,4 +1,4 @@
-"""Centralized Multi-Asset & Strategy Registry for XAU Assistant.
+"""Centralized Multi-Asset & Strategy Registry for iziWave.
 
 Provides a single source of truth for asset specifications, price formatting,
 display badges, default lot sizes, and strategy lane associations.

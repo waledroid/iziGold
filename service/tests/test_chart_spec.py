@@ -19,10 +19,10 @@ from pathlib import Path
 from app import chart_spec
 
 ROOT = Path(__file__).resolve().parents[2]
-EA = ROOT / "mt5" / "Experts" / "XauAssistant.mq5"
-HT = ROOT / "mt5" / "Include" / "XauAssistant" / "Strategies" / "HalfTrendEma.mqh"
-SRB = ROOT / "mt5" / "Include" / "XauAssistant" / "SrBoxes.mqh"
-TRB = ROOT / "mt5" / "Include" / "XauAssistant" / "TradeBoxes.mqh"
+EA = ROOT / "mt5" / "Experts" / "iziWave.mq5"
+HT = ROOT / "mt5" / "Include" / "iziWave" / "Strategies" / "HalfTrendEma.mqh"
+SRB = ROOT / "mt5" / "Include" / "iziWave" / "SrBoxes.mqh"
+TRB = ROOT / "mt5" / "Include" / "iziWave" / "TradeBoxes.mqh"
 
 _LIT = r"C'(\d+),(\d+),(\d+)'"
 
@@ -143,12 +143,12 @@ def test_mt5_clean_chart_redesign_defaults():
     assert bear == chart_spec.hex_to_rgb(chart_spec.load()["theme"]["candle_bear"])
 
 
-def test_mt5_template_auto_spawn_prefers_xau_assistant_not_legacy_izibot():
-    """Auto-spawned Gold/BTC charts must always attach XauAssistant.tpl, never legacy iziBot.tpl."""
+def test_mt5_template_auto_spawn_prefers_iziwave_not_legacy_izibot():
+    """Auto-spawned Gold/BTC charts must always attach iziWave.tpl, never legacy iziBot.tpl."""
     text = EA.read_text(encoding="utf-8")
     m = re.search(r"bool ApplyIziTemplate\(long chartId\)\s*\{(.*?)\}", text, re.S)
     assert m is not None, "ApplyIziTemplate not found"
     body = re.sub(r"//.*", "", m.group(1))
     assert "iziBot.tpl" not in body, "ApplyIziTemplate must never load legacy iziBot.tpl"
-    assert "XauAssistant.tpl" in body
-    assert body.index("XauAssistant.tpl") < body.index("default.tpl")
+    assert "iziWave.tpl" in body
+    assert body.index("iziWave.tpl") < body.index("default.tpl")

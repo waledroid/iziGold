@@ -1,9 +1,0 @@
-[Unit]
-Description=Run iziGold Daily SQLite & MT5 Binary Backup at 03:30
-
-[Timer]
-OnCalendar=*-*-* 03:30:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target

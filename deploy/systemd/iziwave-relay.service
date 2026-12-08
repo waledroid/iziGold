@@ -1,0 +1,17 @@
+[Unit]
+Description=iziWave MT5 Host File Relay & Algo Trading Watchdog
+After=iziwave-main.service
+Requires=iziwave-main.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@
+Environment=WINEPREFIX=@WINEPREFIX@
+EnvironmentFile=-@REPO@/service/.env
+ExecStart=@REPO@/service/.venv/bin/python @REPO@/scripts/mt5_relay.py --prefix @WINEPREFIX@ --service http://127.0.0.1:9000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

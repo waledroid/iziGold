@@ -1,4 +1,4 @@
-"""Centralized configuration module for XAU Assistant.
+"""Centralized configuration module for iziWave.
 
 Unifies three sources of truth into a single coherent configuration layer:
 1. Environment configuration (Settings / pydantic-settings): ports, keys, models, timeouts.
@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     confirm_threshold: float = 0.6
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
-    db_path: str = "xau_assistant.db"
+    db_path: str = "iziwave.db"
     screenshot_dir: str = "screenshots"
     feed_key: str = ""
     # Mini-app HTTP port. Single source of truth for the live-chart

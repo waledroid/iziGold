@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared WineHQ & MT5 path/process detection library for iziGold VPS scripts.
+# Shared WineHQ & MT5 path/process detection library for iziWave VPS scripts.
 # Sourced by scripts/vps-launch.sh, scripts/vps-install.sh, and scripts/stop-mt5.sh.
 
 detect_wine_bin() {
