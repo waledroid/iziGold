@@ -239,24 +239,28 @@ public:
         }
 
       string regLbl = FormatRegimeLabel(activeRegime);
-      if(isTradingChart && connected && regLbl != "")
-         line += " · Regime: " + regLbl;
+      string line2  = (isTradingChart && connected && regLbl != "") ? ("Regime: " + regLbl) : "";
 
-      string hash = line + "|" + (string)(int)accent;
+      string hash = line + "|" + line2 + "|" + (string)(int)accent;
       if(hash == m_lastHash) return;
       m_lastHash = hash;
 
-      // Remove legacy multi-line objects if present
-      ObjectDelete(0, XAU_HUD_PREFIX + "l1");
+      // Remove unused legacy lines
       ObjectDelete(0, XAU_HUD_PREFIX + "l2");
       ObjectDelete(0, XAU_HUD_PREFIX + "l3");
 
-      int cardW = MathMax(220, MathMin(640, StringLen(line) * 7 + 24));
+      int maxChars = MathMax(StringLen(line), StringLen(line2));
+      int cardW    = MathMax(220, MathMin(480, maxChars * 7 + 24));
+      int cardH    = (line2 != "") ? 40 : m_h;
       m_w = cardW;
 
-      DrawPanel(XAU_HUD_PREFIX + "bg",     m_x, m_y, m_w, m_h, C'15,19,29', C'42,49,66');
-      DrawPanel(XAU_HUD_PREFIX + "accent", m_x, m_y, 3,   m_h, accent,      accent);
-      DrawText(XAU_HUD_PREFIX + "l0",      m_x + 11, m_y + 6, line, clr, 8, "Consolas");
+      DrawPanel(XAU_HUD_PREFIX + "bg",     m_x, m_y, m_w, cardH, C'15,19,29', C'42,49,66');
+      DrawPanel(XAU_HUD_PREFIX + "accent", m_x, m_y, 3,   cardH, accent,      accent);
+      DrawText(XAU_HUD_PREFIX + "l0",      m_x + 11, m_y + 5, line, clr, 8, "Consolas");
+      if(line2 != "")
+         DrawText(XAU_HUD_PREFIX + "l1", m_x + 11, m_y + 21, line2, C'148,163,184', 8, "Consolas");
+      else
+         ObjectDelete(0, XAU_HUD_PREFIX + "l1");
      }
   };
 #endif

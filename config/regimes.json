@@ -1,5 +1,5 @@
 {
-  "auto_regime": false,
+  "auto_regime": true,
   "default_regime": "hybrid_runner",
   "switch_only_when_flat": true,
   "auto_rules": {

@@ -252,11 +252,11 @@ def test_telegram_pipeline_command_and_no_channel_mirror(client):
     assert detect_preset(load_pipeline()) == "hybrid_runner"
     assert load_pipeline()["stage2_risk_gates"]["adx"] is True
 
-    # Auto-Regime toggle in Telegram
-    assert "OFF" in handle_command("/pipeline test_secret_pw auto", client.app)
-    assert "ENABLED" in handle_command("/pipeline test_secret_pw auto on", client.app)
+    # Auto-Regime toggle in Telegram (default ON)
     assert "ON" in handle_command("/pipeline test_secret_pw auto", client.app)
     assert "DISABLED" in handle_command("/pipeline test_secret_pw auto off", client.app)
+    assert "OFF" in handle_command("/pipeline test_secret_pw auto", client.app)
+    assert "ENABLED" in handle_command("/pipeline test_secret_pw auto on", client.app)
 
 
 def test_regimes_json_schema_hot_reload_and_heartbeat(client):
@@ -276,7 +276,7 @@ def test_regimes_json_schema_hot_reload_and_heartbeat(client):
     assert client.get("/api/regimes").status_code == 403
     r = client.get("/api/regimes", headers=hdrs)
     assert r.status_code == 200
-    assert r.json()["auto_regime"] is False
+    assert r.json()["auto_regime"] is True
     assert "CHOP=chop_defense" in r.json()["regime_auto_rules"]
     assert "hybrid_runner:" in r.json()["regime_profiles"]
 
@@ -327,10 +327,10 @@ def test_regimes_json_schema_hot_reload_and_heartbeat(client):
     with pytest.raises(RegimeValidationError, match="unknown regime"):
         validate_regimes_config(bad2)
 
-    # Reset /api/regimes back to defaults
+    # Reset /api/regimes back to defaults (auto_regime=True)
     r_res = client.put("/api/regimes", json={"reset": True}, headers=hdrs)
     assert r_res.status_code == 200
-    assert load_regimes_config()["auto_regime"] is False
+    assert load_regimes_config()["auto_regime"] is True
 
 
 def test_mql5_regime_manager_registered_on_bus():

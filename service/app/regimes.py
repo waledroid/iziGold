@@ -117,7 +117,7 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
 }
 
 DEFAULT_REGIMES_CONFIG: dict[str, Any] = {
-    "auto_regime": False,
+    "auto_regime": True,
     "default_regime": "hybrid_runner",
     "switch_only_when_flat": True,
     "auto_rules": {
