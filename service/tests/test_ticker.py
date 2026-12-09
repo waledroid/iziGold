@@ -561,4 +561,49 @@ def test_flat_heartbeat_before_trade_close_still_sends_one_message():
     assert "Manual Close" in final_txt
 
 
+def test_concurrent_open_and_heartbeat_never_sends_duplicate_live_card():
+    """Simultaneous /trade-event open and /heartbeat worker threads must serialize
+    via _symbol_lock so strictly 1 LIVE Telegram message is ever sent."""
+    import threading
+    import time
+    import types
+    from app.ticker import refresh_ticker_on_open
+
+    app, t = _app()
+    orig_send = app.state.telegram.send_message
+
+    def slow_send(*args, **kwargs):
+        time.sleep(0.15)
+        return orig_send(*args, **kwargs)
+
+    app.state.telegram.send_message = slow_send
+
+    ev_open = types.SimpleNamespace(
+        symbol="XAUUSD", event="open", direction="SELL",
+        lots=0.03, price=3771.29, sl=3782.78, ticket=2158469553,
+    )
+    hb = _hb([_pos(direction="SELL", lots=0.03, price=3771.29, profit=-1.41)])
+    hb.symbol = "XAUUSD"
+
+    barrier = threading.Barrier(2)
+
+    def run_open():
+        barrier.wait()
+        refresh_ticker_on_open(app, ev_open, now=3000.0)
+
+    def run_hb():
+        barrier.wait()
+        ticker_tick(app, hb, now=3000.05)
+
+    th1 = threading.Thread(target=run_open)
+    th2 = threading.Thread(target=run_hb)
+    th1.start()
+    th2.start()
+    th1.join(timeout=5.0)
+    th2.join(timeout=5.0)
+
+    assert len(t.of("sendMessage")) == 1
+
+
+
 

@@ -7,10 +7,28 @@ old one stops updating. Every Telegram call is fail-open: a failed send
 or edit is dropped and the next heartbeat retries naturally.
 """
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass
 
 TICKER_MIN_EDIT_S = 5
+_LOCKS_GUARD = threading.Lock()
+
+
+def _symbol_lock(app, symbol: str) -> threading.RLock:
+    """Return a per-(app, symbol) re-entrant lock so concurrent worker threads
+    (/trade-event open vs /heartbeat) can never race to send duplicate LIVE cards."""
+    sym = (symbol or "XAUUSD").upper()
+    with _LOCKS_GUARD:
+        locks = getattr(app.state, "ticker_locks", None)
+        if not isinstance(locks, dict):
+            locks = {}
+            app.state.ticker_locks = locks
+        lock = locks.get(sym)
+        if lock is None:
+            lock = threading.RLock()
+            locks[sym] = lock
+        return lock
 
 
 def _live_chart_kb() -> dict | None:
@@ -246,20 +264,21 @@ def bind_entry_photo_ticker(app, symbol: str, msg_id: int, trade_id: int,
     subsequent basket updates and pyramid adds edit the Entry photo caption
     in-place instead of sending a second notification."""
     sym = (symbol or "XAUUSD").upper()
-    st = _get_ticker_state(app, sym)
-    tg = getattr(app.state, "telegram", None)
-    if st.owner_msg_id is not None and st.owner_msg_id != msg_id and not st.is_photo and tg is not None:
-        try:
-            tg.delete_message(st.owner_msg_id)
-        except Exception:
-            pass
-    st.owner_msg_id = msg_id
-    st.owner_text = full_caption
-    st.is_photo = True
-    st.trade_id = trade_id
-    st.base_caption = base_caption
-    st.last_edit_ts = time.time()
-    _persist(app, st, sym)
+    with _symbol_lock(app, sym):
+        st = _get_ticker_state(app, sym)
+        tg = getattr(app.state, "telegram", None)
+        if st.owner_msg_id is not None and st.owner_msg_id != msg_id and not st.is_photo and tg is not None:
+            try:
+                tg.delete_message(st.owner_msg_id)
+            except Exception:
+                pass
+        st.owner_msg_id = msg_id
+        st.owner_text = full_caption
+        st.is_photo = True
+        st.trade_id = trade_id
+        st.base_caption = base_caption
+        st.last_edit_ts = time.time()
+        _persist(app, st, sym)
 
 
 def _combine_photo_caption(base_caption: str, ticker_block: str) -> str:
@@ -277,6 +296,11 @@ def ticker_tick(app, hb, now: float, previous=None) -> None:
     if tg is None:
         return
     sym = (getattr(hb, "symbol", "") or "XAUUSD").upper()
+    with _symbol_lock(app, sym):
+        _ticker_tick_locked(app, tg, sym, hb, now, previous)
+
+
+def _ticker_tick_locked(app, tg, sym: str, hb, now: float, previous=None) -> None:
     st = _get_ticker_state(app, sym)
     ts_str = time.strftime("%H:%M:%S", time.localtime(now))
     try:
@@ -410,30 +434,31 @@ def refresh_ticker_on_open(app, ev, now: float | None = None) -> None:
     from app.models import Position
     now_ts = time.time() if now is None else float(now)
     sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
-    st = _get_ticker_state(app, sym)
-    if st.owner_msg_id is not None:
-        return  # already tracking this wave
-    latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
-    hb_tuple = latest_hbs.get(sym)
-    if hb_tuple is None and sym == "XAUUSD":
-        hb_tuple = getattr(app.state, "latest_heartbeat", None)
-    hb_obj = hb_tuple[1] if hb_tuple is not None else None
-    pos = Position(
-        ticket=int(getattr(ev, "ticket", 0) or 0),
-        direction=str(getattr(ev, "direction", "BUY") or "BUY"),
-        lots=float(getattr(ev, "lots", 0.01) or 0.01),
-        open_price=float(getattr(ev, "price", 0.0) or 0.0),
-        sl=float(getattr(ev, "sl", 0.0) or 0.0),
-        profit=0.0,
-        symbol=sym,
-    )
-    hb_snap = _types.SimpleNamespace(
-        symbol=sym,
-        equity=float(getattr(hb_obj, "equity", 0.0) or 0.0),
-        floating_pl=0.0,
-        positions=[pos],
-    )
-    ticker_tick(app, hb_snap, now_ts)
+    with _symbol_lock(app, sym):
+        st = _get_ticker_state(app, sym)
+        if st.owner_msg_id is not None:
+            return  # already tracking this wave
+        latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+        hb_tuple = latest_hbs.get(sym)
+        if hb_tuple is None and sym == "XAUUSD":
+            hb_tuple = getattr(app.state, "latest_heartbeat", None)
+        hb_obj = hb_tuple[1] if hb_tuple is not None else None
+        pos = Position(
+            ticket=int(getattr(ev, "ticket", 0) or 0),
+            direction=str(getattr(ev, "direction", "BUY") or "BUY"),
+            lots=float(getattr(ev, "lots", 0.01) or 0.01),
+            open_price=float(getattr(ev, "price", 0.0) or 0.0),
+            sl=float(getattr(ev, "sl", 0.0) or 0.0),
+            profit=0.0,
+            symbol=sym,
+        )
+        hb_snap = _types.SimpleNamespace(
+            symbol=sym,
+            equity=float(getattr(hb_obj, "equity", 0.0) or 0.0),
+            floating_pl=0.0,
+            positions=[pos],
+        )
+        ticker_tick(app, hb_snap, now_ts)
 
 
 def close_ticker_on_trade_close(app, ev, *, total_profit: float,
@@ -443,14 +468,26 @@ def close_ticker_on_trade_close(app, ev, *, total_profit: float,
     """Finalize the single interactive wave message in-place when a final
     /trade-event close arrives, carrying the authoritative realized P/L,
     exit price, and exit reason. Strictly 1 Telegram message per wave."""
-    import types as _types
-    from app.models import Position
     tg = getattr(app.state, "telegram", None)
     if tg is None:
         return
+    sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
+    with _symbol_lock(app, sym):
+        _close_ticker_on_trade_close_locked(
+            app, tg, sym, ev, total_profit=total_profit,
+            exit_reason=exit_reason, legs=legs, now=now,
+        )
+
+
+def _close_ticker_on_trade_close_locked(app, tg, sym: str, ev, *,
+                                        total_profit: float,
+                                        exit_reason: str = "",
+                                        legs: list | None = None,
+                                        now: float | None = None) -> None:
+    import types as _types
+    from app.models import Position
     now_ts = time.time() if now is None else float(now)
     ts_str = time.strftime("%H:%M:%S", time.localtime(now_ts))
-    sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
     try:
         mode = app.state.db.exec_mode()
     except Exception:
@@ -558,10 +595,16 @@ def refresh_ticker_on_add(app, ev, now: float | None = None,
     """Immediately update the live basket ticker / Entry photo caption the
     instant a pyramid 'add' trade event arrives, without waiting for the next
     heartbeat or edit throttle."""
+    sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
+    with _symbol_lock(app, sym):
+        _refresh_ticker_on_add_locked(app, sym, ev, now=now, legs=legs)
+
+
+def _refresh_ticker_on_add_locked(app, sym: str, ev, now: float | None = None,
+                                  legs: list | None = None) -> None:
     import types as _types
     from app.models import Position
     now_ts = time.time() if now is None else float(now)
-    sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
     st = _get_ticker_state(app, sym)
     if st.owner_msg_id is None:
         return
@@ -616,11 +659,16 @@ def refresh_ticker_on_leg_close(app, ev, now: float | None = None) -> None:
     """Immediately update the live basket ticker / Entry photo caption when a
     non-final pyramid leg closes (e.g. 0.50 ATR TP harvest or internal SL hit)
     while the base 0.03 runner remains open."""
-    import types as _types
     if getattr(ev, "final", True):
         return
-    now_ts = time.time() if now is None else float(now)
     sym = (getattr(ev, "symbol", "") or "XAUUSD").upper()
+    with _symbol_lock(app, sym):
+        _refresh_ticker_on_leg_close_locked(app, sym, ev, now=now)
+
+
+def _refresh_ticker_on_leg_close_locked(app, sym: str, ev, now: float | None = None) -> None:
+    import types as _types
+    now_ts = time.time() if now is None else float(now)
     st = _get_ticker_state(app, sym)
     if st.owner_msg_id is None:
         return
