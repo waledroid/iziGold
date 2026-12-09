@@ -122,6 +122,7 @@ class Settings(BaseSettings):
     # via /pipeline UI or Telegram /pipeline command (fail-closed when blank).
     pipeline_password: str = ""
     entry_pipeline_path: str = ""
+    regimes_path: str = ""
 
 
 settings = Settings()

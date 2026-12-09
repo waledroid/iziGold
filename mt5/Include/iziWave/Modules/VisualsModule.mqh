@@ -30,6 +30,7 @@ private:
    string          m_gateStatus;
    bool            m_gateBlocked;
    string          m_vpEnergyTag;
+   string          m_activeRegime;
    datetime        m_lastWinDrawBar;
    datetime        m_lastVpDrawnBar;
    ulong           m_lastVisualMs;
@@ -99,6 +100,7 @@ public:
         m_gateStatus(""),
         m_gateBlocked(false),
         m_vpEnergyTag(""),
+        m_activeRegime("hybrid_runner"),
         m_lastWinDrawBar(0),
         m_lastVpDrawnBar(0),
         m_lastVisualMs(0)
@@ -125,8 +127,9 @@ public:
    string GateStatus() const                         { return m_gateStatus; }
    bool   GateBlocked() const                        { return m_gateBlocked; }
    string VpEnergyTag() const                        { return m_vpEnergyTag; }
+   string ActiveRegime() const                       { return m_activeRegime; }
 
-   // Subscribed to sibling module events (automatically syncs HUD gate status!)
+   // Subscribed to sibling module events (automatically syncs HUD gate status & regime!)
    virtual void OnEvent(const SModuleEvent &evt) override
      {
       if(!m_enabled) return;
@@ -137,6 +140,10 @@ public:
       else if(evt.type == EVT_DECISION_ENTER || evt.type == EVT_TRADE_OPENED)
         {
          SetGateStatus("", false);
+        }
+      else if(evt.type == EVT_REGIME_CHANGED && evt.tag != "")
+        {
+         m_activeRegime = evt.tag;
         }
      }
 

@@ -173,6 +173,14 @@ public:
      {
       if(csv == "" || csv == m_lastCsv) return;
       m_lastCsv = csv;
+      ApplyTransientOverridesCsv(csv);
+     }
+
+   // Applies a CSV of node overrides WITHOUT changing m_lastCsv (used by
+   // CRegimeManager when overlaying Stage 5/6 auto-regime profiles).
+   void ApplyTransientOverridesCsv(string csv)
+     {
+      if(csv == "") return;
       string parts[];
       int n = StringSplit(csv, ',', parts);
       for(int i = 0; i < n; i++)
@@ -187,6 +195,14 @@ public:
          bool on = (v == "1" || v == "true" || v == "on");
          SetNodeEnabled(k, on);
         }
+     }
+
+   // Re-applies the last server entry_pipeline.json CSV (used when toggling
+   // Auto-Regime OFF so manual JSON flags restore immediately).
+   void ForceReapplyLastCsv()
+     {
+      if(m_lastCsv != "")
+         ApplyTransientOverridesCsv(m_lastCsv);
      }
 
    // Stage 1 + Stage 2 gate pass (shared by bar-close and intra-bar entry paths)

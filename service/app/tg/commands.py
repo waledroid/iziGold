@@ -336,7 +336,6 @@ def _cmd_pipeline(app, parts, redacted):
     import json as _json
     from app.entry_pipeline import (
         DEFAULT_PIPELINE,
-        PIPELINE_PRESETS,
         PipelineValidationError,
         apply_preset,
         detect_preset,
@@ -345,12 +344,16 @@ def _cmd_pipeline(app, parts, redacted):
         set_dotted_flag,
         verify_password,
     )
+    from app.regimes import get_regimes, load_regimes_config, set_auto_regime
+    regimes = get_regimes()
+    regime_names = "|".join(regimes.keys())
     if len(parts) < 2:
         return (
             "🔒 /pipeline requires password:\n"
             "/pipeline <password> — view JSON\n"
-            "/pipeline <password> preset — list exit presets\n"
-            "/pipeline <password> preset <wave_rider|hybrid_runner|chop_defense>\n"
+            "/pipeline <password> preset — list exit regimes\n"
+            f"/pipeline <password> preset <{regime_names}>\n"
+            "/pipeline <password> auto <on|off> — toggle Wave-Info auto-regime\n"
             "/pipeline <password> set <node.id>=true|false\n"
             "/pipeline <password> json {...}\n"
             "/pipeline <password> reset"
@@ -362,22 +365,42 @@ def _cmd_pipeline(app, parts, redacted):
     if len(parts) == 2:
         data = load_pipeline()
         active = detect_preset(data)
-        return f"🧩 config/entry_pipeline.json (preset: {active})\n\n{_json.dumps(data, indent=2)}"
+        auto_on = bool(load_regimes_config().get("auto_regime", False))
+        mode_tag = "AUTO (Wave-Driven)" if auto_on else "MANUAL"
+        return f"🧩 config/entry_pipeline.json (regime: {active} | mode: {mode_tag})\n\n{_json.dumps(data, indent=2)}"
 
     sub = parts[2].lower()
     if sub == "reset":
         save_pipeline(DEFAULT_PIPELINE)
         return "✅ Entry pipeline reset to defaults (hybrid_runner) and pushed to EA."
 
+    if sub == "auto":
+        if len(parts) < 4:
+            auto_on = bool(load_regimes_config().get("auto_regime", False))
+            return f"🤖 Auto-Regime is currently {'ON (Wave-Driven)' if auto_on else 'OFF (Manual)'}.\nToggle: /pipeline <password> auto <on|off>"
+        vl = parts[3].strip().lower()
+        if vl in ("true", "1", "on", "start"):
+            set_auto_regime(True)
+            return "✅ Auto-Regime ENABLED (config/regimes.json) — CRegimeManager will switch regimes automatically from Wave Info."
+        if vl in ("false", "0", "off", "stop"):
+            set_auto_regime(False)
+            return "✅ Auto-Regime DISABLED (config/regimes.json) — locked to manual preset from entry_pipeline.json."
+        return "⛔ Expected on or off: /pipeline <password> auto <on|off>"
+
     if sub == "preset":
         data = load_pipeline()
         if len(parts) < 4:
             active = detect_preset(data)
-            lines = [f"🎚️ Active Exit Preset: {active}", ""]
-            for key, meta in PIPELINE_PRESETS.items():
+            auto_on = bool(load_regimes_config().get("auto_regime", False))
+            lines = [
+                f"🎚️ Active Regime: {active} ({'AUTO' if auto_on else 'MANUAL'})",
+                "",
+            ]
+            for key, meta in regimes.items():
                 mark = " ✅" if key == active else ""
                 lines.append(f"• {key}{mark} — {meta['label']}: {meta['description']}")
-            lines.append("\nSwitch: /pipeline <password> preset <wave_rider|hybrid_runner|chop_defense>")
+            lines.append(f"\nSwitch: /pipeline <password> preset <{regime_names}>")
+            lines.append("Auto mode: /pipeline <password> auto <on|off>")
             return "\n".join(lines)
         preset_name = parts[3].strip().lower()
         try:
@@ -385,7 +408,7 @@ def _cmd_pipeline(app, parts, redacted):
             save_pipeline(updated)
         except PipelineValidationError as exc:
             return f"⛔ Invalid preset: {exc}"
-        meta = PIPELINE_PRESETS[preset_name]
+        meta = regimes[preset_name]
         return f"✅ Applied preset '{preset_name}' ({meta['label']}) and pushed to EA.\n{meta['description']}"
 
     if sub == "set":

@@ -41,6 +41,11 @@ private:
    datetime m_lastWarn;
    string   m_lastEntryModules;
    double   m_lastSrM15WaveMinAtr;
+   string   m_lastActiveRegime;
+   bool     m_lastAutoRegime;
+   bool     m_lastRegimeSwitchFlatOnly;
+   string   m_lastRegimeAutoRules;
+   string   m_lastRegimeProfiles;
 
    string ExtractString(string body, string key)
      {
@@ -137,11 +142,21 @@ public:
       m_lastWarn = 0;
       m_lastEntryModules = "";
       m_lastSrM15WaveMinAtr = -1.0;
+      m_lastActiveRegime = "hybrid_runner";
+      m_lastAutoRegime = false;
+      m_lastRegimeSwitchFlatOnly = true;
+      m_lastRegimeAutoRules = "";
+      m_lastRegimeProfiles = "";
      }
 
    void SetTimeframe(ENUM_TIMEFRAMES tf) { m_tf = tf; }
-   string LastEntryModules() const       { return m_lastEntryModules; }
-   double LastSrM15WaveMinAtr() const    { return m_lastSrM15WaveMinAtr; }
+   string LastEntryModules() const           { return m_lastEntryModules; }
+   double LastSrM15WaveMinAtr() const        { return m_lastSrM15WaveMinAtr; }
+   string LastActiveRegime() const           { return m_lastActiveRegime; }
+   bool   LastAutoRegime() const             { return m_lastAutoRegime; }
+   bool   LastRegimeSwitchFlatOnly() const   { return m_lastRegimeSwitchFlatOnly; }
+   string LastRegimeAutoRules() const        { return m_lastRegimeAutoRules; }
+   string LastRegimeProfiles() const         { return m_lastRegimeProfiles; }
 
    // Returns the requested strategy id to switch to, or "" if none/failed.
    // outputs: runtime execution mode ("auto"/"manual"/"" when absent),
@@ -169,7 +184,8 @@ public:
                          double daily_loss_pct = 0.0, bool brake_reset = false,
                         string newsJson = "", int newsBlackoutMin = 0,
                         string wavePhase = "", string gateStatus = "",
-                        bool gateBlocked = false, string vpEnergy = "")
+                        bool gateBlocked = false, string vpEnergy = "",
+                        string activeRegime = "")
      {
       // Forming (bar 0) OHLC for the service's /chart real-time render.
       // Zeros on CopyRates failure -- the service treats 0 as "no forming
@@ -212,7 +228,8 @@ public:
                      ",\"wave_phase\":\"" + JsonEscape(wavePhase) + "\"" +
                      ",\"gate_status\":\"" + JsonEscape(gateStatus) + "\"" +
                      ",\"gate_blocked\":" + (gateBlocked ? "true" : "false") +
-                     ",\"vp_energy\":\"" + JsonEscape(vpEnergy) + "\"";
+                     ",\"vp_energy\":\"" + JsonEscape(vpEnergy) + "\"" +
+                     ",\"active_regime\":\"" + JsonEscape(activeRegime) + "\"";
       // Upcoming high-impact USD events (NewsGuard.UpcomingJson) + blackout
       // radius, for /news and the pre-blackout heads-up. Omitted entirely
       // when the guard is off/empty-handed — pydantic defaults cover it.
@@ -264,6 +281,16 @@ public:
        maxExpoMin_out    = (int)ExtractNumber(body, "max_daily_exposure_min");
        m_lastSrM15WaveMinAtr = ExtractNumber(body, "sr_m15_wave_min_atr");
        m_lastEntryModules = ExtractString(body, "entry_modules");
+       string srvReg = ExtractString(body, "active_regime");
+       if(srvReg != "") m_lastActiveRegime = srvReg;
+       if(StringFind(body, "\"auto_regime\":true") >= 0)       m_lastAutoRegime = true;
+       else if(StringFind(body, "\"auto_regime\":false") >= 0) m_lastAutoRegime = false;
+       if(StringFind(body, "\"regime_switch_flat_only\":true") >= 0)       m_lastRegimeSwitchFlatOnly = true;
+       else if(StringFind(body, "\"regime_switch_flat_only\":false") >= 0) m_lastRegimeSwitchFlatOnly = false;
+       string srvRules = ExtractString(body, "regime_auto_rules");
+       if(srvRules != "") m_lastRegimeAutoRules = srvRules;
+       string srvProfs = ExtractString(body, "regime_profiles");
+       if(srvProfs != "") m_lastRegimeProfiles = srvProfs;
       cmd = ""; cmdId = 0; cmdDir = "";
       int cpos = StringFind(body, "\"command\":{");
       if(cpos >= 0)

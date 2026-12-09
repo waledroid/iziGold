@@ -115,6 +115,7 @@ class HeartbeatRequest(BaseModel):
     gate_status: str = ""
     gate_blocked: bool = False
     vp_energy: str = ""
+    active_regime: str = ""
 
 
 class HeartbeatResponse(BaseModel):
@@ -158,6 +159,12 @@ class HeartbeatResponse(BaseModel):
     sr_m15_wave_min_atr: float = 2.0
     # Compact CSV of plug-and-play 5-Stage Entry Pipeline states from config/entry_pipeline.json
     entry_modules: str = ""
+    # Modular Trade Regimes (config/regimes.json) -> MT5 CRegimeManager on CModuleBus
+    active_regime: str = "hybrid_runner"
+    auto_regime: bool = False
+    regime_switch_flat_only: bool = True
+    regime_auto_rules: str = ""
+    regime_profiles: str = ""
     command: dict | None = None
 
 

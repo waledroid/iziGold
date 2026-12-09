@@ -26,6 +26,8 @@ enum ENUM_MODULE_EVENT
    // Published by CPyramidManager
    EVT_PYRAMID_ADDED,
    EVT_PYRAMID_PEELED,
+   // Published by CRegimeManager
+   EVT_REGIME_CHANGED,
    // Published by CTradeManager / OnTradeTransaction
    EVT_TRADE_OPENED,
    EVT_TRADE_ADDED,

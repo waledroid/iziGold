@@ -555,7 +555,14 @@ async def heartbeat(hb: HeartbeatRequest):
         "age_s": 0.0
     })
     from app.config import get_sr_m15_wave_min_atr
-    from app.entry_pipeline import serialize_overrides_csv
+    from app.entry_pipeline import detect_preset, load_pipeline, serialize_overrides_csv
+    from app.regimes import (
+        load_regimes_config,
+        serialize_auto_rules_csv,
+        serialize_regime_profiles_csv,
+    )
+    pl_data = load_pipeline()
+    reg_cfg = load_regimes_config()
     return HeartbeatResponse(
         switch_to=app.state.pending_switch,
         target_symbol=target_symbol,
@@ -575,7 +582,12 @@ async def heartbeat(hb: HeartbeatRequest):
         max_daily_exposure_min=runtime["max_daily_exposure_min"],
         sr_m15_wave_min_atr=get_sr_m15_wave_min_atr(),
         heartbeat_sec=max(1, min(int(settings.heartbeat_sec), 60)),
-        entry_modules=serialize_overrides_csv(),
+        entry_modules=serialize_overrides_csv(pl_data),
+        active_regime=detect_preset(pl_data),
+        auto_regime=bool(reg_cfg.get("auto_regime", False)),
+        regime_switch_flat_only=bool(reg_cfg.get("switch_only_when_flat", True)),
+        regime_auto_rules=serialize_auto_rules_csv(reg_cfg),
+        regime_profiles=serialize_regime_profiles_csv(reg_cfg),
         command=command
     )
 

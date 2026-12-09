@@ -132,78 +132,9 @@ DEFAULT_PIPELINE: dict[str, Any] = {
     },
 }
 
-# Named exit/ride presets (applied non-destructively over Stage 5 & Stage 6 only,
-# preserving any custom Stage 1..4 entry/risk toggles).
-PIPELINE_PRESETS: dict[str, dict[str, Any]] = {
-    "wave_rider": {
-        "label": "Wave-Rider (Early Exit + Re-Entry)",
-        "description": "Ride HalfTrend waves on 0.03 base with wide 3.0/5.0 bar-close retracement guard + Stage 4 same-wave re-entry (no pyramid adds, no tight BE/trail).",
-        "overrides": {
-            "stage5_pyramid_adds": False,
-            "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": False,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": True,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": True,
-            "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
-            "stage6_exit_ride.banker_harvest": False,
-            "stage6_exit_ride.half_atr_breakeven": False,
-            "stage6_exit_ride.trend_trail": False,
-            "stage6_exit_ride.trend_trail.bar_close_only": True,
-            "stage6_exit_ride.trend_trail.wide_1_5_atr": True,
-            "stage6_exit_ride.wave_retracement": True,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
-            "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
-            "stage6_exit_ride.ht_flip_exit": True,
-        },
-    },
-    "hybrid_runner": {
-        "label": "Hybrid Runner (Wide Banker — Recommended)",
-        "description": "Wide Banker 0.05@+0.50 & 0.10@+1.00 ATR adds harvested at +1.75 ATR (or +1.50 if add2=false), full-basket H4/H1 S/R wall rejection exit + breakout re-entry, 0.03 runner rides with 3.0/5.0 retracement guard.",
-        "overrides": {
-            "stage5_pyramid_adds": True,
-            "stage5_pyramid_adds.ema55_gate": True,
-            "stage5_pyramid_adds.sr_pyramid_guard": True,
-            "stage5_pyramid_adds.add1": True,
-            "stage5_pyramid_adds.add2": True,
-            "stage5_pyramid_adds.internal_sl_ladder": True,
-            "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": True,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
-            "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
-            "stage6_exit_ride.banker_harvest": True,
-            "stage6_exit_ride.half_atr_breakeven": False,
-            "stage6_exit_ride.trend_trail": False,
-            "stage6_exit_ride.trend_trail.bar_close_only": True,
-            "stage6_exit_ride.trend_trail.wide_1_5_atr": True,
-            "stage6_exit_ride.wave_retracement": True,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
-            "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
-            "stage6_exit_ride.ht_flip_exit": True,
-        },
-    },
-    "chop_defense": {
-        "label": "Chop / Defense Mode",
-        "description": "Capital-preservation mode for sideways markets: no pyramid stacking, full-basket H4/H1/M15 S/R wall exit, +0.50 ATR BE lock, 1.0 ATR tick trail.",
-        "overrides": {
-            "stage5_pyramid_adds": False,
-            "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": True,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
-            "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
-            "stage6_exit_ride.banker_harvest": True,
-            "stage6_exit_ride.half_atr_breakeven": True,
-            "stage6_exit_ride.trend_trail": True,
-            "stage6_exit_ride.trend_trail.bar_close_only": False,
-            "stage6_exit_ride.trend_trail.wide_1_5_atr": False,
-            "stage6_exit_ride.wave_retracement": False,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
-            "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
-            "stage6_exit_ride.ht_flip_exit": True,
-        },
-    },
-}
+# Back-compat export of default named regimes; live presets are loaded from
+# config/regimes.json via app.regimes.get_regimes().
+from app.regimes import DEFAULT_REGIMES as PIPELINE_PRESETS, get_regimes  # noqa: E402
 
 
 class PipelineValidationError(ValueError):
@@ -354,21 +285,23 @@ def serialize_overrides_csv(data: dict[str, Any] | None = None) -> str:
 
 
 def list_presets() -> list[dict[str, str]]:
-    """Return metadata for all named Stage 5/6 exit presets."""
+    """Return metadata for all named Stage 5/6 exit presets (live from config/regimes.json)."""
+    regimes = get_regimes()
     return [
         {"name": key, "label": meta["label"], "description": meta["description"]}
-        for key, meta in PIPELINE_PRESETS.items()
+        for key, meta in regimes.items()
     ]
 
 
 def apply_preset(data: dict[str, Any], preset_name: str) -> dict[str, Any]:
     """Apply a named Stage 5/6 exit preset non-destructively (Stages 1..4 preserved)."""
+    regimes = get_regimes()
     key = (preset_name or "").strip().lower()
-    if key not in PIPELINE_PRESETS:
-        valid = ", ".join(PIPELINE_PRESETS.keys())
+    if key not in regimes:
+        valid = ", ".join(regimes.keys())
         raise PipelineValidationError(f"unknown preset {preset_name!r} (valid: {valid})")
     updated = copy.deepcopy(data)
-    for dotted_id, flag in PIPELINE_PRESETS[key]["overrides"].items():
+    for dotted_id, flag in regimes[key]["overrides"].items():
         updated = set_dotted_flag(updated, dotted_id, bool(flag))
     return validate_pipeline(updated)
 
@@ -376,7 +309,8 @@ def apply_preset(data: dict[str, Any], preset_name: str) -> dict[str, Any]:
 def detect_preset(data: dict[str, Any]) -> str:
     """Identify which named preset matches the Stage 5/6 flags, or 'custom'."""
     flat = flatten_nodes(data)
-    for key, meta in PIPELINE_PRESETS.items():
+    regimes = get_regimes()
+    for key, meta in regimes.items():
         if all(flat.get(node_id) is bool(val) for node_id, val in meta["overrides"].items()):
             return key
     return "custom"

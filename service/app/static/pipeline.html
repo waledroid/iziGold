@@ -92,18 +92,19 @@
         <button onclick="formatJson()">Format JSON</button>
         <button onclick="reloadJson()">Reload</button>
         <button onclick="resetDefaults()">Reset Defaults</button>
+        <button id="viewSwitchBtn" onclick="toggleEditorView()">Edit Regimes JSON</button>
         <button style="margin-left:auto" onclick="lock()">Lock</button>
       </div>
       <div class="presets">
-        <span class="label">Exit Preset:</span>
-        <button id="preset_wave_rider" onclick="applyPreset('wave_rider')" title="0.03 base wave-ride + 3.0/5.0 closed-bar retracement guard + same-wave re-entry (no adds)">Wave-Rider</button>
-        <button id="preset_hybrid_runner" onclick="applyPreset('hybrid_runner')" title="Wide Banker 0.05@+0.50 & +1.00 ATR adds harvested at +1.75 ATR + H4 adds-only wall guard + 3.0/5.0 retracement guard + same-wave re-entry">Hybrid Runner ★</button>
-        <button id="preset_chop_defense" onclick="applyPreset('chop_defense')" title="No pyramid adds, full-basket S/R wall exit, +0.50 ATR BE lock, 1.0 ATR tick trail">Chop / Defense</button>
-        <span id="presetBadge" class="badge">preset: —</span>
+        <span class="label">Trade Regime:</span>
+        <span id="presetButtons"></span>
+        <button id="autoRegimeBtn" onclick="toggleAutoRegime()" title="When ON, MT5 CRegimeManager automatically switches regimes based on live Wave Info">Auto-Regime: OFF</button>
+        <span id="presetBadge" class="badge">regime: —</span>
       </div>
       <div id="edMsg" class="msg"></div>
       <textarea id="jsonArea" spellcheck="false"></textarea>
       <div class="hint">
+        Modular files: <code>config/entry_pipeline.json</code> &amp; <code>config/regimes.json</code>.
         Safety-locked rails (cannot be set to <code>false</code>):
         <code>stage1_preflight.trading_chart</code>,
         <code>stage1_preflight.allow_live_trading</code>,
@@ -115,6 +116,10 @@
 
   <script>
     let pipelinePassword = "";
+    let editorMode = "pipeline"; // "pipeline" | "regimes"
+    let cachedPipeline = null;
+    let cachedRegimes = null;
+    let autoRegimeOn = false;
 
     function setMsg(id, text, cls) {
       const el = document.getElementById(id);
@@ -122,13 +127,46 @@
       el.className = "msg " + (cls || "");
     }
 
-    function updatePresetBadge(active) {
-      const badge = document.getElementById("presetBadge");
-      badge.textContent = "preset: " + (active || "custom");
-      for (const name of ["wave_rider", "hybrid_runner", "chop_defense"]) {
-        const btn = document.getElementById("preset_" + name);
-        if (btn) btn.classList.toggle("preset-active", active === name);
+    function renderPresetControls(presets, active, autoOn) {
+      autoRegimeOn = !!autoOn;
+      const box = document.getElementById("presetButtons");
+      if (Array.isArray(presets) && box) {
+        box.innerHTML = "";
+        for (const p of presets) {
+          const btn = document.createElement("button");
+          btn.id = "preset_" + p.name;
+          btn.textContent = p.name === "hybrid_runner" ? "Hybrid Runner ★" : p.label.split(" (")[0];
+          btn.title = p.description || p.label || p.name;
+          btn.onclick = () => applyPreset(p.name);
+          if (active === p.name) btn.classList.add("preset-active");
+          box.appendChild(btn);
+        }
       }
+      const badge = document.getElementById("presetBadge");
+      badge.textContent = "regime: " + (active || "custom") + (autoRegimeOn ? " (AUTO)" : "");
+      const autoBtn = document.getElementById("autoRegimeBtn");
+      if (autoBtn) {
+        autoBtn.textContent = autoRegimeOn ? "Auto-Regime: ON" : "Auto-Regime: OFF";
+        autoBtn.classList.toggle("preset-active", autoRegimeOn);
+      }
+    }
+
+    function syncEditorText() {
+      const area = document.getElementById("jsonArea");
+      const swBtn = document.getElementById("viewSwitchBtn");
+      if (editorMode === "regimes") {
+        area.value = JSON.stringify(cachedRegimes || {}, null, 2);
+        swBtn.textContent = "Edit Pipeline JSON";
+      } else {
+        area.value = JSON.stringify(cachedPipeline || {}, null, 2);
+        swBtn.textContent = "Edit Regimes JSON";
+      }
+    }
+
+    function toggleEditorView() {
+      editorMode = (editorMode === "pipeline") ? "regimes" : "pipeline";
+      syncEditorText();
+      setMsg("edMsg", "Editing " + (editorMode === "regimes" ? "config/regimes.json" : "config/entry_pipeline.json"), "ok");
     }
 
     document.getElementById("pwInput").addEventListener("keydown", (e) => {
@@ -149,8 +187,11 @@
           return;
         }
         pipelinePassword = pw;
-        document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
-        updatePresetBadge(data.active_preset);
+        editorMode = "pipeline";
+        cachedPipeline = data.pipeline;
+        cachedRegimes = data.regimes_config;
+        syncEditorText();
+        renderPresetControls(data.presets, data.active_preset, data.auto_regime);
         document.getElementById("lockCard").classList.add("hidden");
         document.getElementById("editorCard").classList.remove("hidden");
         setMsg("edMsg", "Loaded " + (data.path || "config/entry_pipeline.json") + " (" + data.node_count + " nodes)", "ok");
@@ -161,6 +202,8 @@
 
     function lock() {
       pipelinePassword = "";
+      cachedPipeline = null;
+      cachedRegimes = null;
       document.getElementById("pwInput").value = "";
       document.getElementById("jsonArea").value = "";
       document.getElementById("editorCard").classList.add("hidden");
@@ -184,9 +227,30 @@
       });
       const data = await res.json();
       if (!res.ok) { setMsg("edMsg", data.detail || "Reload failed", "err"); return; }
-      document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
-      updatePresetBadge(data.active_preset);
+      cachedPipeline = data.pipeline;
+      cachedRegimes = data.regimes_config;
+      syncEditorText();
+      renderPresetControls(data.presets, data.active_preset, data.auto_regime);
       setMsg("edMsg", "Reloaded from disk.", "ok");
+    }
+
+    async function toggleAutoRegime() {
+      const next = !autoRegimeOn;
+      const res = await fetch("/api/entry-pipeline", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pipeline-Password": pipelinePassword
+        },
+        body: JSON.stringify({ auto_regime: next })
+      });
+      const data = await res.json();
+      if (!res.ok) { setMsg("edMsg", "Toggle failed: " + (data.detail || res.status), "err"); return; }
+      cachedPipeline = data.pipeline;
+      cachedRegimes = data.regimes_config;
+      syncEditorText();
+      renderPresetControls(data.presets, data.active_preset, data.auto_regime);
+      setMsg("edMsg", next ? "Auto-Regime ENABLED (Wave-Driven)." : "Auto-Regime DISABLED (Manual preset).", "ok");
     }
 
     async function applyPreset(name) {
@@ -203,9 +267,11 @@
         setMsg("edMsg", "Preset failed: " + (data.detail || res.status), "err");
         return;
       }
-      document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
-      updatePresetBadge(data.active_preset);
-      setMsg("edMsg", "Applied preset '" + name + "' and pushed to EA (" + data.node_count + " modules).", "ok");
+      cachedPipeline = data.pipeline;
+      cachedRegimes = data.regimes_config;
+      if (editorMode === "pipeline") syncEditorText();
+      renderPresetControls(data.presets, data.active_preset, data.auto_regime);
+      setMsg("edMsg", "Applied regime '" + name + "' and pushed to EA (" + data.node_count + " modules).", "ok");
     }
 
     async function saveJson() {
@@ -216,27 +282,32 @@
         setMsg("edMsg", "Invalid JSON: " + err.message, "err");
         return;
       }
+      const payload = (editorMode === "regimes") ? { regimes_config: parsed } : { pipeline: parsed };
       const res = await fetch("/api/entry-pipeline", {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
           "X-Pipeline-Password": pipelinePassword
         },
-        body: JSON.stringify({ pipeline: parsed })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (!res.ok) {
         setMsg("edMsg", "Save rejected: " + (data.detail || res.status), "err");
         return;
       }
-      document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
-      updatePresetBadge(data.active_preset);
-      setMsg("edMsg", "Saved! Live heartbeat updated (" + data.node_count + " modules).", "ok");
+      cachedPipeline = data.pipeline;
+      cachedRegimes = data.regimes_config;
+      syncEditorText();
+      renderPresetControls(data.presets, data.active_preset, data.auto_regime);
+      setMsg("edMsg", "Saved " + (editorMode === "regimes" ? "config/regimes.json" : "config/entry_pipeline.json") + "! Live heartbeat updated.", "ok");
     }
 
     async function resetDefaults() {
-      if (!confirm("Reset config/entry_pipeline.json to default values (Hybrid Runner)?")) return;
-      const res = await fetch("/api/entry-pipeline", {
+      const isReg = (editorMode === "regimes");
+      if (!confirm(isReg ? "Reset config/regimes.json to default 3 regimes?" : "Reset config/entry_pipeline.json to default values (Hybrid Runner)?")) return;
+      const endpoint = isReg ? "/api/regimes" : "/api/entry-pipeline";
+      const res = await fetch(endpoint, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -246,9 +317,8 @@
       });
       const data = await res.json();
       if (!res.ok) { setMsg("edMsg", data.detail || "Reset failed", "err"); return; }
-      document.getElementById("jsonArea").value = JSON.stringify(data.pipeline, null, 2);
-      updatePresetBadge(data.active_preset);
-      setMsg("edMsg", "Reset to defaults (Hybrid Runner) and pushed to EA.", "ok");
+      await reloadJson();
+      setMsg("edMsg", isReg ? "Reset config/regimes.json to default 3 regimes." : "Reset to defaults (Hybrid Runner) and pushed to EA.", "ok");
     }
   </script>
 </body>

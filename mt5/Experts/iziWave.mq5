@@ -28,6 +28,7 @@
 #include <iziWave/Modules/DecisionManager.mqh>
 #include <iziWave/Modules/ExitManager.mqh>
 #include <iziWave/Modules/PyramidManager.mqh>
+#include <iziWave/Modules/RegimeManager.mqh>
 #include <iziWave/Modules/VisualsModule.mqh>
 
 enum ENUM_EXEC_MODE  { EXEC_MANUAL, EXEC_AUTO };
@@ -206,6 +207,7 @@ CModuleBus        g_bus;
 CDecisionManager  g_decision;
 CExitManager      g_exitMgr;
 CPyramidManager   g_pyramidMgr;
+CRegimeManager    g_regimeMgr;
 CVisualsModule    g_visuals;
 
 int               g_atrHandle         = INVALID_HANDLE;
@@ -325,6 +327,8 @@ void ApplyDarkTheme()
    ChartRedraw();
   }
 
+void SyncPipelineToComponents(bool renderVisuals = true);
+
 void UpdateWaveInfo(double atrVal, bool isNewBar = false)
   {
    CStrategy *active = g_registry.Active();
@@ -333,6 +337,8 @@ void UpdateWaveInfo(double atrVal, bool isNewBar = false)
                      atrVal, g_risk.GetCurrentAdx(),
                      (g_trades.OpenCount() > 0),
                      g_trades.IsWaveStopped(wid), isNewBar);
+   if(g_regimeMgr.ConsumePipelineDirty())
+      SyncPipelineToComponents(false);
   }
 
 void RenderVisuals(bool forceVp = false)
@@ -387,7 +393,7 @@ ENUM_VP_ENERGY SyncLiveVpState(ENUM_SIGNAL dir)
    return vpE;
   }
 
-void SyncPipelineToComponents()
+void SyncPipelineToComponents(bool renderVisuals)
   {
    bool hasOverrides = (g_ui.LastEntryModules() != "");
    for(int i = 0; i < g_registry.Count(); i++)
@@ -426,7 +432,7 @@ void SyncPipelineToComponents()
       g_entryPipeline.m_stage5.AllowAdd2());
    SyncLiveVpState(g_trades.BasketDirection());
    g_uiSink.SetVolumeProfileDraw(ShowVolumeProfile);
-   RenderVisuals(false);
+   if(renderVisuals) RenderVisuals(false);
   }
 
 // Orchestrates Stage 5 & Stage 6 open-basket management via plugged-in ExitManager & PyramidManager
@@ -654,12 +660,14 @@ int OnInit()
                        WaveRetraceEmaArmAtr, WaveRetraceEmaRetAtr,
                        WaveRetraceCapArmAtr, WaveRetraceCapRetAtr);
    g_pyramidMgr.Configure(&g_trades, &g_risk, &g_srZones, SrTiers, SrPyramidRoomAtr);
+   g_regimeMgr.Configure(&g_trades, &g_entryPipeline);
    g_visuals.Configure(&g_trades, &g_risk, &g_hud, &g_tradeBoxes, &g_volumeProfile, &g_entryPipeline,
                        ShowWindowLines, ShowVolumeProfile, ShowVpRails, MaxSpreadAtrRatio);
 
    g_bus.Register(&g_decision);
    g_bus.Register(&g_exitMgr);
    g_bus.Register(&g_pyramidMgr);
+   g_bus.Register(&g_regimeMgr);
    g_bus.Register(&g_visuals);
 
    g_tradeBoxes.RecoverFromPositions(effectiveMagic);
@@ -831,7 +839,8 @@ void OnTimer()
                                   g_risk.DailyLossUsedPct(), g_risk.BrakeResetToday(),
                                   g_news.UpcomingJson(), NewsBlackoutMin,
                                   g_waveInfo.PhaseTag(), g_visuals.GateStatus(),
-                                  g_visuals.GateBlocked(), g_visuals.VpEnergyTag());
+                                  g_visuals.GateBlocked(), g_visuals.VpEnergyTag(),
+                                  g_regimeMgr.ActiveRegime());
 
    g_risk.ApplyRuntimeConfig(runtimeRiskPct, runtimeMaxDdPct,
                              runtimeWinStart, runtimeWinEnd, runtimeMaxExpoMin);
@@ -872,6 +881,16 @@ void OnTimer()
 
    if(g_ui.LastEntryModules() != "")
       g_entryPipeline.ApplyOverridesCsv(g_ui.LastEntryModules());
+   bool restoredManualRegime = false;
+   g_regimeMgr.SyncConfig(g_ui.LastActiveRegime(), g_ui.LastAutoRegime(),
+                          g_ui.LastRegimeSwitchFlatOnly(),
+                          g_ui.LastRegimeAutoRules(), g_ui.LastRegimeProfiles(),
+                          restoredManualRegime);
+   if(restoredManualRegime)
+      g_entryPipeline.ForceReapplyLastCsv();
+   else
+      g_regimeMgr.ReapplyActiveProfileIfAuto();
+   g_regimeMgr.ConsumePipelineDirty();
    SyncPipelineToComponents();
    if(sw != "") g_pendingSwitch = sw;
 

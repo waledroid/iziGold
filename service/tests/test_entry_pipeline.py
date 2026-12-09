@@ -37,8 +37,13 @@ def client(tmp_path, monkeypatch):
     pipe_file = tmp_path / "entry_pipeline.json"
     pipe_file.write_text(json.dumps(DEFAULT_PIPELINE, indent=2), encoding="utf-8")
     monkeypatch.setenv("ENTRY_PIPELINE_PATH", str(pipe_file))
-    from app import config, entry_pipeline, main
+    from app.regimes import DEFAULT_REGIMES_CONFIG
+    reg_file = tmp_path / "regimes.json"
+    reg_file.write_text(json.dumps(DEFAULT_REGIMES_CONFIG, indent=2), encoding="utf-8")
+    monkeypatch.setenv("REGIMES_PATH", str(reg_file))
+    from app import config, entry_pipeline, main, regimes
     importlib.reload(config)
+    importlib.reload(regimes)
     importlib.reload(entry_pipeline)
     importlib.reload(main)
     with TestClient(main.app) as c:
@@ -246,3 +251,93 @@ def test_telegram_pipeline_command_and_no_channel_mirror(client):
     assert "reset" in res.lower()
     assert detect_preset(load_pipeline()) == "hybrid_runner"
     assert load_pipeline()["stage2_risk_gates"]["adx"] is True
+
+    # Auto-Regime toggle in Telegram
+    assert "OFF" in handle_command("/pipeline test_secret_pw auto", client.app)
+    assert "ENABLED" in handle_command("/pipeline test_secret_pw auto on", client.app)
+    assert "ON" in handle_command("/pipeline test_secret_pw auto", client.app)
+    assert "DISABLED" in handle_command("/pipeline test_secret_pw auto off", client.app)
+
+
+def test_regimes_json_schema_hot_reload_and_heartbeat(client):
+    from app.regimes import (
+        DEFAULT_REGIMES_CONFIG,
+        RegimeValidationError,
+        load_regimes_config,
+        validate_regimes_config,
+    )
+
+    # Repo config/regimes.json matches schema & default profiles
+    repo_reg = json.loads((ROOT / "config" / "regimes.json").read_text(encoding="utf-8"))
+    assert validate_regimes_config(repo_reg) == DEFAULT_REGIMES_CONFIG
+
+    hdrs = {"X-Pipeline-Password": "test_secret_pw"}
+    # /api/regimes password gate
+    assert client.get("/api/regimes").status_code == 403
+    r = client.get("/api/regimes", headers=hdrs)
+    assert r.status_code == 200
+    assert r.json()["auto_regime"] is False
+    assert "CHOP=chop_defense" in r.json()["regime_auto_rules"]
+    assert "hybrid_runner:" in r.json()["regime_profiles"]
+
+    # Add a custom 4th modular regime via PUT /api/regimes and toggle auto_regime=true
+    cfg = copy.deepcopy(r.json()["regimes_config"])
+    cfg["auto_regime"] = True
+    cfg["regimes"]["scalp_guard"] = {
+        "label": "Scalp Guard",
+        "description": "Tight defensive scalp regime",
+        "overrides": {
+            "stage5_pyramid_adds": False,
+            "stage6_exit_ride": True,
+            "stage6_exit_ride.half_atr_breakeven": True,
+            "stage6_exit_ride.trend_trail": True,
+        },
+    }
+    cfg["auto_rules"]["CHOP"] = "scalp_guard"
+    r_put = client.put("/api/regimes", json={"regimes_config": cfg}, headers=hdrs)
+    assert r_put.status_code == 200
+    assert r_put.json()["auto_regime"] is True
+    assert "scalp_guard:" in r_put.json()["regime_profiles"]
+    assert "CHOP=scalp_guard" in r_put.json()["regime_auto_rules"]
+
+    # Custom regime is immediately available via /api/entry-pipeline and /heartbeat
+    ep = client.get("/api/entry-pipeline", headers=hdrs).json()
+    preset_names = [p["name"] for p in ep["presets"]]
+    assert "scalp_guard" in preset_names
+    assert ep["auto_regime"] is True
+
+    hb = client.post("/heartbeat", json={
+        "equity": 1000.0, "balance": 1000.0, "floating_pl": 0.0, "active_regime": "scalp_guard"
+    })
+    assert hb.status_code == 200
+    hbj = hb.json()
+    assert hbj["auto_regime"] is True
+    assert hbj["regime_switch_flat_only"] is True
+    assert "CHOP=scalp_guard" in hbj["regime_auto_rules"]
+    assert "scalp_guard:" in hbj["regime_profiles"]
+
+    # Validation rejects safety-locked disable, unknown node, and unknown rule target
+    bad = copy.deepcopy(DEFAULT_REGIMES_CONFIG)
+    bad["regimes"]["wave_rider"]["overrides"]["stage2_risk_gates.kill_switch"] = False
+    with pytest.raises(RegimeValidationError, match="safety-locked"):
+        validate_regimes_config(bad)
+
+    bad2 = copy.deepcopy(DEFAULT_REGIMES_CONFIG)
+    bad2["auto_rules"]["CHOP"] = "missing_regime"
+    with pytest.raises(RegimeValidationError, match="unknown regime"):
+        validate_regimes_config(bad2)
+
+    # Reset /api/regimes back to defaults
+    r_res = client.put("/api/regimes", json={"reset": True}, headers=hdrs)
+    assert r_res.status_code == 200
+    assert load_regimes_config()["auto_regime"] is False
+
+
+def test_mql5_regime_manager_registered_on_bus():
+    ea_src = (ROOT / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
+    mod_types = (ROOT / "mt5" / "Include" / "iziWave" / "Core" / "ModuleTypes.mqh").read_text(encoding="utf-8")
+    reg_mqh = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "RegimeManager.mqh").read_text(encoding="utf-8")
+    assert "EVT_REGIME_CHANGED" in mod_types
+    assert "class CRegimeManager : public IIziModule" in reg_mqh
+    assert 'IIziModule("regime_manager"' in reg_mqh
+    assert "g_bus.Register(&g_regimeMgr);" in ea_src

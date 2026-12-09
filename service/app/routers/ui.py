@@ -150,7 +150,9 @@ def api_entry_pipeline_get(request: Request = None):
         pipeline_path,
         serialize_overrides_csv,
     )
+    from app.regimes import load_regimes_config, regimes_path
     data = load_pipeline()
+    reg_cfg = load_regimes_config()
     return {
         "pipeline": data,
         "path": str(pipeline_path()),
@@ -158,6 +160,9 @@ def api_entry_pipeline_get(request: Request = None):
         "safety_locked": sorted(SAFETY_LOCKED_IDS),
         "active_preset": detect_preset(data),
         "presets": list_presets(),
+        "auto_regime": bool(reg_cfg.get("auto_regime", False)),
+        "regimes_config": reg_cfg,
+        "regimes_path": str(regimes_path()),
         "entry_modules": serialize_overrides_csv(data),
     }
 
@@ -177,10 +182,23 @@ def api_entry_pipeline_put(body: dict, request: Request = None):
         serialize_overrides_csv,
         set_dotted_flag,
     )
+    from app.regimes import (
+        RegimeValidationError,
+        load_regimes_config,
+        save_regimes_config,
+        set_auto_regime,
+    )
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="request body must be a JSON object")
     try:
-        if body.get("reset") is True:
+        saved = load_pipeline()
+        if "auto_regime" in body:
+            if not isinstance(body["auto_regime"], bool):
+                raise RegimeValidationError("auto_regime must be a boolean")
+            set_auto_regime(body["auto_regime"])
+        elif "regimes_config" in body:
+            save_regimes_config(body["regimes_config"])
+        elif body.get("reset") is True:
             saved = save_pipeline(DEFAULT_PIPELINE)
         elif "preset" in body:
             saved = save_pipeline(apply_preset(load_pipeline(), str(body["preset"])))
@@ -192,15 +210,72 @@ def api_entry_pipeline_put(body: dict, request: Request = None):
             saved = save_pipeline(body["pipeline"])
         else:
             saved = save_pipeline(body)
-    except PipelineValidationError as exc:
+    except (PipelineValidationError, RegimeValidationError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    reg_cfg = load_regimes_config()
     return {
         "ok": True,
         "pipeline": saved,
         "node_count": len(flatten_nodes(saved)),
         "active_preset": detect_preset(saved),
         "presets": list_presets(),
+        "auto_regime": bool(reg_cfg.get("auto_regime", False)),
+        "regimes_config": reg_cfg,
         "entry_modules": serialize_overrides_csv(saved),
+    }
+
+
+@router.get("/api/regimes")
+def api_regimes_get(request: Request = None):
+    _require_pipeline_password(request)
+    from app.regimes import (
+        load_regimes_config,
+        regimes_path,
+        serialize_auto_rules_csv,
+        serialize_regime_profiles_csv,
+    )
+    cfg = load_regimes_config()
+    return {
+        "regimes_config": cfg,
+        "path": str(regimes_path()),
+        "auto_regime": bool(cfg.get("auto_regime", False)),
+        "regime_auto_rules": serialize_auto_rules_csv(cfg),
+        "regime_profiles": serialize_regime_profiles_csv(cfg),
+    }
+
+
+@router.put("/api/regimes")
+def api_regimes_put(body: dict, request: Request = None):
+    _require_pipeline_password(request)
+    from app.regimes import (
+        DEFAULT_REGIMES_CONFIG,
+        RegimeValidationError,
+        save_regimes_config,
+        serialize_auto_rules_csv,
+        serialize_regime_profiles_csv,
+        set_auto_regime,
+    )
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="request body must be a JSON object")
+    try:
+        if body.get("reset") is True:
+            saved = save_regimes_config(DEFAULT_REGIMES_CONFIG)
+        elif "auto_regime" in body and len(body) == 1:
+            if not isinstance(body["auto_regime"], bool):
+                raise RegimeValidationError("auto_regime must be a boolean")
+            saved = set_auto_regime(body["auto_regime"])
+        elif "regimes_config" in body:
+            saved = save_regimes_config(body["regimes_config"])
+        else:
+            saved = save_regimes_config(body)
+    except RegimeValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "ok": True,
+        "regimes_config": saved,
+        "auto_regime": bool(saved.get("auto_regime", False)),
+        "regime_auto_rules": serialize_auto_rules_csv(saved),
+        "regime_profiles": serialize_regime_profiles_csv(saved),
     }
 
 
