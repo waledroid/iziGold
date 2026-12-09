@@ -7,11 +7,17 @@ from app.config import calculate_adaptive_tier
 
 
 @pytest.fixture()
-def client(monkeypatch):
+def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FORECASTER", "fake")
     monkeypatch.setenv("AGENT_ENABLED", "false")
-    from app.main import app
-    with TestClient(app) as c:
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "")
+    import app.config
+    import app.main
+    importlib.reload(app.config)
+    importlib.reload(app.main)
+    with TestClient(app.main.app) as c:
         yield c
 
 

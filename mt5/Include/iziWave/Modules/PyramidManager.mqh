@@ -1,0 +1,150 @@
+// PyramidManager.mqh — Plug-and-Play Stage 5 Pyramid & Internal SL Subscriber Module.
+// Subscribes to CWaveInfoModule (Central Wave Info) via CModuleBus:
+//   - Tick-level Internal SL Ladder (Add #2 SL = E1, Add #1 SL = E0)
+//   - Wide Banker Pyramid Additions (Add #1 @ +0.50 ATR, Add #2 @ +1.00 ATR)
+//     gated by Wave Info VP Energy, POC wall, EMA55, S/R room, and prior-3-wave chop probe
+//   - Bar-Close VP LOW LIFO Peel (peels newest add leg when VP drops to LOW)
+//   - Emits EVT_PYRAMID_ADDED & EVT_PYRAMID_PEELED onto CModuleBus
+#ifndef IZIWAVE_MODULE_PYRAMID_MANAGER_MQH
+#define IZIWAVE_MODULE_PYRAMID_MANAGER_MQH
+
+#include <iziWave/Core/WaveInfoModule.mqh>
+#include <iziWave/TradeManager.mqh>
+#include <iziWave/Modules/PyramidModule.mqh>
+
+class CPyramidManager : public IIziModule
+  {
+private:
+   CTrade         m_trade;
+   CTradeManager *m_trades;
+   CRiskManager  *m_risk;
+   CSrZoneSet    *m_srZones;
+   string         m_srTiers;
+   double         m_srPyramidRoomAtr;
+   bool           m_plAllowAdd1;
+   bool           m_plAllowAdd2;
+   bool           m_plReqEma55;
+   bool           m_plUseSrGuard;
+   bool           m_plUseInternalSl;
+   bool           m_plVpNoPocAdds;
+   double         m_vpPocPrice;
+   int            m_vpEnergyLevel;
+
+public:
+   CPyramidManager()
+      : IIziModule("pyramid_manager", true),
+        m_trades(NULL),
+        m_risk(NULL),
+        m_srZones(NULL),
+        m_srTiers("H4,H1"),
+        m_srPyramidRoomAtr(0.50),
+        m_plAllowAdd1(true),
+        m_plAllowAdd2(true),
+        m_plReqEma55(true),
+        m_plUseSrGuard(true),
+        m_plUseInternalSl(true),
+        m_plVpNoPocAdds(false),
+        m_vpPocPrice(0.0),
+        m_vpEnergyLevel(2)
+     {}
+
+   void Configure(CTradeManager *trades, CRiskManager *risk, CSrZoneSet *srZones,
+                  string srTiers, double srPyramidRoomAtr)
+     {
+      m_trades           = trades;
+      if(m_trades != NULL) m_trades.ConfigureTrade(m_trade);
+      m_risk             = risk;
+      m_srZones          = srZones;
+      m_srTiers          = srTiers;
+      m_srPyramidRoomAtr = (srPyramidRoomAtr > 0.0) ? srPyramidRoomAtr : 0.50;
+     }
+
+   void SetPipelineFlags(bool allowAdd1, bool allowAdd2, bool reqEma55, bool useSrGuard, bool useInternalSl)
+     {
+      m_plAllowAdd1     = allowAdd1;
+      m_plAllowAdd2     = allowAdd2;
+      m_plReqEma55      = reqEma55;
+      m_plUseSrGuard    = useSrGuard;
+      m_plUseInternalSl = useInternalSl;
+     }
+
+   void SetVolumeProfileState(bool blockNearPoc, double pocPrice, int vpEnergyLevel)
+     {
+      m_plVpNoPocAdds = blockNearPoc;
+      m_vpPocPrice    = pocPrice;
+      m_vpEnergyLevel = vpEnergyLevel;
+     }
+
+   // Tick-level Internal SL Ladder (runs before adds so hit adds close immediately)
+   void EnforceInternalStops(bool isBuy, double currentPx, ulong oldestTk, double oldestOpenPx)
+     {
+      if(!m_enabled || !m_plUseInternalSl || m_trades == NULL) return;
+      CPyramidModule::EnforceInternalStops(
+         m_trade, m_trades.SinkPtr(), m_trades.Magic(),
+         isBuy, currentPx, oldestTk, oldestOpenPx,
+         m_trades.Add1TicketKeyPub(), m_trades.Add1EntryKeyPub(), m_trades.Add2TicketKeyPub(),
+         m_trades.EntryModeStr());
+     }
+
+   // Wide Banker Pyramid Additions (Add #1 & Add #2)
+   void EvaluateAdds(bool isBuy, double currentPx, double atrVal, double totalAdv,
+                     double oldestOpenPx, double oldestSl, bool bankerDone,
+                     bool emaConfirmed, double bankerHarvestAtr)
+     {
+      if(!m_enabled || m_trades == NULL || atrVal <= 0.0) return;
+      if(!m_plAllowAdd1 && !m_plAllowAdd2) return;
+      if(m_risk != NULL && !m_risk.InTradingWindow()) return;
+
+      // Lock pyramids in prior-3-wave chop probe regime or LOW VP energy
+      bool chopLocked = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
+      if(chopLocked || m_vpEnergyLevel <= 0) return;
+
+      if(m_plVpNoPocAdds && m_vpPocPrice > 0.0)
+        {
+         double distPocAtr = (isBuy ? (m_vpPocPrice - currentPx) : (currentPx - m_vpPocPrice)) / atrVal;
+         if(distPocAtr > 0.0 && distPocAtr < 0.50) return;
+        }
+
+      string spWhy = "";
+      if(!m_trades.CheckSpreadWithinAtrBudget(atrVal, spWhy)) return;
+
+      int beforeCount = m_trades.OpenCount();
+      double add1Vol = m_trades.ComputeAdd1Volume(m_vpEnergyLevel == 1);
+      double add2Vol = m_trades.ComputeAdd2Volume(m_vpEnergyLevel == 1);
+      double lastEntry = m_trades.LastEntryPrice();
+
+      CPyramidModule::EvaluatePyramidAdds(
+         m_trade, m_trades.SinkPtr(), isBuy, currentPx, atrVal, totalAdv,
+         oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
+         m_srZones, m_srPyramidRoomAtr, m_srTiers, add1Vol,
+         m_trades.Add1TicketKeyPub(), m_trades.Add1EntryKeyPub(), m_trades.Add1FiredKeyPub(),
+         m_trades.Add2TicketKeyPub(), m_trades.Add2EntryKeyPub(), m_trades.Add2FiredKeyPub(),
+         m_trades.LastEntryPriceKeyPub(), lastEntry,
+         m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr,
+         add2Vol);
+      m_trades.SetLastEntryPrice(lastEntry);
+
+      if(m_trades.OpenCount() > beforeCount && m_bus != NULL)
+        {
+         ENUM_SIGNAL dir = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
+         long wid = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
+         m_bus.EmitSimple(EVT_PYRAMID_ADDED, m_id, dir, wid, currentPx, totalAdv / atrVal, "PYR", "pyramid add opened");
+        }
+     }
+
+   // Bar-close VP LOW LIFO peel (peels newest add leg, keeping base runner)
+   bool MaybePeelOnVpLow(bool isColdStart, bool stage7Enabled, ENUM_VP_ENERGY barVpE)
+     {
+      if(!m_enabled || isColdStart || !stage7Enabled || m_trades == NULL) return false;
+      if(m_trades.OpenCount() <= 1 || barVpE != VP_ENERGY_LOW) return false;
+      bool peeled = m_trades.PeelNewestAdd("VP LOW energy peel");
+      if(peeled && m_bus != NULL)
+        {
+         long wid = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
+         m_bus.EmitSimple(EVT_PYRAMID_PEELED, m_id, m_trades.BasketDirection(), wid, 0.0, 0.0, "VP_LOW", "VP LOW energy peel");
+        }
+      return peeled;
+     }
+  };
+
+#endif

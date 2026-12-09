@@ -119,7 +119,7 @@ async def _news_headsup(app, hb) -> None:
         try:
             from app.news_feed import fetch_upcoming_news
             import types
-            ext = fetch_upcoming_news(horizon_s=86400)
+            ext = await asyncio.to_thread(fetch_upcoming_news, 86400)
             if ext:
                 events = [types.SimpleNamespace(**ev) for ev in ext]
         except Exception:

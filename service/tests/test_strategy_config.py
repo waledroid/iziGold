@@ -277,7 +277,8 @@ def test_every_strategy_mapping_entry_has_an_ea_name(strategy_id, key, ea_name):
 
 def test_wave_m15_wall_threshold_is_wired_end_to_end():
     """sr_m15_wave_min_atr flows from config/strategy.json -> service HeartbeatResponse
-    -> EA TradeManager -> ExitRideModule Wave-aware M15 S/R wall exit."""
+    -> EA ExitManager -> ExitRideModule Wave-aware M15 S/R wall exit, and all
+    plug-and-play modules register cleanly on CModuleBus around CWaveInfoModule."""
     from app.config import get_sr_m15_wave_min_atr
     from app.models import HeartbeatResponse
 
@@ -288,10 +289,29 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
     hb = HeartbeatResponse()
     assert hb.sr_m15_wave_min_atr == val
 
-    tm = TRADE_MANAGER_PATH.read_text(encoding="utf-8")
-    assert "m_srM15WaveMinAtr" in tm
-    assert "m_wave.SwingStartPrice()" in tm
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    wave_info = (inc / "Core" / "WaveInfoModule.mqh").read_text(encoding="utf-8")
+    module_bus = (inc / "Core" / "ModuleBus.mqh").read_text(encoding="utf-8")
+    exit_mgr = (inc / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
+    dec_mgr = (inc / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    pyr_mgr = (inc / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
+    vis_mod = (inc / "Modules" / "VisualsModule.mqh").read_text(encoding="utf-8")
     ea = EA_PATH.read_text(encoding="utf-8")
-    assert "g_trades.SetWaveEngine(&g_wave);" in ea
-    assert "g_trades.SetSrM15WaveMinAtr(" in ea
+
+    # Central Wave Info Module must remain pure facts (no broker order execution)
+    assert "CTrade" not in wave_info
+    assert "OrderSend" not in wave_info
+    assert "BroadcastWaveUpdate" in wave_info and "BroadcastWaveUpdate" in module_bus
+
+    # All 4 plug-and-play modules inherit IIziModule and register on g_bus
+    for src in (exit_mgr, dec_mgr, pyr_mgr, vis_mod):
+        assert ": public IIziModule" in src
+    for reg in ("g_bus.Register(&g_decision);", "g_bus.Register(&g_exitMgr);",
+                "g_bus.Register(&g_pyramidMgr);", "g_bus.Register(&g_visuals);"):
+        assert reg in ea
+
+    # Wave-aware M15 wall threshold wired from JSON -> heartbeat -> ExitManager
+    assert "m_srM15WaveMinAtr" in exit_mgr
+    assert "m_waveInfo.SwingStartPrice()" in exit_mgr
+    assert "g_exitMgr.SetSrM15WaveMinAtr(" in ea
     assert "g_ui.LastSrM15WaveMinAtr()" in ea

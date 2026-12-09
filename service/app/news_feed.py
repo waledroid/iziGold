@@ -19,7 +19,9 @@ log = logging.getLogger("uvicorn.error")
 # Cached events: (fetch_ts, list_of_absolute_events)
 # Each absolute event is {"ts": int_epoch_utc, "name": str, "impact": "high", "currency": "USD"}
 _CACHE: tuple[float, list[dict]] = (0.0, [])
-_CACHE_TTL_S = 3600  # refresh hourly
+_CACHE_TTL_S = 3600       # refresh hourly on success
+_FAIL_COOLDOWN_S = 300    # wait 5 min after a failed/empty fetch (never stall 1s heartbeats)
+_LAST_ATTEMPT: float = 0.0
 
 
 # High-impact USD keywords to identify market-moving releases
@@ -45,11 +47,15 @@ def fetch_upcoming_news(horizon_s: int = 86400) -> list[dict]:
     Returns list of dicts with `in_s` (relative seconds from now) and `name`.
     Fail-open: returns empty list on any network/format error.
     """
-    global _CACHE
+    import os
+    global _CACHE, _LAST_ATTEMPT
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return []
     now = time.time()
     last_fetch, events = _CACHE
 
-    if now - last_fetch > _CACHE_TTL_S:
+    if (now - last_fetch > _CACHE_TTL_S) and (now - _LAST_ATTEMPT > _FAIL_COOLDOWN_S):
+        _LAST_ATTEMPT = now
         fetched = _try_fetch_events()
         if fetched is not None:
             events = fetched

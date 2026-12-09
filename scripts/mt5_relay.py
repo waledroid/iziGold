@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import platform
@@ -299,29 +300,68 @@ def serve(prefix: Path, service: str, key: str, once: bool = False,
     if sandbox is None or not sandbox.is_dir():
         print(f"mt5_relay: no MQL5/Files sandbox found", file=sys.stderr)
         return 1
-    print(f"mt5_relay: watching {sandbox} -> {service}", flush=True)
+    print(f"mt5_relay: watching {sandbox} -> {service} (parallel per-symbol)", flush=True)
     last_processed: dict[str, tuple[int, int]] = {}
-    last_relay_hb_ts = 0.0
+    in_flight: set[str] = set()
+    state_lock = threading.Lock()
+    last_relay_hb_ts = [0.0]
     last_fallback_ts = 0.0
-    while True:
+
+    def _run_symbol(req_file: Path) -> None:
+        fname = req_file.name
         try:
-            for req_file in list(sandbox.glob("xau_relay_req*.json")):
-                if not req_file.name.endswith(".tmp"):
-                    handled = process_one_req(req_file, sandbox, service, key,
-                                              last_processed, prefix=prefix)
-                    if handled:
-                        last_relay_hb_ts = time.monotonic()
-                        if once:
+            # Snapshot per-symbol entry so worker doesn't mutate shared dict concurrently
+            with state_lock:
+                local_lp = {fname: last_processed[fname]} if fname in last_processed else {}
+            handled = process_one_req(req_file, sandbox, service, key, local_lp, prefix=prefix)
+            with state_lock:
+                if fname in local_lp:
+                    last_processed[fname] = local_lp[fname]
+                if handled:
+                    last_relay_hb_ts[0] = time.monotonic()
+        finally:
+            with state_lock:
+                in_flight.discard(fname)
+
+    if once:
+        while True:
+            try:
+                for req_file in list(sandbox.glob("xau_relay_req*.json")):
+                    if not req_file.name.endswith(".tmp"):
+                        if process_one_req(req_file, sandbox, service, key, last_processed, prefix=prefix):
                             return 0
-            now = time.monotonic()
-            if (not once
-                    and (now - last_relay_hb_ts) >= FALLBACK_POLL_S
-                    and (now - last_fallback_ts) >= FALLBACK_POLL_S):
-                last_fallback_ts = now
-                _check_service_and_heal(service, prefix)
-        except Exception:
-            pass                                    # never die: the EA must keep trading
-        time.sleep(POLL_S)
+            except Exception:
+                pass
+            time.sleep(POLL_S)
+
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="relay") as pool:
+        while True:
+            try:
+                for req_file in list(sandbox.glob("xau_relay_req*.json")):
+                    fname = req_file.name
+                    if fname.endswith(".tmp"):
+                        continue
+                    try:
+                        mtime = req_file.stat().st_mtime_ns
+                    except OSError:
+                        continue
+                    with state_lock:
+                        if fname in in_flight:
+                            continue
+                        prev = last_processed.get(fname)
+                        if prev is not None and prev[0] == mtime:
+                            continue
+                        in_flight.add(fname)
+                    pool.submit(_run_symbol, req_file)
+                now = time.monotonic()
+                with state_lock:
+                    hb_ts = last_relay_hb_ts[0]
+                if (now - hb_ts) >= FALLBACK_POLL_S and (now - last_fallback_ts) >= FALLBACK_POLL_S:
+                    last_fallback_ts = now
+                    _check_service_and_heal(service, prefix)
+            except Exception:
+                pass                                    # never die: the EA must keep trading
+            time.sleep(POLL_S)
 
 
 def main() -> int:
