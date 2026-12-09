@@ -63,6 +63,20 @@ private:
       return StringSubstr(s, 0, maxLen - 3) + "...";
      }
 
+   static string FormatRegimeLabel(string raw)
+     {
+      string k = raw;
+      StringTrimLeft(k);
+      StringTrimRight(k);
+      StringToLower(k);
+      if(k == "") return "";
+      if(k == "hybrid_runner") return "Hybrid Runner";
+      if(k == "wave_rider")    return "Wave-Rider";
+      if(k == "chop_defense")  return "Chop Defense";
+      StringReplace(k, "_", " ");
+      return k;
+     }
+
    static string SummarizeReason(string raw, string waveDir, double vpVal, double vpVah)
      {
       string lo = raw;
@@ -146,7 +160,8 @@ public:
                string vpEnergyTag = "",
                string wavePhaseTag = "",
                bool   weekendClosed = false,
-               bool   connected = true)
+               bool   connected = true,
+               string activeRegime = "")
      {
       if(!m_enabled) return;
 
@@ -223,6 +238,10 @@ public:
          accent = C'71,85,105';
         }
 
+      string regLbl = FormatRegimeLabel(activeRegime);
+      if(isTradingChart && connected && regLbl != "")
+         line += " · Regime: " + regLbl;
+
       string hash = line + "|" + (string)(int)accent;
       if(hash == m_lastHash) return;
       m_lastHash = hash;
@@ -232,7 +251,7 @@ public:
       ObjectDelete(0, XAU_HUD_PREFIX + "l2");
       ObjectDelete(0, XAU_HUD_PREFIX + "l3");
 
-      int cardW = MathMax(220, MathMin(460, StringLen(line) * 7 + 24));
+      int cardW = MathMax(220, MathMin(640, StringLen(line) * 7 + 24));
       m_w = cardW;
 
       DrawPanel(XAU_HUD_PREFIX + "bg",     m_x, m_y, m_w, m_h, C'15,19,29', C'42,49,66');

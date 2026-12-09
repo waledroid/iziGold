@@ -266,7 +266,8 @@ public:
                    m_risk.DrawdownPct(), m_risk.MaxDdPct(),
                    m_risk.DailyLossUsedPct(), m_risk.MaxDailyLossPct(),
                    m_risk.NewsBlackout(), vpEnergyTag, phaseTag,
-                   m_risk.IsWeekendClosed(), (TerminalInfoInteger(TERMINAL_CONNECTED) != 0));
+                   m_risk.IsWeekendClosed(), (TerminalInfoInteger(TERMINAL_CONNECTED) != 0),
+                   m_activeRegime);
      }
   };
 
