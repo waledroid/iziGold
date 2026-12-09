@@ -27,6 +27,7 @@ private:
 
    double           m_extremeHvnCap;
    double           m_maxChaseAtr;
+   double           m_pullbackMaxWaveAtr;
    double           m_srRoomAtr;
    string           m_srTiers;
    bool             m_srEnforceEntry;
@@ -112,6 +113,7 @@ public:
         m_pipeline(NULL),
         m_extremeHvnCap(2.50),
         m_maxChaseAtr(2.00),
+        m_pullbackMaxWaveAtr(2.00),
         m_srRoomAtr(0.30),
         m_srTiers("H4,H1"),
         m_srEnforceEntry(true),
@@ -319,9 +321,15 @@ public:
                   : "wave BROKEN / stopped out";
          return false;
         }
-      if(w.barsAlive > 10 || w.waveMfeAtr > 2.50)
+      if(w.wavePeakTravelAtr > m_pullbackMaxWaveAtr || w.waveTotalTravelAtr > m_pullbackMaxWaveAtr)
         {
-         outWhy = StringFormat("wave aged/exhausted (bars=%d, MFE=%.2f ATR)", w.barsAlive, w.waveMfeAtr);
+         outWhy = StringFormat("wave exceeded %.2f ATR since start (peak=%.2f ATR, now=%.2f ATR)",
+                               m_pullbackMaxWaveAtr, w.wavePeakTravelAtr, w.waveTotalTravelAtr);
+         return false;
+        }
+      if(w.barsAlive > 10)
+        {
+         outWhy = StringFormat("wave aged (bars=%d > 10)", w.barsAlive);
          return false;
         }
       if(w.priorChopProbe)

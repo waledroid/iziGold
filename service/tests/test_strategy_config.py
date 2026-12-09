@@ -315,3 +315,6 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
     assert "m_waveInfo.SwingStartPrice()" in exit_mgr
     assert "g_exitMgr.SetSrM15WaveMinAtr(" in ea
     assert "g_ui.LastSrM15WaveMinAtr()" in ea
+    # Stage 4.2 Same-Wave Pullback Re-Entry capped strictly at 2.0 ATR full-wave travel
+    assert "m_pullbackMaxWaveAtr" in dec_mgr
+    assert "w.wavePeakTravelAtr > m_pullbackMaxWaveAtr" in dec_mgr
