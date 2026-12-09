@@ -261,3 +261,67 @@ def test_sr_zones_from_db_fails_open():
         def latest_candle_series(self):
             raise RuntimeError("db gone")
     assert sr_zones_from_db(Boom(), {}) == []
+
+
+# --------------------------------------------------- solidified 6-wall engine
+
+def test_solidify_six_walls_guarantees_all_six_canonical_walls_in_ath_breakout():
+    """Even on a relentless monotonic uptrend (all-time high, zero historical
+    resistance above price), solidify_six_walls guarantees all 6 canonical walls
+    H4.S3, H1.S2, M15.S1, M15.R1, H1.R2, H4.R3 in valid order around price."""
+    from app.sr_zones import solidified_zones_from_m15
+
+    t0 = 1_700_000_000 - (1_700_000_000 % 14400)
+    rows = []
+    for i in range(600):
+        px = 2000.0 + i * 0.5
+        rows.append(bar(t0 + 900 * i, px - 0.4, px, px - 0.5, px, 1.0))
+    cur_px = rows[-1]["c"]
+    zs = solidified_zones_from_m15(rows)
+    by_lbl = {zn.label: zn for zn in zs if zn.label}
+    assert set(by_lbl.keys()) == {"H4.S3", "H1.S2", "M15.S1", "M15.R1", "H1.R2", "H4.R3"}
+    # Projected resistances sit strictly above current price in inner -> outer order
+    assert cur_px < by_lbl["M15.R1"].hi < by_lbl["H1.R2"].hi < by_lbl["H4.R3"].hi
+    assert by_lbl["M15.R1"].source == "projected"
+    # Supports sit below current price
+    assert by_lbl["M15.S1"].lo < cur_px
+    assert by_lbl["H1.S2"].lo < cur_px
+    assert by_lbl["H4.S3"].lo < cur_px
+
+
+def test_solidify_six_walls_rescues_polarity_flip_and_double_top():
+    """Broken resistance flips into support (Layer 2a), and equal-high double tops
+    missed by strict '>' wing=3 are rescued by relaxed wing=2 '>=' (Layer 2b)."""
+    from app.sr_zones import solidify_six_walls
+
+    # 1. Double-top resistance on M15 (two equal highs -> strict wing=3 misses both)
+    m15 = flat(60, sec=900, px=100.0)
+    m15[30] = bar(m15[30]["t"], 100.0, 105.0, 99.5, 101.0)
+    m15[31] = bar(m15[31]["t"], 101.0, 105.0, 99.5, 100.0)
+    # 2. Broken resistance on H1 that should polarity-flip into H1.S2 support
+    h1 = with_spike(flat(80, sec=3600, px=100.0), 30, 104.0)
+    for k in range(45, 80):
+        h1[k] = bar(h1[k]["t"], 108.0, 108.5, 107.5, 108.0)
+
+    zs = solidify_six_walls({"M15": m15, "H1": h1, "H4": flat(60, sec=14400, px=100.0)}, cur_price=100.0)
+    by_lbl = {zn.label: zn for zn in zs if zn.label}
+    assert set(by_lbl.keys()) == {"H4.S3", "H1.S2", "M15.S1", "M15.R1", "H1.R2", "H4.R3"}
+    assert by_lbl["M15.R1"].hi == pytest.approx(105.0)
+    assert by_lbl["M15.R1"].source == "swing"
+
+    zs_flip = solidify_six_walls({"M15": m15, "H1": h1, "H4": flat(60, sec=14400, px=108.0)}, cur_price=108.0)
+    by_lbl_flip = {zn.label: zn for zn in zs_flip if zn.label}
+    assert by_lbl_flip["H1.S2"].source == "flipped"
+    assert by_lbl_flip["H1.S2"].hi == pytest.approx(104.0)
+
+
+def test_mql5_six_walls_parity():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    sr_mqh = (root / "mt5" / "Include" / "iziWave" / "SrZones.mqh").read_text(encoding="utf-8")
+    boxes_mqh = (root / "mt5" / "Include" / "iziWave" / "SrBoxes.mqh").read_text(encoding="utf-8")
+    for lbl in ("H4.R3", "H4.S3", "H1.R2", "H1.S2", "M15.R1", "M15.S1"):
+        assert f'"{lbl}"' in sr_mqh
+    assert "EnsureSixWalls" in sr_mqh
+    assert "EnsureSixWalls" in boxes_mqh
+    assert "GetCanonical" in boxes_mqh

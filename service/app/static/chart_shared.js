@@ -311,10 +311,74 @@
     return k.replace(/_/g, " ");
   }
 
+  function formatWallLabel(z) {
+    if (z && z.label) return String(z.label);
+    const tier = String((z && z.tier) || "").toUpperCase();
+    const isRes = (z && z.role === "resistance");
+    if (tier === "H4") return isRes ? "H4.R3" : "H4.S3";
+    if (tier === "H1") return isRes ? "H1.R2" : "H1.S2";
+    if (tier === "M15") return isRes ? "M15.R1" : "M15.S1";
+    return tier + (isRes ? ".R" : ".S");
+  }
+
+  /**
+   * Select all 6 canonical walls (H4.R3, H1.R2, M15.R1, M15.S1, H1.S2, H4.S3)
+   * with zero tier pruning or arbitrary 2-per-side caps.
+   */
+  function selectSixWalls(zones, curPrice) {
+    const list = Array.isArray(zones) ? zones : [];
+    const order = ["H4.R3", "H1.R2", "M15.R1", "M15.S1", "H1.S2", "H4.S3"];
+    const byLbl = {};
+
+    for (let i = 0; i < list.length; i++) {
+      const z = list[i];
+      if (!z || (z.role !== "support" && z.role !== "resistance")) continue;
+      if (!isFiniteNum(Number(z.lo)) || !isFiniteNum(Number(z.hi)) || !(Number(z.hi) > Number(z.lo))) continue;
+      if (z.label && order.indexOf(z.label) >= 0) {
+        byLbl[z.label] = z;
+      }
+    }
+
+    // Fallback for any slot missing an explicit label
+    const tiers = ["H4", "H1", "M15"];
+    for (let ti = 0; ti < tiers.length; ti++) {
+      const tier = tiers[ti];
+      const roles = ["resistance", "support"];
+      for (let ri = 0; ri < roles.length; ri++) {
+        const role = roles[ri];
+        const lbl = formatWallLabel({ tier: tier, role: role });
+        if (byLbl[lbl]) continue;
+        let best = null;
+        let bestDist = Infinity;
+        for (let k = 0; k < list.length; k++) {
+          const z = list[k];
+          if (!z || String(z.tier || "").toUpperCase() !== tier || z.role !== role) continue;
+          if (!isFiniteNum(Number(z.lo)) || !isFiniteNum(Number(z.hi)) || !(Number(z.hi) > Number(z.lo))) continue;
+          const d = (role === "resistance")
+            ? (curPrice <= z.hi ? Math.max(0, z.lo - curPrice) : (curPrice - z.hi + 1e6))
+            : (curPrice >= z.lo ? Math.max(0, curPrice - z.hi) : (z.lo - curPrice + 1e6));
+          if (d < bestDist) {
+            bestDist = d;
+            best = z;
+          }
+        }
+        if (best) byLbl[lbl] = Object.assign({}, best, { label: lbl });
+      }
+    }
+
+    const out = [];
+    for (let o = 0; o < order.length; o++) {
+      if (byLbl[order[o]]) out.push(byLbl[order[o]]);
+    }
+    return out;
+  }
+
   global.IziShared = {
     VolumeProfile: IziVolumeProfile,
     Viewport: IziChartViewport,
     MoveSlMath: IziMoveSlMath,
     formatRegimeLabel: formatRegimeLabel,
+    formatWallLabel: formatWallLabel,
+    selectSixWalls: selectSixWalls,
   };
 })(window);

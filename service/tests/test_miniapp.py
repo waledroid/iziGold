@@ -785,8 +785,11 @@ def test_history_includes_sr_zones_from_the_tier_rings(client):
     zones = body["sr_zones"]
     assert {z["tier"] for z in zones} == {"H4", "H1", "M15"}
     for z in zones:
-        assert set(z) == {"tier", "role", "lo", "hi", "touches", "born", "last_touch"}
-        assert z["role"] == "resistance" and z["hi"] == 4030.0
+        assert set(z) == {"tier", "role", "lo", "hi", "touches", "born", "last_touch", "label", "source"}
+    res_zones = [z for z in zones if z["role"] == "resistance"]
+    assert len(res_zones) >= 3
+    assert all(z["hi"] == 4030.0 for z in res_zones)
+    assert {z["label"] for z in zones if z["label"]} == {"H4.S3", "H1.S2", "M15.S1", "M15.R1", "H1.R2", "H4.R3"}
     # every tab carries the same zone list -- it is not a per-TF indicator
     assert client.get("/api/history", params={"tf": "H1"}).json()["sr_zones"] == zones
 

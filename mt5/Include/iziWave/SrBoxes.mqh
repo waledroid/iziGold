@@ -131,10 +131,12 @@ private:
          ObjectSetInteger(0, boxName, OBJPROP_WIDTH, 1);
         }
 
-      // 3. Compact anti-overlap tier tag with proximity alert (!)
+      // 3. Compact anti-overlap canonical 6-wall tag (H4.R3, H1.R2, M15.R1, M15.S1, H1.S2, H4.S3)
       double dist = (z.role == SR_ROLE_RES) ? MathMax(0.0, boxLo - curPrice) : MathMax(0.0, curPrice - boxHi);
       bool nearWall = (approxAtr > 0.0 && curPrice > 0.0 && dist <= 0.35 * approxAtr);
-      string tag = StringFormat(" %s %s·%d%s", tier, (z.role == SR_ROLE_RES ? "R" : "S"), z.touches, (nearWall ? " !" : ""));
+      string baseLbl = (z.label != "") ? z.label : SrWallLabel(tier, z.role);
+      string touchSfx = z.projected ? "*" : StringFormat("·%d", z.touches);
+      string tag = StringFormat(" %s%s%s", baseLbl, touchSfx, (nearWall ? " !" : ""));
 
       double minGap = (approxAtr > 0.0) ? (0.35 * approxAtr) : 0.0;
       double lblPrice = ResolveLabelPrice(edge, z.role, minGap);
@@ -205,6 +207,7 @@ public:
       double curPrice = SymbolInfoDouble(_Symbol, SYMBOL_BID);
       if(curPrice <= 0) curPrice = iClose(_Symbol, PERIOD_CURRENT, 0);
       double approxAtr = EstimateChartAtr();
+      m_zones.EnsureSixWalls(curPrice);
 
       if(!m_nearestOnly)
         {
@@ -221,49 +224,16 @@ public:
         }
       else
         {
+         // Always render all 6 canonical walls: H4.S3, H1.S2, M15.S1, M15.R1, H1.R2, H4.R3
          for(int i = 0; i < m_zones.TierCount(); i++)
            {
             CSrZoneTier *t = m_zones.Tier(i);
             if(t == NULL) continue;
-
-            int bestResIdx = -1;
-            int bestSupIdx = -1;
-            double minResDist = 1e9;
-            double minSupDist = 1e9;
-
-            for(int k = 0; k < t.Count(); k++)
-              {
-               SrZone z; t.Get(k, z);
-               if(z.role == SR_ROLE_RES)
-                 {
-                  double dist = (curPrice <= z.hi) ? MathMax(0.0, z.lo - curPrice) : (curPrice - z.hi + 1000.0);
-                  if(dist < minResDist)
-                    {
-                     minResDist = dist;
-                     bestResIdx = k;
-                    }
-                 }
-               else if(z.role == SR_ROLE_SUP)
-                 {
-                  double dist = (curPrice >= z.lo) ? MathMax(0.0, curPrice - z.hi) : (z.lo - curPrice + 1000.0);
-                  if(dist < minSupDist)
-                    {
-                     minSupDist = dist;
-                     bestSupIdx = k;
-                    }
-                 }
-              }
-
-            if(bestResIdx >= 0)
-              {
-               SrZone zRes; t.Get(bestResIdx, zRes);
+            SrZone zRes, zSup;
+            if(t.GetCanonical(SR_ROLE_RES, zRes))
                DrawOne(t.Name(), zRes, now, curPrice, approxAtr);
-              }
-            if(bestSupIdx >= 0)
-              {
-               SrZone zSup; t.Get(bestSupIdx, zSup);
+            if(t.GetCanonical(SR_ROLE_SUP, zSup))
                DrawOne(t.Name(), zSup, now, curPrice, approxAtr);
-              }
            }
         }
 

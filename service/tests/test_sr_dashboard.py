@@ -39,7 +39,11 @@ def test_overlays_carry_sr_zones_from_the_candles_table(tmp_path, monkeypatch):
         body = client.get("/api/overlays", params={"strategy": "izi5"}).json()
         assert "sr_zones" in body
         assert {z["tier"] for z in body["sr_zones"]} == {"H4", "H1", "M15"}
-        assert all(z["hi"] == 4040.0 for z in body["sr_zones"])
+        res_zones = [z for z in body["sr_zones"] if z["role"] == "resistance"]
+        assert len(res_zones) >= 3
+        assert all(z["hi"] == 4040.0 for z in res_zones)
+        labels = {z.get("label") for z in body["sr_zones"] if z.get("label")}
+        assert labels == {"H4.S3", "H1.S2", "M15.S1", "M15.R1", "H1.R2", "H4.R3"}
 
 
 def test_overlays_sr_zones_fail_open_when_no_history(tmp_path, monkeypatch):

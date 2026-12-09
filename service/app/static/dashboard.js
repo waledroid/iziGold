@@ -1562,92 +1562,36 @@ function setSrZones(zones,candles,chartSpec){
     return;
   }
 
-  // Filter to valid zones and only active (unbroken) levels, matching MT5:
-  // Resistance: price must be below or containing the zone (currentPrice <= z.hi)
-  // Support: price must be above or containing the zone (currentPrice >= z.lo)
-  const activeZones = (Array.isArray(_lastSrZones) ? _lastSrZones : []).filter(z =>
-    z && (z.role === 'support' || z.role === 'resistance') &&
-    Number.isFinite(z.lo) && Number.isFinite(z.hi) && z.hi > z.lo &&
-    (z.role === 'resistance' ? currentPrice <= z.hi : currentPrice >= z.lo)
-  );
-
-  if(!activeZones.length){
-    renderSrBoxes();
-    return;
-  }
-
-  // Proximity filter: prefer zones within 1.5% of price (~$60 on Gold, ~$1100 on BTC),
-  // matching MT5 chart view.
-  const maxProximity = currentPrice * 0.015;
-
-  let candidateRes = [];
-  let candidateSup = [];
-
-  activeZones.forEach(z => {
-    const isRes = z.role === 'resistance';
-    const edgePrice = isRes ? z.lo : z.hi; // Barrier edge facing current price
-    const dist = isRes ? Math.max(0, edgePrice - currentPrice) : Math.max(0, currentPrice - edgePrice);
-    if(dist > maxProximity) return;
-
-    if(isRes){
-      candidateRes.push({ zone: z, edgePrice, dist, tier: z.tier });
-    } else {
-      candidateSup.push({ zone: z, edgePrice, dist, tier: z.tier });
-    }
-  });
-
-  // Fallback to nearest active zones if none within 1.5%
-  if(!candidateRes.length && activeZones.some(z => z.role === 'resistance')){
-    candidateRes = activeZones.filter(z => z.role === 'resistance')
-      .map(z => ({ zone: z, edgePrice: z.lo, dist: Math.max(0, z.lo - currentPrice), tier: z.tier }));
-  }
-  if(!candidateSup.length && activeZones.some(z => z.role === 'support')){
-    candidateSup = activeZones.filter(z => z.role === 'support')
-      .map(z => ({ zone: z, edgePrice: z.hi, dist: Math.max(0, currentPrice - z.hi), tier: z.tier }));
-  }
-
-  // Sort by distance to price (nearest first)
-  candidateRes.sort((a, b) => a.dist - b.dist);
-  candidateSup.sort((a, b) => a.dist - b.dist);
-
-  // Keep nearest active battleground levels (identical to MT5 SrBoxes.mqh SrNearestOnly):
-  // At most 2 levels per side, deduplicating overlapping lines within 0.25% of price.
-  const battleground = [];
-
-  function pickLevels(candidates, maxCount = 2){
-    const picked = [];
-    for(const item of candidates){
-      if(picked.length >= maxCount) break;
-      const isDuplicate = picked.some(p => Math.abs(p.edgePrice - item.edgePrice) < currentPrice * 0.0025);
-      if(!isDuplicate){
-        picked.push(item);
-      }
-    }
-    return picked;
-  }
-
-  const selectedRes = pickLevels(candidateRes, 2);
-  const selectedSup = pickLevels(candidateSup, 2);
-
-  selectedRes.forEach(r => battleground.push(r.zone));
-  selectedSup.forEach(s => battleground.push(s.zone));
+  // Render all 6 canonical walls (H4.R3, H1.R2, M15.R1, M15.S1, H1.S2, H4.S3) matching MT5 SrBoxes
+  const battleground = (window.IziShared && window.IziShared.selectSixWalls)
+    ? window.IziShared.selectSixWalls(_lastSrZones, currentPrice)
+    : [];
 
   _activeBattlegroundZones = battleground;
 
-  // 1. Native Lightweight Charts price line: crisp 3px solid horizontal ribbon across the chart
+  // 1. Native Lightweight Charts price line with tier-weighted style matching MT5
   battleground.forEach(z => {
     const isRes = z.role === 'resistance';
     const edgePrice = isRes ? z.lo : z.hi;
     const clr = isRes ? '#fff59d' : '#add8e6';
+    const tier = String(z.tier || '').toUpperCase();
+    const baseLbl = (window.IziShared && window.IziShared.formatWallLabel)
+      ? window.IziShared.formatWallLabel(z)
+      : ((isRes ? 'R ' : 'S ') + tier);
+    const isProj = (z.source === 'projected' || z.touches === 0);
     const touches = Number.isFinite(z.touches) ? z.touches : 1;
-    const tag = (isRes ? 'R ' : 'S ') + (z.tier || '') + ' x' + touches;
+    const tag = isProj ? (baseLbl + '*') : (baseLbl + '·' + touches);
+    const lw = (tier === 'H4') ? 2 : 1;
+    const lStyle = (tier === 'M15')
+      ? LightweightCharts.LineStyle.Dotted
+      : LightweightCharts.LineStyle.Solid;
 
     try {
       _srLines.push(candleSeries.createPriceLine({
         price: edgePrice,
         color: clr,
-        lineWidth: 3,
-        lineStyle: LightweightCharts.LineStyle.Solid,
+        lineWidth: lw,
+        lineStyle: lStyle,
         axisLabelVisible: true,
         title: tag
       }));
@@ -1713,8 +1657,12 @@ function renderSrBoxes(){
 
       // Colors matching MT5 SrBoxes.mqh: Support = #add8e6 (light blue), Resistance = #fff59d (light yellow)
       const clr = isRes ? '#fff59d' : '#add8e6';
+      const baseLbl = (window.IziShared && window.IziShared.formatWallLabel)
+        ? window.IziShared.formatWallLabel(z)
+        : ((isRes ? 'R ' : 'S ') + (z.tier || ''));
+      const isProj = (z.source === 'projected' || z.touches === 0);
       const touches = Number.isFinite(z.touches) ? z.touches : 1;
-      const tag = (isRes ? 'R ' : 'S ') + (z.tier || '') + ' x' + touches;
+      const tag = isProj ? (baseLbl + '*') : (baseLbl + '·' + touches);
 
       ctx.save();
       // Crisp 3px solid filled bar with 1px border

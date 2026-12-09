@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
-<script src="/static/chart_shared.js?v=20261209_regime1"></script>
+<script src="/static/chart_shared.js?v=20261209_6walls1"></script>
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <style>
 :root {
@@ -1515,43 +1515,37 @@ body {
     var curPrice = isNumeric(rows[rows.length - 1].close) ? rows[rows.length - 1].close : (lo + hi) / 2;
     var pad = (hi - lo) * 0.05;
 
-    // Mirror MT5 CSrBoxes (nearestOnly): 1 nearest Resistance & 1 nearest Support per tier,
-    // drawing only the barrier edge facing current price (res -> z.lo, sup -> z.hi).
-    var byTier = {};
-    (Array.isArray(zones) ? zones : []).forEach(function (z) {
-      if (!z || (z.role !== "support" && z.role !== "resistance")) return;
-      if (!isNumeric(z.lo) || !isNumeric(z.hi) || !(z.hi > z.lo)) return;
-      if (z.hi < lo - pad || z.lo > hi + pad) return;
-      var tier = String(z.tier || "M15");
-      if (!byTier[tier]) byTier[tier] = { res: null, resDist: Infinity, sup: null, supDist: Infinity };
-      var slot = byTier[tier];
-      if (z.role === "resistance") {
-        var dRes = (curPrice <= z.hi) ? Math.max(0, z.lo - curPrice) : (curPrice - z.hi + 1000);
-        if (dRes < slot.resDist) { slot.resDist = dRes; slot.res = z; }
-      } else {
-        var dSup = (curPrice >= z.lo) ? Math.max(0, curPrice - z.hi) : (z.lo - curPrice + 1000);
-        if (dSup < slot.supDist) { slot.supDist = dSup; slot.sup = z; }
-      }
-    });
+    // Always render all 6 canonical walls (H4.R3, H1.R2, M15.R1, M15.S1, H1.S2, H4.S3)
+    // matching MT5 CSrBoxes and localhost:9000 Webapp.
+    var sixWalls = (window.IziShared && window.IziShared.selectSixWalls)
+      ? window.IziShared.selectSixWalls(zones, curPrice)
+      : [];
 
-    Object.keys(byTier).forEach(function (tier) {
-      var slot = byTier[tier];
-      [slot.res, slot.sup].forEach(function (z) {
-        if (!z) return;
-        var isRes = z.role === "resistance";
-        var edgePrice = isRes ? z.lo : z.hi;
-        var color = isRes ? "#fff59d" : "#add8e6";
-        try {
-          srLines.push(series.createPriceLine({
-            price: edgePrice,
-            color: color,
-            lineWidth: 2,
-            lineStyle: LightweightCharts.LineStyle.Solid,
-            axisLabelVisible: true,
-            title: (isRes ? "R " : "S ") + tier
-          }));
-        } catch (e) {}
-      });
+    sixWalls.forEach(function (z) {
+      if (!z) return;
+      var isRes = z.role === "resistance";
+      var edgePrice = isRes ? z.lo : z.hi;
+      var color = isRes ? "#fff59d" : "#add8e6";
+      var tier = String(z.tier || "M15").toUpperCase();
+      var baseLbl = (window.IziShared && window.IziShared.formatWallLabel)
+        ? window.IziShared.formatWallLabel(z)
+        : ((isRes ? "R " : "S ") + tier);
+      var isProj = (z.source === "projected" || z.touches === 0);
+      var tag = isProj ? (baseLbl + "*") : baseLbl;
+      var lw = (tier === "H4") ? 2 : 1;
+      var lStyle = (tier === "M15")
+        ? LightweightCharts.LineStyle.Dotted
+        : LightweightCharts.LineStyle.Solid;
+      try {
+        srLines.push(series.createPriceLine({
+          price: edgePrice,
+          color: color,
+          lineWidth: lw,
+          lineStyle: lStyle,
+          axisLabelVisible: true,
+          title: tag
+        }));
+      } catch (e) {}
     });
   }
 

@@ -38,7 +38,15 @@ from app.reports import (_empty_report, _fetch_closed_baskets, _group_baskets,
                           _norm_symbol, _report_day, _report_month, _server_date,
                           _server_hhmm, _server_offset_s, _summarize_baskets,
                           _table_cols)
-from app.sr_zones import zone_dicts, zones_from_m5, zones_from_m15, zones_from_rings
+from app.sr_zones import (
+    solidified_zones_from_m5,
+    solidified_zones_from_m15,
+    solidified_zones_from_rings,
+    zone_dicts,
+    zones_from_m5,
+    zones_from_m15,
+    zones_from_rings,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -226,7 +234,7 @@ def _sr_zone_payload(state_candles: dict) -> list:
     buffers the bridge already pushes (500 bars each >= the tier
     lookbacks), never from the tab's own TF. Fail-open: [] on any error."""
     try:
-        return zone_dicts(zones_from_rings(state_candles))
+        return zone_dicts(solidified_zones_from_rings(state_candles))
     except Exception:
         return []
 
@@ -259,11 +267,11 @@ def _db_candles(symbol: str, tf: str, limit: int = MAX_CANDLES) -> list[dict]:
 
 def _db_sr_zones(symbol: str) -> list:
     try:
-        m15 = _db_candles(symbol, "M15", 1500)
+        m15 = _db_candles(symbol, "M15", 4900)
         if len(m15) >= 30:
-            return zone_dicts(zones_from_m15(m15))
-        m5 = _db_candles(symbol, "M5", 4000)
-        return zone_dicts(zones_from_m5(m5)) if m5 else []
+            return zone_dicts(solidified_zones_from_m15(m15))
+        m5 = _db_candles(symbol, "M5", 14500)
+        return zone_dicts(solidified_zones_from_m5(m5)) if m5 else []
     except Exception:
         return []
 
