@@ -302,9 +302,19 @@
     }
   }
 
+  function formatRegimeLabel(raw) {
+    const k = String(raw || "").trim().toLowerCase();
+    if (!k) return "";
+    if (k === "hybrid_runner") return "Hybrid Runner";
+    if (k === "wave_rider") return "Wave-Rider";
+    if (k === "chop_defense") return "Chop Defense";
+    return k.replace(/_/g, " ");
+  }
+
   global.IziShared = {
     VolumeProfile: IziVolumeProfile,
     Viewport: IziChartViewport,
     MoveSlMath: IziMoveSlMath,
+    formatRegimeLabel: formatRegimeLabel,
   };
 })(window);

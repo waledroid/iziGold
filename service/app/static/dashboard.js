@@ -296,7 +296,17 @@ function updateChartStatusHud(){
   }
 
   txt.textContent = line;
-  pill.title = line;
+  const regEl = $('chartStatusRegime');
+  const rawReg = (h && h.active_regime) ? String(h.active_regime) : '';
+  const fmtReg = (window.IziShared && window.IziShared.formatRegimeLabel)
+    ? window.IziShared.formatRegimeLabel(rawReg)
+    : rawReg.replace(/_/g, ' ');
+  const regLine = (fmtReg && !line.includes('EA OFFLINE')) ? `Regime: ${fmtReg}` : '';
+  if(regEl){
+    regEl.textContent = regLine;
+    regEl.style.display = regLine ? 'block' : 'none';
+  }
+  pill.title = regLine ? `${line}\n${regLine}` : line;
 }
 
 function updateAssetPauseButtons(s){

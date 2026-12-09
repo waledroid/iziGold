@@ -407,28 +407,41 @@ body {
   flex-shrink: 0;
 }
 
-/* Centered clean white 1-line status summary (no border or left accent) */
+/* Centered clean white 2-line status summary (status + Regime on line 2, matching MT5 HUD) */
 .chart-status-hud {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1px;
   max-width: 100%;
   min-width: 0;
-  padding: 2px 8px;
+  padding: 1px 8px;
   background: transparent;
   border: none;
   color: #ffffff;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.2;
   letter-spacing: 0.015em;
   text-align: center;
   overflow: hidden;
 }
 .chart-status-hud .csh-text {
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #ffffff;
+}
+.chart-status-hud .csh-regime {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
 }
 
 .overlay-btns {

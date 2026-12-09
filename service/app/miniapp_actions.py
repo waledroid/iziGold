@@ -238,6 +238,7 @@ def live_snapshot(app, symbol: str) -> dict:
         "gate_status": (str(getattr(hb_any, "gate_status", "") or "") if hb_any is not None else ""),
         "gate_blocked": (bool(getattr(hb_any, "gate_blocked", False)) if hb_any is not None else False),
         "vp_energy": (str(getattr(hb_any, "vp_energy", "") or "") if hb_any is not None else ""),
+        "active_regime": (str(getattr(hb_any, "active_regime", "") or "") if hb_any is not None else ""),
         "mode": mode,
         "market": market,
     }

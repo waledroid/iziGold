@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
-<script src="/static/chart_shared.js?v=20261206_shared1"></script>
+<script src="/static/chart_shared.js?v=20261209_regime1"></script>
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <style>
 :root {
@@ -410,19 +410,34 @@ body {
 #vpCanvas { z-index: 2; }
 #rrCanvas { z-index: 3; }
 
-/* Centered Clean White Borderless Toolbar Status Line (Matches localhost:9000) */
+/* Centered Clean White Borderless Toolbar Status (2-line with Regime, matches MT5 & localhost:9000) */
 #mt5Hud {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
   text-align: center;
   padding: 0 8px;
   font-family: 'JetBrains Mono', monospace;
   font-size: 10.5px;
   font-weight: 700;
+  line-height: 1.2;
   color: #ffffff;
+  overflow: hidden;
+}
+#mt5HudLine, #mt5HudRegime {
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+#mt5HudRegime {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #94a3b8;
 }
 
 /* Compact inline indicator key (bottom-left of chart, super subtle) */
@@ -1080,8 +1095,8 @@ body {
       <button type="button" class="tf-btn" id="tfM5" onclick="selectTf('M5')">M5</button>
       <button type="button" class="tf-btn active" id="tfM15" onclick="selectTf('M15')">M15</button>
     </div>
-    <!-- Centered Clean White Borderless Status Line (Matches localhost:9000) -->
-    <div id="mt5Hud">Syncing…</div>
+    <!-- Centered Clean White Borderless Status (2-line with Regime, matches MT5 & localhost:9000) -->
+    <div id="mt5Hud"><span id="mt5HudLine">Syncing…</span><span id="mt5HudRegime" style="display:none;"></span></div>
     <!-- Indicator & Overlay Toggles (MT5-Matched: SR, VP, RR, P, Expand) -->
     <div class="tool-group">
       <button type="button" id="btnSr" class="tool-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
@@ -1400,10 +1415,12 @@ body {
     );
   }
 
-  var _lastLiveHud = { paused: false, wavePhase: "", gateStatus: "", gateBlocked: false, vpEnergy: "", windowOpen: true };
+  var _lastLiveHud = { paused: false, wavePhase: "", gateStatus: "", gateBlocked: false, vpEnergy: "", activeRegime: "", windowOpen: true };
 
   function updateMt5Hud() {
     var hud = document.getElementById("mt5Hud");
+    var hudLine = document.getElementById("mt5HudLine") || hud;
+    var hudRegime = document.getElementById("mt5HudRegime");
     var stripVp = document.getElementById("vpStripBadge");
     var px = _lastLivePrice;
     if (!px && _lastCandles.length) px = _lastCandles[_lastCandles.length - 1].close;
@@ -1446,21 +1463,34 @@ body {
         rStr = "  " + (rVal >= 0 ? "+" : "") + rVal.toFixed(2) + "R";
       }
       var vpSfx = vpE ? ("  VP:" + vpE) : "";
-      hud.textContent = lane + " · " + dir + " " + totalLots.toFixed(2) + " (" + openCount + ")" + rStr + "  " + fmtMoney(totalPl) + "  [" + slState + "]" + vpSfx;
+      hudLine.textContent = lane + " · " + dir + " " + totalLots.toFixed(2) + " (" + openCount + ")" + rStr + "  " + fmtMoney(totalPl) + "  [" + slState + "]" + vpSfx;
       hud.classList.add(totalPl >= 0 ? "is-pos" : "is-neg");
     } else if (_lastLiveHud.paused) {
-      hud.textContent = lane + " · PAUSED";
+      hudLine.textContent = lane + " · PAUSED";
     } else if (_lastLiveHud.windowOpen === false) {
-      hud.textContent = lane + " · SLEEP (04-22 srv)";
+      hudLine.textContent = lane + " · SLEEP (04-22 srv)";
     } else if (_lastLiveHud.gateBlocked && _lastLiveHud.gateStatus) {
       var dLbl = (_lastWaveDir === "BUY" || _lastWaveDir === "SELL") ? (_lastWaveDir + " ") : "";
-      hud.textContent = lane + " · " + dLbl + "blocked: " + _lastLiveHud.gateStatus;
+      hudLine.textContent = lane + " · " + dLbl + "blocked: " + _lastLiveHud.gateStatus;
     } else if (_lastWaveDir === "BUY" || _lastWaveDir === "SELL") {
       var phSfx = _lastLiveHud.wavePhase ? (" [" + _lastLiveHud.wavePhase + "]") : "";
-      hud.textContent = lane + " · " + _lastWaveDir + phSfx + (vpE ? (" · VP " + vpE) : "");
+      hudLine.textContent = lane + " · " + _lastWaveDir + phSfx + (vpE ? (" · VP " + vpE) : "");
       hud.classList.add(_lastWaveDir === "BUY" ? "is-buy" : "is-sell");
     } else {
-      hud.textContent = lane + " · FLAT — waiting for flip";
+      hudLine.textContent = lane + " · FLAT — waiting for flip";
+    }
+    if (hudRegime) {
+      var rawReg = String(_lastLiveHud.activeRegime || "");
+      var fmtReg = (window.IziShared && window.IziShared.formatRegimeLabel)
+        ? window.IziShared.formatRegimeLabel(rawReg)
+        : rawReg.replace(/_/g, " ");
+      if (fmtReg) {
+        hudRegime.textContent = "Regime: " + fmtReg;
+        hudRegime.style.display = "block";
+      } else {
+        hudRegime.textContent = "";
+        hudRegime.style.display = "none";
+      }
     }
   }
 
@@ -2118,6 +2148,7 @@ body {
           gateStatus: String(data.gate_status || ""),
           gateBlocked: !!data.gate_blocked,
           vpEnergy: String(data.vp_energy || ""),
+          activeRegime: String(data.active_regime || ""),
           windowOpen: data.window_open
         };
         _updateFormingCandle(data.bar || null, data.price);
