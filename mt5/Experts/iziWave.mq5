@@ -106,7 +106,7 @@ input double          M15StopBufferATR       = 1.75;
 input bool            M15CatchupEnabled      = true;
 input int             M15CatchupMaxAgeBars   = 12;
 input double          M15CatchupMaxChaseATR  = 1.0;
-input bool            M15Ema200Confirm       = true;
+input bool            M15Ema200Confirm       = false;
 input bool            M15RsiConfirm          = true;
 input bool            M15EnableAdds          = false;
 
@@ -214,6 +214,7 @@ int               g_atrHandle         = INVALID_HANDLE;
 bool              g_isTradingChart    = true;
 ENUM_TIMEFRAMES   g_configuredTradeTf = PERIOD_M15;
 datetime          g_lastBar           = 0;
+bool              g_startupSynced     = false;
 datetime          g_lastFlattenDay    = 0;
 bool              g_debugFired        = false;
 string            g_pendingSwitch     = "";
@@ -672,6 +673,7 @@ int OnInit()
 
    g_tradeBoxes.RecoverFromPositions(effectiveMagic);
    g_lastBar = 0;
+   g_startupSynced = !g_isTradingChart;
    SyncAtrToActiveLane();
    g_srZones.Update();
    g_srBoxes.Redraw();
@@ -711,7 +713,7 @@ void OnTick()
       barTf = Period();
 
    datetime bar = iTime(_Symbol, barTf, 0);
-   if(bar == 0 || bar == g_lastBar)
+   if(bar == 0 || bar == g_lastBar || !g_startupSynced)
      {
       ulong tickMs = GetTickCount64();
       if(g_isTradingChart && g_trades.OpenCount() > 0 && active != NULL)
@@ -741,14 +743,9 @@ void OnTick()
 void OnTimer()
   {
    g_workspace.EnsureChartView();
-   if(g_lastBar == 0)
+   if(!g_isTradingChart && g_lastBar == 0)
      {
-      ENUM_TIMEFRAMES curBarTf = g_isTradingChart ? g_configuredTradeTf : Period();
-      if(g_isTradingChart && g_registry.Active() != NULL && g_registry.Active().TradeTf() != PERIOD_CURRENT)
-         curBarTf = g_registry.Active().TradeTf();
-      else if(!g_isTradingChart)
-         curBarTf = Period();
-      datetime bar0 = iTime(_Symbol, curBarTf, 0);
+      datetime bar0 = iTime(_Symbol, Period(), 0);
       if(bar0 != 0) { g_lastBar = bar0; ProcessBar(true); }
      }
 
@@ -924,6 +921,18 @@ void OnTimer()
         }
      }
 
+   // Run initial cold-start warmup AFTER the first heartbeat sync (fail-open if service unreachable)
+   // so live server overrides (ema200_enforce, entry_modules, regimes) are active before Evaluate().
+   if(!g_startupSynced || g_lastBar == 0)
+     {
+      g_startupSynced = true;
+      ENUM_TIMEFRAMES curBarTf = g_configuredTradeTf;
+      if(g_registry.Active() != NULL && g_registry.Active().TradeTf() != PERIOD_CURRENT)
+         curBarTf = g_registry.Active().TradeTf();
+      datetime bar0 = iTime(_Symbol, curBarTf, 0);
+      if(bar0 != 0 && g_lastBar == 0) { g_lastBar = bar0; ProcessBar(true); }
+     }
+
    if(cmd != "")
      {
       bool wasExec = CCommandDispatcher::Dispatch(
@@ -1047,6 +1056,12 @@ void ProcessBar(bool isColdStart = false)
      {
       reportSig = active.LastRawSignal();
       refusalReason = active.LastRefusalReason();
+      // Never report a refused entry when we already hold an open basket in that same direction
+      if(reportSig != SIGNAL_NONE && g_trades.BasketDirection() == reportSig)
+        {
+         reportSig = SIGNAL_NONE;
+         refusalReason = "";
+        }
      }
 
    g_risk.OnBarUpdate();
