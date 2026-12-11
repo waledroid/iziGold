@@ -6,6 +6,7 @@
 //     │     ├── stage3_primary_flip.confluence.ema200
 //     │     ├── stage3_primary_flip.confluence.rsi
 //     │     └── stage3_primary_flip.confluence.sr_wall
+//     ├── stage3_primary_flip.stretch_defer
 //     └── stage3_primary_flip.order_builder
 #ifndef XAU_STAGE3_PRIMARY_FLIP_MQH
 #define XAU_STAGE3_PRIMARY_FLIP_MQH
@@ -101,6 +102,12 @@ public:
      }
   };
 
+class CStretchDeferNode : public CEntryNode
+  {
+public:
+   CStretchDeferNode() : CEntryNode("stage3_primary_flip.stretch_defer", true, false) {}
+  };
+
 class CFlipOrderBuilder : public CEntryNode
   {
 public:
@@ -123,6 +130,7 @@ class CStage3PrimaryFlip : public CEntryPath
 public:
    CHalfTrendFlipDetector m_flipDetector;
    CConfluenceGateGroup   m_confluence;
+   CStretchDeferNode      m_stretchDefer;
    CFlipOrderBuilder      m_orderBuilder;
 
    CStage3PrimaryFlip() : CEntryPath("stage3_primary_flip", true) {}

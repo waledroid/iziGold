@@ -27,6 +27,7 @@
       "rsi": false,
       "sr_wall": true
     },
+    "stretch_defer": true,
     "order_builder": true
   },
   "stage4_secondary_reentry": {

@@ -28,6 +28,7 @@ private:
    double           m_extremeHvnCap;
    double           m_maxChaseAtr;
    double           m_pullbackMaxWaveAtr;
+   double           m_maxInceptionStretchAtr;
    double           m_srRoomAtr;
    string           m_srTiers;
    bool             m_srEnforceEntry;
@@ -38,13 +39,34 @@ private:
    double           m_waitBreakLevel;
    string           m_waitReason;
 
+   // Restart-safe stretched-flip deferral state: when a fresh flip is already stretched
+   // >= m_maxInceptionStretchAtr from the prior wave's turning point (swingStartPrice),
+   // Stage 3 defers the market fill and Stage 4.2 anchors its 2.0 ATR pullback chase cap
+   // to the rejected flip entry price (originPrice) instead of swingStartPrice.
+   long             m_stretchDeferWaveId;
+
    string KeyPrefix() const
      {
       return "XAU_WE_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol + "_";
      }
-   string WaveIdKey()     const { return KeyPrefix() + "WID"; }
-   string WaitActiveKey() const { return KeyPrefix() + "WACT"; }
-   string WaitLevelKey()  const { return KeyPrefix() + "WLVL"; }
+   string WaveIdKey()           const { return KeyPrefix() + "WID"; }
+   string WaitActiveKey()       const { return KeyPrefix() + "WACT"; }
+   string WaitLevelKey()        const { return KeyPrefix() + "WLVL"; }
+   string StretchDeferWaveKey() const { return KeyPrefix() + "SDWID"; }
+
+   void PersistStretchDefer()
+     {
+      GlobalVariableSet(StretchDeferWaveKey(), (double)m_stretchDeferWaveId);
+     }
+
+   void ClearStretchDeferInternal()
+     {
+      if(m_stretchDeferWaveId != 0)
+        {
+         m_stretchDeferWaveId = 0;
+         PersistStretchDefer();
+        }
+     }
 
    void PersistWait()
      {
@@ -65,6 +87,8 @@ private:
          if(m_waveMut != NULL)
             m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);
         }
+      if((long)GlobalVariableGet(StretchDeferWaveKey()) == wid)
+         m_stretchDeferWaveId = wid;
      }
 
    void ClearWaitInternal()
@@ -114,13 +138,15 @@ public:
         m_extremeHvnCap(2.50),
         m_maxChaseAtr(2.00),
         m_pullbackMaxWaveAtr(2.00),
+        m_maxInceptionStretchAtr(3.20),
         m_srRoomAtr(0.30),
         m_srTiers("H4,H1"),
         m_srEnforceEntry(true),
         m_waitWaveId(0),
         m_waitingBreak(false),
         m_waitBreakLevel(0.0),
-        m_waitReason("")
+        m_waitReason(""),
+        m_stretchDeferWaveId(0)
      {}
 
    void Configure(CWaveInfoModule *waveMut, CTradeManager *trades, CRiskManager *risk,
@@ -140,10 +166,12 @@ public:
       m_srEnforceEntry = srEnforceEntry;
      }
 
-   bool   IsWaitingBreak() const { return m_waitingBreak; }
-   double WaitBreakLevel() const { return m_waitBreakLevel; }
-   string WaitReason() const     { return m_waitReason; }
-   void   ClearWait()            { ClearWaitInternal(); }
+   bool   IsWaitingBreak() const        { return m_waitingBreak; }
+   double WaitBreakLevel() const        { return m_waitBreakLevel; }
+   string WaitReason() const            { return m_waitReason; }
+   void   ClearWait()                   { ClearWaitInternal(); }
+   bool   IsStretchDeferred(long wid) const { return (wid > 0 && m_stretchDeferWaveId == wid); }
+   double MaxInceptionStretchAtr() const    { return m_maxInceptionStretchAtr; }
 
    // Subscribed automatically to Central Wave Info refreshes via CModuleBus
    virtual void OnWaveUpdate(const SWaveState &wave, bool isNewBar) override
@@ -152,17 +180,26 @@ public:
       if(wave.waveId <= 0)
         {
          if(m_waitingBreak) ClearWaitInternal();
+         ClearStretchDeferInternal();
          return;
         }
-      // On first wave update after restart, restore persisted WAITING_BREAK if same wave
+      // On first wave update after restart, restore persisted WAITING_BREAK / stretch defer if same wave
       if(m_waitWaveId == 0)
          RestoreWaitIfSameWave(wave.waveId);
 
-      // New wave clears any stale wait from prior wave
+      // New wave clears any stale wait or stretch-defer from prior wave
       if(m_waitWaveId != 0 && wave.waveId != m_waitWaveId)
         {
          m_waitWaveId = wave.waveId;
          if(m_waitingBreak) ClearWaitInternal();
+         if(m_stretchDeferWaveId != wave.waveId) ClearStretchDeferInternal();
+        }
+
+      // Open position, stop-out, or MAE invalidation clears stretch-defer on this wave
+      if(m_stretchDeferWaveId > 0 && m_stretchDeferWaveId == wave.waveId)
+        {
+         if(wave.phase == WAVE_PHASE_EXPANSION || wave.stoppedOnWave || wave.maeInvalidated)
+            ClearStretchDeferInternal();
         }
 
       // Open position, stop-out, or MAE invalidation clears active WAITING_BREAK
@@ -194,16 +231,19 @@ public:
         {
          m_waitWaveId = evt.waveId;
          if(m_waitingBreak) ClearWaitInternal();
+         if(m_stretchDeferWaveId != evt.waveId) ClearStretchDeferInternal();
         }
       else if(evt.type == EVT_TRADE_OPENED || evt.type == EVT_TRADE_SL_HIT || evt.type == EVT_WAVE_INVALIDATED)
         {
          if(m_waitingBreak) ClearWaitInternal();
+         ClearStretchDeferInternal();
         }
      }
 
    // Evaluates a fresh Stage 3 Primary Flip against Wave Info facts
    bool EvaluateInceptionEntry(ENUM_SIGNAL sig, double entryPx, double atrVal,
-                               bool enforceH4Wall, bool enforceExtremeHvn, string &outWhy)
+                               bool enforceH4Wall, bool enforceExtremeHvn,
+                               bool enforceStretchDefer, string &outWhy)
      {
       outWhy = "";
       if(!m_enabled || m_waveInfo == NULL) return true;
@@ -230,6 +270,17 @@ public:
       if(w.barsAlive > 2)
         {
          outWhy = StringFormat("stale wave flip (%d bars old) — requires Pullback confirmation", w.barsAlive);
+         return false;
+        }
+      if(enforceStretchDefer && w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+        {
+         m_stretchDeferWaveId = w.waveId;
+         PersistStretchDefer();
+         outWhy = StringFormat("Wave INCEPTION deferred — stretched %.2f ATR >= %.2f ATR from swing %.2f (waiting Stage 4.2 pullback, max +%.2f ATR from %.2f)",
+                               w.waveTotalTravelAtr, m_maxInceptionStretchAtr, w.swingStartPrice,
+                               m_pullbackMaxWaveAtr, w.originPrice);
+         if(m_bus != NULL)
+            m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, w.waveTotalTravelAtr, "STRETCH", outWhy);
          return false;
         }
       if(enforceH4Wall && w.h4WallAhead)
@@ -321,7 +372,26 @@ public:
                   : "wave BROKEN / stopped out";
          return false;
         }
-      if(w.wavePeakTravelAtr > m_pullbackMaxWaveAtr || w.waveTotalTravelAtr > m_pullbackMaxWaveAtr)
+      bool isStretchDeferred = (m_stretchDeferWaveId > 0 && w.waveId == m_stretchDeferWaveId);
+      if(isStretchDeferred)
+        {
+         // Require at least one closed bar after the deferred flip bar so Stage 4.2
+         // never immediately enters on the exact bar Stage 3 just deferred.
+         if(w.barsAlive < 1)
+           {
+            outWhy = "waiting next closed bar after stretched flip defer";
+            return false;
+           }
+         // Anchor the 2.0 ATR max-chase cap to the rejected flip entry point (originPrice)
+         // instead of the previous wave's turning point (swingStartPrice).
+         if(w.peakAdvAtr > m_pullbackMaxWaveAtr || w.currentAdvAtr > m_pullbackMaxWaveAtr)
+           {
+            outWhy = StringFormat("stretched wave exceeded %.2f ATR past rejected flip %.2f (peak=+%.2f ATR, now=+%.2f ATR)",
+                                  m_pullbackMaxWaveAtr, w.originPrice, w.peakAdvAtr, w.currentAdvAtr);
+            return false;
+           }
+        }
+      else if(w.wavePeakTravelAtr > m_pullbackMaxWaveAtr || w.waveTotalTravelAtr > m_pullbackMaxWaveAtr)
         {
          outWhy = StringFormat("wave exceeded %.2f ATR since start (peak=%.2f ATR, now=%.2f ATR)",
                                m_pullbackMaxWaveAtr, w.wavePeakTravelAtr, w.waveTotalTravelAtr);
@@ -373,13 +443,14 @@ public:
         }
 
       double px = (flipSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
-      bool enforceH4  = m_pipeline.m_stage3.m_confluence.IsEnabled() &&
-                        m_pipeline.m_stage3.m_confluence.m_srWall.IsEnabled() &&
-                        m_srEnforceEntry;
-      bool enforceHvn = m_pipeline.m_stage7.UseSkipHvn();
+      bool enforceH4      = m_pipeline.m_stage3.m_confluence.IsEnabled() &&
+                            m_pipeline.m_stage3.m_confluence.m_srWall.IsEnabled() &&
+                            m_srEnforceEntry;
+      bool enforceHvn     = m_pipeline.m_stage7.UseSkipHvn();
+      bool enforceStretch = m_pipeline.m_stage3.m_stretchDefer.IsEnabled();
 
       string waveWhy = "";
-      if(!EvaluateInceptionEntry(flipSig, px, atrVal, enforceH4, enforceHvn, waveWhy))
+      if(!EvaluateInceptionEntry(flipSig, px, atrVal, enforceH4, enforceHvn, enforceStretch, waveWhy))
         {
          outRefusal = waveWhy;
          PrintFormat("iziWave: 🌊 [DecisionManager] Primary %s deferred/skipped: %s",
@@ -526,14 +597,17 @@ public:
            }
         }
 
-      // 4. Stage 4.2: Same-wave pullback re-entry (default OFF in JSON; plug-and-play when enabled)
+      // 4. Stage 4.2: Same-wave pullback re-entry (also handles stretch-deferred inception pullbacks)
       string swGateWhy = "";
+      bool isStretchDeferredWave = (m_stretchDeferWaveId > 0 && m_stretchDeferWaveId == active.WaveId());
       bool allowPullback = AllowPullbackReentry(
          m_pipeline.m_stage4.m_sameWave.m_h4Wall.IsEnabled() && m_srEnforceEntry,
          m_pipeline.m_stage7.UseSkipHvn(),
          swGateWhy);
+      // Bypass prior-wave exit cooldown when entering the first pullback of a stretch-deferred wave
+      datetime effLastExit = isStretchDeferredWave ? 0 : m_trades.LastExitTime();
       ENUM_SIGNAL trendSig = allowPullback
-                             ? m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, m_trades.LastExitTime())
+                             ? m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit)
                              : SIGNAL_NONE;
       if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)
         {
@@ -555,15 +629,20 @@ public:
                m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, trendSig, active.WaveId(), vpPx, 0.0, "VP", "Stage 7 VP (" + vpWhy + ")");
             return false;
            }
+         if(isStretchDeferredWave)
+            ctx.entryReason = "stretch-deferred " + ctx.entryReason;
          if(m_trades.OnSignal(trendSig, atrVal, ctx.stopPrice, (entryMode == 1), fixedLots,
                               false, entryMode, 1.0, 0.0, ctx.entryReason, true, reScale))
            {
             m_trades.SetActiveWave(active.WaveId());
-            PrintFormat("iziWave: 🚀 SAME-WAVE RE-ENTRY: Opened %s (scale=%.2fx, VP=%s%s) on wave #%I64d at %.2f (SL=%.2f)",
+            ClearStretchDeferInternal();
+            PrintFormat("iziWave: 🚀 %s: Opened %s (scale=%.2fx, VP=%s%s) on wave #%I64d at %.2f (SL=%.2f)",
+                        isStretchDeferredWave ? "STRETCH-DEFERRED PULLBACK" : "SAME-WAVE RE-ENTRY",
                         SignalToString(trendSig), reScale, CStage7VolumeProfile::EnergyToString(effVpE),
                         h4WallProbe ? ", H4 wall probe" : "", active.WaveId(), vpPx, ctx.stopPrice);
             if(m_bus != NULL)
-               m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, trendSig, active.WaveId(), vpPx, reScale, "PULLBACK", ctx.entryReason);
+               m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, trendSig, active.WaveId(), vpPx, reScale,
+                                isStretchDeferredWave ? "STRETCH_PULLBACK" : "PULLBACK", ctx.entryReason);
             return true;
            }
          else

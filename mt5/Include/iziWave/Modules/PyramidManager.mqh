@@ -95,9 +95,12 @@ public:
       if(!m_plAllowAdd1 && !m_plAllowAdd2) return;
       if(m_risk != NULL && !m_risk.InTradingWindow()) return;
 
-      // Lock pyramids in prior-3-wave chop probe regime or LOW VP energy
-      bool chopLocked = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
-      if(chopLocked || m_vpEnergyLevel <= 0) return;
+      // Lock pyramids in prior-3-wave chop probe, EXHAUSTED/CHOP wave categories, or LOW VP energy
+      bool waveLocked = (m_waveInfo != NULL &&
+                         (m_waveInfo.IsPriorChopProbe() ||
+                          m_waveInfo.Category() == WAVE_CAT_EXHAUSTED ||
+                          m_waveInfo.Category() == WAVE_CAT_CHOP));
+      if(waveLocked || m_vpEnergyLevel <= 0) return;
 
       if(m_plVpNoPocAdds && m_vpPocPrice > 0.0)
         {
@@ -132,12 +135,12 @@ public:
         }
      }
 
-   // Bar-close VP LOW LIFO peel (peels newest add leg, keeping base runner)
+   // Bar-close VP LOW LIFO peel (profit-only: never locks in a loss during a VA dip)
    bool MaybePeelOnVpLow(bool isColdStart, bool stage7Enabled, ENUM_VP_ENERGY barVpE)
      {
       if(!m_enabled || isColdStart || !stage7Enabled || m_trades == NULL) return false;
       if(m_trades.OpenCount() <= 1 || barVpE != VP_ENERGY_LOW) return false;
-      bool peeled = m_trades.PeelNewestAdd("VP LOW energy peel");
+      bool peeled = m_trades.PeelNewestAdd("VP LOW energy peel", true);
       if(peeled && m_bus != NULL)
         {
          long wid = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;

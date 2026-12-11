@@ -78,4 +78,4 @@ def test_preview_fail_open_on_bad_input():
 
 def test_lane_params_aliases_and_defaults():
     assert preview.lane_params("halftrend_m15_v1") == preview.lane_params("izi15")
-    assert preview.lane_params("does_not_exist")["ema_len"] == 55
+    assert preview.lane_params("does_not_exist")["ema_len"] == 50

@@ -62,8 +62,8 @@ private:
       AddOrUpdateProfile(
          "wave_rider",
          "stage5_pyramid_adds=0,stage6_exit_ride=1,"
-         "stage6_exit_ride.sr_wall_watcher=0,stage6_exit_ride.sr_wall_watcher.adds_only=1,"
-         "stage6_exit_ride.sr_wall_watcher.h4_only=1,stage6_exit_ride.sr_wall_watcher.m15_extended=1,"
+         "stage6_exit_ride.sr_wall_watcher=1,stage6_exit_ride.sr_wall_watcher.adds_only=0,"
+         "stage6_exit_ride.sr_wall_watcher.h4_only=0,stage6_exit_ride.sr_wall_watcher.m15_extended=1,"
          "stage6_exit_ride.banker_harvest=0,stage6_exit_ride.half_atr_breakeven=0,"
          "stage6_exit_ride.trend_trail=0,stage6_exit_ride.trend_trail.bar_close_only=1,"
          "stage6_exit_ride.trend_trail.wide_1_5_atr=1,stage6_exit_ride.wave_retracement=1,"
@@ -86,8 +86,8 @@ private:
          "stage5_pyramid_adds=0,stage6_exit_ride=1,"
          "stage6_exit_ride.sr_wall_watcher=1,stage6_exit_ride.sr_wall_watcher.adds_only=0,"
          "stage6_exit_ride.sr_wall_watcher.h4_only=0,stage6_exit_ride.sr_wall_watcher.m15_extended=1,"
-         "stage6_exit_ride.banker_harvest=1,stage6_exit_ride.half_atr_breakeven=1,"
-         "stage6_exit_ride.trend_trail=1,stage6_exit_ride.trend_trail.bar_close_only=0,"
+         "stage6_exit_ride.banker_harvest=0,stage6_exit_ride.half_atr_breakeven=1,"
+         "stage6_exit_ride.trend_trail=1,stage6_exit_ride.trend_trail.bar_close_only=1,"
          "stage6_exit_ride.trend_trail.wide_1_5_atr=0,stage6_exit_ride.wave_retracement=0,"
          "stage6_exit_ride.wave_retracement.ema21_reversal=1,"
          "stage6_exit_ride.wave_retracement.atr_reversal_cap=1,stage6_exit_ride.ht_flip_exit=1");
@@ -196,7 +196,11 @@ private:
 
    string ResolveTargetRegime(const SWaveState &wave, string &whyOut) const
      {
-      if(wave.priorChopProbe && m_rulePriorChopProbe != "")
+      // A confirmed outside-VA breakout with strong ADX and full EMA55+EMA200 alignment
+      // breaks out of the prior 3-wave chop box and should not stay choked in chop_defense.
+      bool strongBreakout = (wave.vpEnergy == VP_ENERGY_HIGH && wave.vpOutsideVa &&
+                             wave.adxVal >= 25.0 && wave.ema55Aligned && wave.ema200Agree == 1);
+      if(wave.priorChopProbe && !strongBreakout && m_rulePriorChopProbe != "")
         {
          whyOut = "prior-3-wave chop probe";
          return m_rulePriorChopProbe;

@@ -561,14 +561,18 @@ def deals(symbol: str = "XAUUSD", _=Depends(require_viewer)):
         "month": _period(lambda d: (d.year, d.month) == (today.year, today.month)),
     }
     keep = ("open_ts", "close_ts", "day", "time", "symbol", "direction", "entries", "lots",
-            "entry", "exit", "reason", "pl", "session", "strategy_id")
+            "entry", "sl", "exit", "reason", "pl", "session", "strategy_id")
     deals_out = []
     for b in sorted(mine, key=lambda b: b["close_ts"], reverse=True)[:DEALS_MAX]:
         row = {k: b.get(k) for k in keep}
         ots = b.get("open_ts")
+        cts = b.get("close_ts")
         row["open_time"] = _server_hhmm(int(ots)) if ots else ""
+        row["open_srv_ts"] = (int(ots) + _server_offset_s(int(ots))) if ots else None
+        row["close_srv_ts"] = (int(cts) + _server_offset_s(int(cts))) if cts else None
         deals_out.append(row)
     out["deals"] = deals_out
+    out["server_offset_s"] = _server_offset_s(now)
 
     ev_out = []
     for r in raw_events:
@@ -578,6 +582,7 @@ def deals(symbol: str = "XAUUSD", _=Depends(require_viewer)):
         ev_out.append({
             "id": int(r[0]),
             "ts": ts_v,
+            "srv_ts": ts_v + _server_offset_s(ts_v),
             "day": _server_date(ts_v).isoformat(),
             "time": _server_hhmm(ts_v),
             "event": str(r[2] or ""),

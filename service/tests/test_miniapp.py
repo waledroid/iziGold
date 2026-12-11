@@ -291,7 +291,7 @@ def test_history_ema55_matches_indicators_module_directly(client):
     rows = [_candle(1000 + 300 * i, closes[i]) for i in range(80)]
     _push(client, {"candles": {"M5": rows}})
     body = client.get("/api/history", params={"tf": "M5"}).json()
-    expected = indicators.ema(closes, 55)
+    expected = indicators.ema(closes, 50)
     assert body["ema55"] == expected
     assert body["ema55"][-1] == pytest.approx(expected[-1])
 
@@ -811,3 +811,62 @@ def test_page_has_outline_only_sr_and_preview_controls(client):
     assert "renderPreview" in html
     assert "configurePanels" in html
     assert "applyChartSeries" in html
+    # Historical trade overlays (R/R Tool + Entry->Exit Lines) & 2-line hovered-deal inspector
+    assert "chartTelemetry" in html
+    assert "ctDealTip" in html
+    assert "ctDealL1" in html
+    assert "ctDealL2" in html
+    assert "ctRowPrice" not in html
+    assert "ctRowInd" not in html
+    assert "_drawHistoricalDeals" in html
+    assert "focusDealOnChart" in html
+    assert "renderHistoryMarkers" in html
+
+
+def test_history_includes_atr_and_deals_include_sl_and_srv_timestamps(tmp_path, monkeypatch):
+    import sqlite3
+    import time
+    now = int(time.time())
+    db_path = tmp_path / "deals_hist.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("""CREATE TABLE trades (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL,
+        event TEXT NOT NULL, strategy_id TEXT DEFAULT 'iziGold15',
+        direction TEXT, lots REAL, price REAL, sl REAL DEFAULT 0,
+        profit REAL DEFAULT 0, final INTEGER DEFAULT 1,
+        reason TEXT DEFAULT '', ticket INTEGER DEFAULT 0,
+        symbol TEXT DEFAULT 'XAUUSD')""")
+    conn.execute(
+        "INSERT INTO trades (ts, event, direction, lots, price, sl, profit, final, reason, symbol)"
+        " VALUES (?, 'open', 'SELL', 0.03, 3756.0, 3792.5, 0.0, 1, 'signal SELL', 'XAUUSD')",
+        (now - 3600,),
+    )
+    conn.execute(
+        "INSERT INTO trades (ts, event, direction, lots, price, sl, profit, final, reason, symbol)"
+        " VALUES (?, 'close', 'SELL', 0.03, 3720.0, 0.0, 108.0, 1, 'S/R wall exit', 'XAUUSD')",
+        (now - 1800,),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("FEED_KEY", "sekret")
+    monkeypatch.setenv("MINIAPP_DEV_BYPASS", "true")
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    from app import config, miniapp, miniapp_auth
+    importlib.reload(config)
+    importlib.reload(miniapp_auth)
+    importlib.reload(miniapp)
+    c = TestClient(miniapp.app)
+
+    _push(c, {"candles": {"M15": [_candle(1000 + 900 * i, 3750.0 + i) for i in range(25)]}})
+    hist = c.get("/api/history", params={"tf": "M15"}).json()
+    assert "atr" in hist and len(hist["atr"]) == 25
+    assert hist["atr"][12] is None and hist["atr"][13] is not None and hist["atr"][-1] > 0
+
+    deals_body = c.get("/api/deals", params={"symbol": "XAUUSD"}).json()
+    assert isinstance(deals_body.get("server_offset_s"), int)
+    assert len(deals_body["deals"]) == 1
+    d = deals_body["deals"][0]
+    assert d["sl"] == pytest.approx(3792.5)
+    assert d["open_srv_ts"] == d["open_ts"] + deals_body["server_offset_s"]
+    assert d["close_srv_ts"] == d["close_ts"] + deals_body["server_offset_s"]

@@ -29,7 +29,7 @@ STRATEGY_ALIASES = {
 
 LANE_DEFAULTS = {
     "amplitude": 4,
-    "ema_len": 55,
+    "ema_len": 50,
     "stop_buffer_atr": 0.75,
     "confirm_clear_atr": 0.0,
     "profit_target_pct": 2.0,

@@ -214,6 +214,7 @@ def _fetch_closed_baskets(conn: sqlite3.Connection, start_utc: int, end_utc: int
     has_rsi = "rsi_agree" in cols
     has_sr = "sr_agree" in cols
     has_sym = "symbol" in cols
+    has_sl = "sl" in cols
     sel = ("SELECT id, ts, event, direction, lots, price, profit, final, "
            + ("entry_mode" if has_mode else "''") + ", "
            + ("reason" if has_reason else "''") + ", "
@@ -224,7 +225,8 @@ def _fetch_closed_baskets(conn: sqlite3.Connection, start_utc: int, end_utc: int
            + ("rsi_agree" if has_rsi else "-1") + ", "
            + ("sr_agree" if has_sr else "-1") + ", "
            + ("sr_tier" if has_sr else "''") + ", "
-           + ("symbol" if has_sym else "'XAUUSD'")
+           + ("symbol" if has_sym else "'XAUUSD'") + ", "
+           + ("sl" if has_sl else "0.0")
            + " FROM trades WHERE ts >= ? AND ts < ? ORDER BY id ASC")
     raw = conn.execute(sel, (start_utc - REPORT_LOOKBACK_S, end_utc)).fetchall()
     rows = [{"id": r[0], "ts": r[1], "event": r[2], "direction": r[3], "lots": r[4],
@@ -232,11 +234,19 @@ def _fetch_closed_baskets(conn: sqlite3.Connection, start_utc: int, end_utc: int
              "reason": r[9], "strategy_id": r[10], "htf_agree": r[11],
              "ema200_agree": r[12], "news_blackout": r[13], "rsi_agree": r[14],
              "sr_agree": r[15], "sr_tier": r[16],
-             "symbol": _norm_symbol(r[17], r[10])}
+             "symbol": _norm_symbol(r[17], r[10]),
+             "sl": float(r[18] or 0.0)}
             for r in raw]
     baskets = [b for b in _group_baskets(rows, cap=None)
                if b.get("exit") and isinstance(b["exit"].get("ts"), (int, float))
                and start_utc <= b["exit"]["ts"] < end_utc]
+    # Map (symbol, ts) -> recorded initial SL on open/add rows without mutating _group_baskets entry shape
+    sl_by_sym_ts: dict[tuple[str, int], float] = {}
+    for r in rows:
+        if r.get("event") in ("open", "add") and float(r.get("sl") or 0.0) > 0.0:
+            key = (r["symbol"], int(r["ts"]))
+            if key not in sl_by_sym_ts:
+                sl_by_sym_ts[key] = float(r["sl"])
     if not baskets:
         return []
     first_open = min((e["ts"] for b in baskets for e in b["entries"]
@@ -301,6 +311,12 @@ def _fetch_closed_baskets(conn: sqlite3.Connection, start_utc: int, end_utc: int
         else:
             pxs = [e["price"] for e in entries if isinstance(e.get("price"), (int, float))]
             entry_px = (sum(pxs) / len(pxs)) if pxs else None
+        # Initial stop-loss recorded on the basket's opening leg (for historical R:R boxes)
+        b_sym_key = _norm_symbol(b.get("symbol"), b.get("strategy_id"))
+        sl_vals = [sl_by_sym_ts[(b_sym_key, int(e["ts"]))]
+                   for e in sorted(entries, key=lambda x: x.get("ts") or 0)
+                   if (b_sym_key, int(e["ts"])) in sl_by_sym_ts]
+        first_sl = round(sl_vals[0], 2) if sl_vals else None
         # signal join (must match both symbol and direction)
         b_sym = _norm_symbol(b.get("symbol"), b.get("strategy_id"))
         sig = None
@@ -344,6 +360,7 @@ def _fetch_closed_baskets(conn: sqlite3.Connection, start_utc: int, end_utc: int
             "entries": len(entries),
             "lots": round(tot_l, 2),
             "entry": (round(entry_px, 2) if isinstance(entry_px, (int, float)) else None),
+            "sl": first_sl,
             "exit": b["exit"].get("price"),
             "reason": b.get("reason") or "",
             "pl": round(b.get("pl") or 0.0, 2),

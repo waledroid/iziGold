@@ -41,7 +41,7 @@ _ALIASES = {
     "izi15": "iziGold15",
 }
 
-_DEFAULTS = {"amplitude": 4, "ema_len": 55, "stop_buffer_atr": 0.75,
+_DEFAULTS = {"amplitude": 4, "ema_len": 50, "stop_buffer_atr": 0.75,
              "confirm_clear_atr": 0.0, "profit_target_pct": 2.0}
 
 
@@ -63,7 +63,7 @@ def lane_params(strategy_id: str) -> dict:
     shared = cfg.get("shared", {})
     return {
         "amplitude": int(block.get("ht_amplitude", 4)),
-        "ema_len": int(block.get("ema_length", 55)),
+        "ema_len": int(block.get("ema_length", 50)),
         "stop_buffer_atr": float(block.get("stop_buffer_atr", 0.75)),
         "confirm_clear_atr": float(block.get("confirm_clear_atr", 0.0)),
         "profit_target_pct": float(shared.get("profit_target_pct", 2.0)),

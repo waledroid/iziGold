@@ -162,6 +162,21 @@ def indicator_series(rows: list[dict], tf: str = "M5") -> dict:
     candle_objs = [Candle(**r) for r in rows]
     ht = halftrend(candle_objs, amplitude=_ht_amplitude(tf))
     ema_len = chart_spec.trade_ema_len(tf)
+    # MT5-matched SMA(14) True Range ATR for chart telemetry & R:R box overlays
+    trs: list[float] = []
+    for idx_r, r in enumerate(rows):
+        hi_v, lo_v = float(r["h"]), float(r["l"])
+        if idx_r == 0:
+            trs.append(max(0.0, hi_v - lo_v))
+        else:
+            pc = float(rows[idx_r - 1]["c"])
+            trs.append(max(hi_v - lo_v, abs(hi_v - pc), abs(lo_v - pc)))
+    atr14: list[float | None] = []
+    for idx_r in range(len(trs)):
+        if idx_r < 13:
+            atr14.append(None)
+        else:
+            atr14.append(round(sum(trs[idx_r - 13:idx_r + 1]) / 14.0, 4))
     return {
         "ema9": ema(closes, 9),
         "ema21": ema(closes, 21),
@@ -169,4 +184,5 @@ def indicator_series(rows: list[dict], tf: str = "M5") -> dict:
         "ema200": ema(closes, 200),
         "halftrend": [({"v": e[0], "trend": e[1]} if e else None) for e in ht],
         "rsi": rsi(closes, 14),
+        "atr": atr14,
     }

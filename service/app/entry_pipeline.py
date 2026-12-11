@@ -56,6 +56,7 @@ DEFAULT_PIPELINE: dict[str, Any] = {
             "rsi": False,
             "sr_wall": True,
         },
+        "stretch_defer": True,
         "order_builder": True,
     },
     "stage4_secondary_reentry": {

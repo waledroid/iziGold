@@ -82,7 +82,7 @@ input string          ActiveStrategy         = "iziGold15";
 
 input group "Gold M5 (iziGold5)"
 input int             HtAmplitude            = 4;
-input int             EmaLength              = 55;
+input int             EmaLength              = 50;
 input int             ConfirmCloses          = 1;
 input double          StopBufferATR          = 0.75;
 input bool            CatchupEnabled         = true;
@@ -90,7 +90,7 @@ input int             CatchupMaxAgeBars      = 12;
 input double          CatchupMaxChaseATR     = 1.0;
 input bool            HtfConfirm             = true;
 input ENUM_TIMEFRAMES HtfConfirmTf           = PERIOD_M15;
-input int             HtfConfirmEma          = 55;
+input int             HtfConfirmEma          = 50;
 input bool            HtfChopOnly            = false;
 input int             HtfChopBars            = 48;
 input double          HtfChopEffMax          = 0.08;
@@ -99,7 +99,7 @@ input bool            Ema200Confirm          = false;
 
 input group "Gold M15 (iziGold15)"
 input int             M15Amplitude           = 2;
-input int             M15EmaLength           = 55;
+input int             M15EmaLength           = 50;
 input int             M15ConfirmCloses       = 1;
 input double          M15ConfirmClearATR     = 0.3;
 input double          M15StopBufferATR       = 1.75;
@@ -112,17 +112,17 @@ input bool            M15EnableAdds          = false;
 
 input group "Bitcoin M5 (iziBit5)"
 input int             Btc5Amplitude          = 4;
-input int             Btc5EmaLength          = 55;
+input int             Btc5EmaLength          = 50;
 input int             Btc5ConfirmCloses      = 1;
 input double          Btc5StopBufferATR      = 1.0;
-input int             Btc5HtfConfirmEma      = 55;
+input int             Btc5HtfConfirmEma      = 50;
 input double          Btc5HtfConfirmBufferATR= 1.5;
 input double          Btc5HtfChopEffMax      = 0.08;
 input int             Btc5HtfChopBars        = 48;
 
 input group "Bitcoin M15 (iziBit15)"
 input int             Btc15Amplitude         = 2;
-input int             Btc15EmaLength         = 55;
+input int             Btc15EmaLength         = 50;
 input int             Btc15ConfirmCloses     = 1;
 input double          Btc15ConfirmClearATR   = 0.3;
 input double          Btc15StopBufferATR     = 2.00;
@@ -430,7 +430,8 @@ void SyncPipelineToComponents(bool renderVisuals)
       g_entryPipeline.m_stage6.UseWaveEma21Reversal(),
       g_entryPipeline.m_stage6.UseWaveAtrCap(),
       g_entryPipeline.m_stage6.SrWallM15Extended(),
-      g_entryPipeline.m_stage5.AllowAdd2());
+      g_entryPipeline.m_stage5.AllowAdd2(),
+      (g_regimeMgr.ActiveRegime() == "chop_defense"));
    SyncLiveVpState(g_trades.BasketDirection());
    g_uiSink.SetVolumeProfileDraw(ShowVolumeProfile);
    if(renderVisuals) RenderVisuals(false);
@@ -563,7 +564,7 @@ int OnInit()
       CHalfTrendEmaStrategy *laneBtc15 = new CHalfTrendEmaStrategy("iziBit15", PERIOD_M15, Btc15Amplitude, Btc15EmaLength,
                           Btc15ConfirmCloses, Btc15StopBufferATR,
                           M15CatchupEnabled, M15CatchupMaxAgeBars, M15CatchupMaxChaseATR,
-                          false, PERIOD_H1, 55, 0.0, false, 48, 0.08, M15Ema200Confirm,
+                          false, PERIOD_H1, 50, 0.0, false, 48, 0.08, M15Ema200Confirm,
                           Btc15ConfirmClearATR, M15RsiConfirm, true, M15EnableAdds, true);
       laneBtc15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneBtc15.SetSrConfirm(SrEnforceEntry);
@@ -587,7 +588,7 @@ int OnInit()
       CHalfTrendEmaStrategy *laneM15 = new CHalfTrendEmaStrategy("iziGold15", PERIOD_M15, M15Amplitude, M15EmaLength,
                           M15ConfirmCloses, M15StopBufferATR,
                           M15CatchupEnabled, M15CatchupMaxAgeBars, M15CatchupMaxChaseATR,
-                          false, PERIOD_H1, 55, 0.0, false, 48, 0.08, M15Ema200Confirm,
+                          false, PERIOD_H1, 50, 0.0, false, 48, 0.08, M15Ema200Confirm,
                           M15ConfirmClearATR, M15RsiConfirm, true, M15EnableAdds, true);
       laneM15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneM15.SetSrConfirm(SrEnforceEntry);
@@ -972,13 +973,29 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    g_risk.InvalidateDailyCache();
    if(g_trades.OpenCount() == 0) g_trades.RecordExitTime();
 
+   long dealType = HistoryDealGetInteger(trans.deal, DEAL_TYPE);
+   string dir    = (dealType == DEAL_TYPE_SELL) ? "BUY" : "SELL";
+   double price  = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
+   double lots   = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
+   double profit = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);
+
    ENUM_DEAL_REASON dealReason = (ENUM_DEAL_REASON)HistoryDealGetInteger(trans.deal, DEAL_REASON);
    string reason;
    if(dealReason == DEAL_REASON_SL)
      {
-      reason = "stop-loss";
-      long waveId = (long)GlobalVariableGet(g_trades.WaveIdKey());
-      if(waveId > 0) g_trades.RecordStoppedWave(waveId);
+      bool beLocked = (GlobalVariableGet(g_trades.BreakevenLockedKeyPub()) >= 0.5);
+      // Only a true structural SL invalidates the wave as BROKEN; a breakeven or
+      // profit-trailed stop tap protects capital without killing same-wave re-entry.
+      if(beLocked || profit >= 0.0)
+        {
+         reason = (profit > 0.0) ? "trailed stop-loss (profit)" : "breakeven stop";
+        }
+      else
+        {
+         reason = "stop-loss";
+         long waveId = (long)GlobalVariableGet(g_trades.WaveIdKey());
+         if(waveId > 0) g_trades.RecordStoppedWave(waveId);
+        }
      }
    else if(dealReason == DEAL_REASON_TP)
      {
@@ -987,13 +1004,12 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
      }
    else return;
 
-   long dealType = HistoryDealGetInteger(trans.deal, DEAL_TYPE);
-   string dir    = (dealType == DEAL_TYPE_SELL) ? "BUY" : "SELL";
-   double price  = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
-   double lots   = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
-   double profit = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);
    bool isFinal  = (g_trades.OpenCount() == 0);
-   if(isFinal) g_trades.RecordExitTime();
+   if(isFinal)
+     {
+      g_trades.RecordExitTime();
+      GlobalVariableSet(g_trades.BreakevenLockedKeyPub(), 0.0);
+     }
    g_uiSink.OnTradeEvent("close", dir, lots, price, 0.0, reason, (long)trans.deal, profit, 0.0,
                          isFinal, g_trades.EntryModeStr());
   }

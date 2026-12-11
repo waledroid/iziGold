@@ -14,7 +14,7 @@
     "ema_trade": { "color": "#f5c542", "width": 2, "label": "EMA {n}" },
     "ema200": { "color": "#a78bfa", "width": 2, "label": "EMA 200" }
   },
-  "trade_ema_len": { "M15": 50, "default": 55 },
+  "trade_ema_len": { "M15": 50, "default": 50 },
   "panels": {
     "rsi": false,
     "macd": false

@@ -17,10 +17,10 @@
   "strategies": {
     "iziGold5": {
       "confirm_closes": 1,
-      "ema_length": 55,
+      "ema_length": 50,
       "ht_amplitude": 4,
       "stop_buffer_atr": 0.75,
-      "htf_confirm_ema": 55,
+      "htf_confirm_ema": 50,
       "htf_confirm_buffer_atr": 2.0,
       "htf_chop_eff_max": 0.08,
       "htf_chop_bars": 48
@@ -28,16 +28,16 @@
     "iziGold15": {
       "confirm_closes": 1,
       "confirm_clear_atr": 0.3,
-      "ema_length": 55,
+      "ema_length": 50,
       "ht_amplitude": 2,
       "stop_buffer_atr": 1.75
     },
     "iziBit5": {
       "confirm_closes": 1,
-      "ema_length": 55,
+      "ema_length": 50,
       "ht_amplitude": 4,
       "stop_buffer_atr": 1.0,
-      "htf_confirm_ema": 55,
+      "htf_confirm_ema": 50,
       "htf_confirm_buffer_atr": 1.5,
       "htf_chop_eff_max": 0.08,
       "htf_chop_bars": 48
@@ -45,7 +45,7 @@
     "iziBit15": {
       "confirm_closes": 1,
       "confirm_clear_atr": 0.3,
-      "ema_length": 55,
+      "ema_length": 50,
       "ht_amplitude": 2,
       "stop_buffer_atr": 2.0
     }

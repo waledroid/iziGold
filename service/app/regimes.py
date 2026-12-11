@@ -37,17 +37,18 @@ VALID_AUTO_RULE_KEYS: frozenset[str] = frozenset({
 
 DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
     "wave_rider": {
-        "label": "Wave-Rider (Early Exit + Re-Entry)",
+        "label": "Wave-Rider (Clean Single-Leg Runner)",
         "description": (
-            "Ride HalfTrend waves on 0.03 base with wide 3.0/5.0 bar-close retracement guard "
-            "+ Stage 4 same-wave re-entry (no pyramid adds, no tight BE/trail)."
+            "Ride HalfTrend waves on 0.03 base only (no pyramid adds) with full-basket "
+            "H4/H1 & wave-origin M15 S/R wall exits + breakout re-entry and 3.0/5.0 "
+            "bar-close retracement guard."
         ),
         "overrides": {
             "stage5_pyramid_adds": False,
             "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": False,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": True,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": True,
+            "stage6_exit_ride.sr_wall_watcher": True,
+            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
+            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
             "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
             "stage6_exit_ride.banker_harvest": False,
             "stage6_exit_ride.half_atr_breakeven": False,
@@ -61,11 +62,12 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
         },
     },
     "hybrid_runner": {
-        "label": "Hybrid Runner (Wide Banker — Recommended)",
+        "label": "Hybrid Runner (Tapered Banker — Recommended)",
         "description": (
-            "Wide Banker 0.05@+0.50 & 0.10@+1.00 ATR adds harvested at +1.75 ATR "
-            "(or +1.50 if add2=false), full-basket H4/H1 S/R wall rejection exit + breakout "
-            "re-entry, 0.03 runner rides with 3.0/5.0 retracement guard."
+            "Tapered Banker 0.03 base + 0.04@+0.75 & 0.03@+1.25 ATR adds (0.10 total) "
+            "harvested at +1.75 ATR (or +1.50 if add2=false), full-basket H4/H1 & "
+            "wave-origin M15 S/R wall exits + breakout re-entry, 0.03 runner rides with "
+            "3.0/5.0 retracement guard."
         ),
         "overrides": {
             "stage5_pyramid_adds": True,
@@ -93,8 +95,10 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
     "chop_defense": {
         "label": "Chop / Defense Mode",
         "description": (
-            "Capital-preservation mode for sideways markets: no pyramid stacking, "
-            "full-basket H4/H1/M15 S/R wall exit, +0.50 ATR BE lock, 1.0 ATR tick trail."
+            "Capital-preservation mode for sideways markets: 0.03 base only (no pyramid "
+            "stacking), tight range-defense M15 S/R wall exit (>=1.0 ATR wave / >=0.5 ATR "
+            "profit, 0.25/0.20 ATR rejection) + H4/H1 walls, +0.85 ATR BE lock, "
+            "1.0 ATR bar-close trail."
         ),
         "overrides": {
             "stage5_pyramid_adds": False,
@@ -103,10 +107,10 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
             "stage6_exit_ride.sr_wall_watcher.adds_only": False,
             "stage6_exit_ride.sr_wall_watcher.h4_only": False,
             "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
-            "stage6_exit_ride.banker_harvest": True,
+            "stage6_exit_ride.banker_harvest": False,
             "stage6_exit_ride.half_atr_breakeven": True,
             "stage6_exit_ride.trend_trail": True,
-            "stage6_exit_ride.trend_trail.bar_close_only": False,
+            "stage6_exit_ride.trend_trail.bar_close_only": True,
             "stage6_exit_ride.trend_trail.wide_1_5_atr": False,
             "stage6_exit_ride.wave_retracement": False,
             "stage6_exit_ride.wave_retracement.ema21_reversal": True,

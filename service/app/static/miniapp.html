@@ -440,6 +440,60 @@ body {
   color: #94a3b8;
 }
 
+/* Floating Past-Trade Hover Inspector (top-left of chartWrap, shown only when hovering a historical trade R:R / line) */
+#chartTelemetry {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 64px;
+  z-index: 4;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  line-height: 1.35;
+}
+.ct-deal {
+  display: none;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(12, 46, 36, 0.92);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(16, 185, 129, 0.78);
+  color: #f8fafc;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.ct-deal.is-win {
+  background: rgba(12, 46, 36, 0.92);
+  border-color: rgba(16, 185, 129, 0.78);
+}
+.ct-deal.is-loss {
+  background: rgba(54, 16, 26, 0.92);
+  border-color: rgba(244, 63, 94, 0.78);
+}
+.ct-deal-l1 {
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-deal-l2 {
+  font-weight: 500;
+  color: #cbd5e1;
+  font-size: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deal-card { cursor: pointer; transition: border-color 0.15s ease, transform 0.12s ease; }
+.deal-card:active { transform: scale(0.99); }
+.deal-chart-hint { color: #38bdf8 !important; border-color: rgba(56, 189, 248, 0.3) !important; }
+
 /* Compact inline indicator key (bottom-left of chart, super subtle) */
 #chartKey {
   position: absolute;
@@ -1097,11 +1151,11 @@ body {
     </div>
     <!-- Centered Clean White Borderless Status (2-line with Regime, matches MT5 & localhost:9000) -->
     <div id="mt5Hud"><span id="mt5HudLine">Syncing…</span><span id="mt5HudRegime" style="display:none;"></span></div>
-    <!-- Indicator & Overlay Toggles (MT5-Matched: SR, VP, RR, P, Expand) -->
+    <!-- Indicator & Overlay Toggles (MT5-Matched: SR, VP, RR/LN, P, Expand) -->
     <div class="tool-group">
       <button type="button" id="btnSr" class="tool-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
       <button type="button" id="btnVp" class="tool-btn vp-btn active" onclick="toggleVp()" title="Volume Profile">VP</button>
-      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade Box (R/R)">RR</button>
+      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade History & R/R (RR → Line → Off)">RR</button>
       <button type="button" id="previewBtn" class="tool-btn" onclick="togglePreview()" title="Preview">P</button>
       <button type="button" id="btnExpand" class="tool-btn" onclick="toggleFullscreen()" title="Expand">⛶</button>
     </div>
@@ -1110,6 +1164,12 @@ body {
   <div id="chartWrap">
     <div id="offlineBanner">Offline</div>
     <button type="button" id="btnCloseExpand" onclick="toggleFullscreen()" title="Restore">✕</button>
+    <div id="chartTelemetry">
+      <div class="ct-deal" id="ctDealTip">
+        <div class="ct-deal-l1" id="ctDealL1"></div>
+        <div class="ct-deal-l2" id="ctDealL2"></div>
+      </div>
+    </div>
     <div id="chart"></div>
     <canvas id="vpCanvas"></canvas>
     <canvas id="rrCanvas"></canvas>
@@ -1289,18 +1349,25 @@ body {
   var _vpWanted = true;
   var _srWanted = false;
   var _rrWanted = true;
+  var _historyMode = "rr"; // "rr" (R/R Tool Boxes) -> "line" (Entry->Exit Lines) -> "off"
   var _isWeekend = false;
   var _goldPaused = false;
   var _btcPaused = false;
   var _lastBasketData = null;
   var _lastCandles = [];
   var _lastRawCandles = [];
+  var _lastIndByTime = {};
+  var _lastSpreadPts = null;
   var _lastVpSnap = null;
   var _lastWaveDir = "NONE";
   var _lastActiveLane = "iziGold15";
   var _lastLivePrice = 0;
   var _lastSrZones = null;
   var _cachedDeals = [];
+  var _chartDeals = [];
+  var _dealsServerOffsetS = 7200;
+  var _hoveredTime = null;
+  var _highlightedDealTs = 0;
 
   var DEFAULT_TFS = ["M5", "M15"];
   var OFFLINE_TIMEOUT_MS = 10000;
@@ -1360,6 +1427,7 @@ body {
 
   function setIndicatorSeriesData(body, idxMap, times) {
     var e9 = [], e21 = [], e55 = [], e200 = [], ht = [];
+    var indMap = {};
     var lastHtTrend = -1;
     for (var i = 0; i < idxMap.length; i++) {
       var orig = idxMap[i], t = times[i];
@@ -1371,6 +1439,8 @@ body {
       if (isNumeric(v55)) e55.push({ time: t, value: v55 });
       var v200 = arrAt(body.ema200, orig);
       if (isNumeric(v200)) e200.push({ time: t, value: v200 });
+      var vRsi = arrAt(body.rsi, orig);
+      var vAtr = arrAt(body.atr, orig);
       var htPt = arrAt(body.halftrend, orig);
       if (htPt && isNumeric(htPt.v) && (htPt.trend === 0 || htPt.trend === 1)) {
         ht.push({ time: t, value: htPt.v, color: htPt.trend === 0 ? HT_UP_COLOR : HT_DOWN_COLOR });
@@ -1378,12 +1448,190 @@ body {
       } else {
         ht.push({ time: t });
       }
+      indMap[t] = {
+        e21: isNumeric(v21) ? v21 : null,
+        e50: isNumeric(v55) ? v55 : null,
+        e200: isNumeric(v200) ? v200 : null,
+        rsi: isNumeric(vRsi) ? vRsi : null,
+        atr: isNumeric(vAtr) ? vAtr : null,
+        htV: (htPt && isNumeric(htPt.v)) ? htPt.v : null,
+        htT: (htPt && (htPt.trend === 0 || htPt.trend === 1)) ? htPt.trend : -1
+      };
     }
+    _lastIndByTime = indMap;
     _lastWaveDir = (lastHtTrend === 0) ? "BUY" : ((lastHtTrend === 1) ? "SELL" : "NONE");
     try { if (ema21Series) ema21Series.setData(e21); } catch (e) {}
     try { if (ema55Series) ema55Series.setData(e55); } catch (e) {}
     try { if (ema200Series) ema200Series.setData(e200); } catch (e) {}
     try { if (htSeries) htSeries.setData(ht); } catch (e) {}
+    renderChartTelemetry(_hoveredTime);
+  }
+
+  function _pxDec() {
+    return (String(currentSymbol || "").toUpperCase().indexOf("BTC") >= 0) ? 1 : 2;
+  }
+
+  function _dealSrvTimes(d) {
+    var off = isNumeric(_dealsServerOffsetS) ? _dealsServerOffsetS : 7200;
+    var oTs = isNumeric(d.open_srv_ts) ? d.open_srv_ts : (isNumeric(d.open_ts) ? (d.open_ts + off) : null);
+    var cTs = isNumeric(d.close_srv_ts) ? d.close_srv_ts : (isNumeric(d.close_ts) ? (d.close_ts + off) : null);
+    return { open: oTs, close: cTs };
+  }
+
+  function _snapToBarTime(srvTs) {
+    if (!isNumeric(srvTs) || !_lastCandles.length) return null;
+    var first = _lastCandles[0].time;
+    var last = _lastCandles[_lastCandles.length - 1].time;
+    var barSec = (currentTf === "M5") ? 300 : 900;
+    if (srvTs < first - barSec || srvTs > last + barSec * 2) return null;
+    // Binary search nearest candle bar open <= srvTs
+    var lo = 0, hi = _lastCandles.length - 1, ans = 0;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (_lastCandles[mid].time <= srvTs) { ans = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return _lastCandles[ans].time;
+  }
+
+  function _visibleChartDeals() {
+    var sym = String(currentSymbol || "XAUUSD").toUpperCase();
+    var src = (_chartDeals && _chartDeals.length) ? _chartDeals : _cachedDeals;
+    if (!Array.isArray(src) || !src.length || !_lastCandles.length) return [];
+    var firstT = _lastCandles[0].time;
+    var lastT = _lastCandles[_lastCandles.length - 1].time;
+    var barSec = (currentTf === "M5") ? 300 : 900;
+    var out = [];
+    for (var i = 0; i < src.length; i++) {
+      var d = src[i];
+      if (!d || !isNumeric(d.entry) || !isNumeric(d.exit)) continue;
+      if (d.symbol && String(d.symbol).toUpperCase() !== sym) continue;
+      var ts = _dealSrvTimes(d);
+      if (!isNumeric(ts.open) || !isNumeric(ts.close)) continue;
+      if (ts.close < firstT - barSec || ts.open > lastT + barSec) continue;
+      out.push({ deal: d, openT: ts.open, closeT: ts.close });
+    }
+    return out;
+  }
+
+  function renderChartTelemetry(targetTime) {
+    var dealTip = document.getElementById("ctDealTip");
+    var l1 = document.getElementById("ctDealL1");
+    var l2 = document.getElementById("ctDealL2");
+    if (!dealTip || !l1 || !l2) return;
+    if (!_lastCandles.length || _historyMode === "off" || !isNumeric(targetTime)) {
+      dealTip.style.display = "none";
+      return;
+    }
+
+    var visDeals = _visibleChartDeals();
+    var hit = null;
+    var hitOpenT = null;
+    var barSec = (currentTf === "M5") ? 300 : 900;
+    for (var j = 0; j < visDeals.length; j++) {
+      var vd = visDeals[j];
+      if (targetTime >= vd.openT - barSec && targetTime <= vd.closeT + barSec) {
+        hit = vd.deal;
+        hitOpenT = vd.openT;
+        break;
+      }
+    }
+
+    if (!hit) {
+      dealTip.style.display = "none";
+      return;
+    }
+
+    var dec = _pxDec();
+    var dDir = String(hit.direction || "").toUpperCase();
+    var isBuy = dDir === "BUY";
+    var dPl = isNumeric(hit.pl) ? hit.pl : 0;
+    var isWin = dPl >= 0;
+
+    // Match R-multiple with the drawn R:R box (real SL or ATR fallback)
+    var slPx = (isNumeric(hit.sl) && hit.sl > 0) ? Number(hit.sl) : null;
+    if (slPx == null && isNumeric(hit.entry)) {
+      var isBtc = String(currentSymbol || "").toUpperCase().indexOf("BTC") >= 0;
+      var slMult = isBtc ? 2.0 : 1.75;
+      var snapT = _snapToBarTime(hitOpenT);
+      var barInd = (snapT != null && _lastIndByTime[snapT]) ? _lastIndByTime[snapT] : {};
+      var lastInd = _lastIndByTime[_lastCandles[_lastCandles.length - 1].time] || {};
+      var atrRef = (isNumeric(barInd.atr) && barInd.atr > 0)
+        ? barInd.atr
+        : ((isNumeric(lastInd.atr) && lastInd.atr > 0) ? lastInd.atr : (isBtc ? 350 : 16));
+      slPx = isBuy ? (hit.entry - slMult * atrRef) : (hit.entry + slMult * atrRef);
+    }
+    var rTxt = "";
+    if (isNumeric(slPx) && isNumeric(hit.entry) && isNumeric(hit.exit) && Math.abs(hit.entry - slPx) > 0) {
+      var rMult = (isBuy ? (hit.exit - hit.entry) : (hit.entry - hit.exit)) / Math.abs(hit.entry - slPx);
+      rTxt = " (" + (rMult >= 0 ? "+" : "") + rMult.toFixed(1) + "R)";
+    }
+
+    var lotsTxt = (isNumeric(hit.lots) && hit.lots > 0) ? hit.lots.toFixed(2) : "0.03";
+    var legTxt = (isNumeric(hit.entries) && hit.entries > 1) ? (" (" + hit.entries + "x)") : "";
+    l1.textContent = (isBuy ? "▲ " : "▼ ") + dDir + " " + lotsTxt + legTxt + " · " +
+      Number(hit.entry).toFixed(dec) + " → " + Number(hit.exit).toFixed(dec) + " · " +
+      fmtMoney(dPl) + rTxt;
+
+    var l2Parts = [];
+    if (hit.reason) {
+      l2Parts.push(String(hit.reason));
+    } else {
+      if (hit.strategy_id) l2Parts.push(String(hit.strategy_id));
+      if (hit.session) l2Parts.push(String(hit.session));
+    }
+    var tSpan = "";
+    if (hit.open_time && hit.time) {
+      tSpan = hit.open_time + " → " + hit.time;
+    } else if (hit.time) {
+      tSpan = String(hit.time);
+    }
+    if (hit.day) {
+      tSpan = tSpan ? (hit.day + " " + tSpan) : String(hit.day);
+    }
+    if (tSpan) l2Parts.push(tSpan);
+    l2.textContent = l2Parts.join(" · ");
+
+    dealTip.classList.toggle("is-win", isWin);
+    dealTip.classList.toggle("is-loss", !isWin);
+    dealTip.style.display = "block";
+  }
+
+  function renderHistoryMarkers() {
+    if (!series || typeof series.setMarkers !== "function") return;
+    if (_historyMode === "off" || !_lastCandles.length) {
+      try { series.setMarkers([]); } catch (e) {}
+      return;
+    }
+    var vis = _visibleChartDeals();
+    var markers = [];
+    for (var i = 0; i < vis.length; i++) {
+      var d = vis[i].deal;
+      var tOpen = _snapToBarTime(vis[i].openT);
+      var tClose = _snapToBarTime(vis[i].closeT);
+      var isBuy = String(d.direction || "").toUpperCase() === "BUY";
+      var pl = isNumeric(d.pl) ? d.pl : 0;
+      if (tOpen != null) {
+        markers.push({
+          time: tOpen,
+          position: isBuy ? "belowBar" : "aboveBar",
+          color: isBuy ? "#26a69a" : "#ef5350",
+          shape: isBuy ? "arrowUp" : "arrowDown",
+          text: isBuy ? "B" : "S"
+        });
+      }
+      if (tClose != null && tClose !== tOpen) {
+        markers.push({
+          time: tClose,
+          position: isBuy ? "aboveBar" : "belowBar",
+          color: pl >= 0 ? "#10b981" : "#f43f5e",
+          shape: "circle",
+          text: pl >= 0 ? "✓" : "✕"
+        });
+      }
+    }
+    markers.sort(function (a, b) { return a.time - b.time; });
+    try { series.setMarkers(markers); } catch (e) {}
   }
 
   // ---- MT5-Matched Volume Profile (100 closed bars, 28 bins, 70% VA) & Real-Time Energy ----
@@ -1561,7 +1809,185 @@ body {
     activeLines.push(series.createPriceLine(Object.assign({ price: price }, opts)));
   }
 
-  // ---- Risk / Reward 0.5R TP & 1.0R SL Box Overlay ----
+  // ---- Historical Trade History (R/R Tool & Line Modes) + Live Risk / Reward Overlay ----
+  function _drawPill(ctx, x, y, text, borderCol, textCol, bgCol) {
+    ctx.font = '700 9.5px "JetBrains Mono", -apple-system, BlinkMacSystemFont, monospace';
+    var tw = ctx.measureText(text).width;
+    var bw = tw + 10;
+    var bh = 15;
+    var bx = x - bw / 2;
+    var by = y - bh / 2;
+    ctx.fillStyle = bgCol || "rgba(11, 15, 25, 0.92)";
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 4);
+    else ctx.rect(bx, by, bw, bh);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = textCol || "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, bx + bw / 2, by + bh / 2);
+  }
+
+  function _drawHistoricalDeals(ctx, w, h) {
+    if (_historyMode === "off" || !series || !chart || !_lastCandles.length) return;
+    var vis = _visibleChartDeals();
+    if (!vis.length) return;
+
+    var tsApi = chart.timeScale();
+    var isBtc = String(currentSymbol || "").toUpperCase().indexOf("BTC") >= 0;
+    var slMult = isBtc ? 2.0 : 1.75;
+    var lastBar = _lastCandles[_lastCandles.length - 1];
+    var lastInd = _lastIndByTime[lastBar.time] || {};
+    var fallbackAtr = isNumeric(lastInd.atr) && lastInd.atr > 0 ? lastInd.atr : (isBtc ? 350 : 16);
+
+    for (var i = 0; i < vis.length; i++) {
+      var d = vis[i].deal;
+      var tOpen = _snapToBarTime(vis[i].openT);
+      var tClose = _snapToBarTime(vis[i].closeT);
+      if (tOpen == null && tClose == null) continue;
+      if (tOpen == null) tOpen = _lastCandles[0].time;
+      if (tClose == null) tClose = _lastCandles[_lastCandles.length - 1].time;
+
+      var x1 = tsApi.timeToCoordinate(tOpen);
+      var x2 = tsApi.timeToCoordinate(tClose);
+      if (x1 == null && x2 == null) continue;
+      if (x1 == null) x1 = 4;
+      if (x2 == null) x2 = w - 62;
+      if (x2 < 0 || x1 > w - 50) continue;
+
+      var entry = Number(d.entry);
+      var exitPx = Number(d.exit);
+      var yEntry = series.priceToCoordinate(entry);
+      var yExit = series.priceToCoordinate(exitPx);
+      if (yEntry == null || yExit == null) continue;
+
+      var isBuy = String(d.direction || "BUY").toUpperCase() === "BUY";
+      var pl = isNumeric(d.pl) ? d.pl : 0;
+      var isWin = pl >= 0;
+      var isHi = (_highlightedDealTs > 0 && d.open_ts === _highlightedDealTs);
+
+      // Determine SL for R:R box: real recorded SL from DB, or strategy ATR fallback
+      var barInd = _lastIndByTime[tOpen] || {};
+      var atrAtOpen = (isNumeric(barInd.atr) && barInd.atr > 0) ? barInd.atr : fallbackAtr;
+      var slPx = (isNumeric(d.sl) && d.sl > 0)
+        ? Number(d.sl)
+        : (isBuy ? (entry - slMult * atrAtOpen) : (entry + slMult * atrAtOpen));
+      var ySl = series.priceToCoordinate(slPx);
+
+      var rDist = Math.abs(entry - slPx);
+      var rMult = (rDist > 0) ? ((isBuy ? (exitPx - entry) : (entry - exitPx)) / rDist) : null;
+      var spanW = Math.max(18, x2 - x1);
+      var xRight = Math.min(w - 58, x1 + spanW);
+      var xLeft = Math.max(2, x1);
+      var boxW = Math.max(14, xRight - xLeft);
+
+      if (_historyMode === "rr") {
+        // 1. Risk Box (entry -> SL, red shaded)
+        if (ySl != null) {
+          var topR = Math.min(yEntry, ySl);
+          var hR = Math.max(2, Math.abs(ySl - yEntry));
+          ctx.fillStyle = isHi ? "rgba(244, 63, 94, 0.24)" : "rgba(244, 63, 94, 0.13)";
+          ctx.fillRect(xLeft, topR, boxW, hR);
+          ctx.strokeStyle = isHi ? "rgba(244, 63, 94, 0.95)" : "rgba(244, 63, 94, 0.55)";
+          ctx.lineWidth = isHi ? 1.8 : 1;
+          ctx.beginPath();
+          ctx.moveTo(xLeft, ySl); ctx.lineTo(xLeft + boxW, ySl);
+          ctx.stroke();
+        }
+
+        // 2. Outcome / Reward Box (entry -> exit, green if profit, crimson if loss)
+        var topP = Math.min(yEntry, yExit);
+        var hP = Math.max(2, Math.abs(yExit - yEntry));
+        ctx.fillStyle = isWin
+          ? (isHi ? "rgba(16, 185, 129, 0.30)" : "rgba(16, 185, 129, 0.20)")
+          : (isHi ? "rgba(239, 68, 68, 0.30)" : "rgba(239, 68, 68, 0.20)");
+        ctx.fillRect(xLeft, topP, boxW, hP);
+        ctx.strokeStyle = isWin ? "rgba(16, 185, 129, 0.9)" : "rgba(244, 63, 94, 0.9)";
+        ctx.lineWidth = isHi ? 2 : 1.25;
+        ctx.beginPath();
+        ctx.moveTo(xLeft, yExit); ctx.lineTo(xLeft + boxW, yExit);
+        ctx.stroke();
+
+        // Highlight outline if clicked from Trades tab
+        if (isHi) {
+          var hiTop = ySl != null ? Math.min(topP, Math.min(yEntry, ySl)) : topP;
+          var hiBot = ySl != null ? Math.max(topP + hP, Math.max(yEntry, ySl)) : (topP + hP);
+          ctx.strokeStyle = "#facc15";
+          ctx.lineWidth = 1.6;
+          ctx.strokeRect(xLeft - 1, hiTop - 1, boxW + 2, Math.max(4, hiBot - hiTop) + 2);
+        }
+
+        // 3. Entry horizontal dashed line
+        ctx.strokeStyle = "rgba(226, 232, 240, 0.65)";
+        ctx.lineWidth = 1;
+        if (ctx.setLineDash) ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(xLeft, yEntry); ctx.lineTo(xLeft + boxW, yEntry);
+        ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+
+        // 4. Subtle diagonal entry -> exit connector
+        ctx.strokeStyle = isWin ? "rgba(52, 211, 153, 0.78)" : "rgba(251, 113, 133, 0.78)";
+        ctx.lineWidth = 1.4;
+        if (ctx.setLineDash) ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(xLeft, yEntry); ctx.lineTo(xLeft + boxW, yExit);
+        ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+      } else {
+        // "line" mode: Crisp Entry -> Exit trajectory line + SL reference tick
+        if (ySl != null) {
+          ctx.strokeStyle = "rgba(244, 63, 94, 0.55)";
+          ctx.lineWidth = 1;
+          if (ctx.setLineDash) ctx.setLineDash([2, 2]);
+          ctx.beginPath();
+          ctx.moveTo(xLeft, yEntry); ctx.lineTo(xLeft, ySl);
+          ctx.moveTo(xLeft - 5, ySl); ctx.lineTo(xLeft + 5, ySl);
+          ctx.stroke();
+          if (ctx.setLineDash) ctx.setLineDash([]);
+        }
+        ctx.strokeStyle = isWin ? "#10b981" : "#f43f5e";
+        ctx.lineWidth = isHi ? 3.2 : 2.2;
+        ctx.beginPath();
+        ctx.moveTo(xLeft, yEntry); ctx.lineTo(xLeft + boxW, yExit);
+        ctx.stroke();
+      }
+
+      // Entry circle & Exit diamond pins
+      ctx.fillStyle = isBuy ? "#26a69a" : "#ef5350";
+      ctx.beginPath();
+      ctx.arc(xLeft, yEntry, isHi ? 4 : 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      var exX = xLeft + boxW;
+      ctx.fillStyle = isWin ? "#10b981" : "#f43f5e";
+      ctx.beginPath();
+      ctx.moveTo(exX, yExit - 4);
+      ctx.lineTo(exX + 4, yExit);
+      ctx.lineTo(exX, yExit + 4);
+      ctx.lineTo(exX - 4, yExit);
+      ctx.closePath();
+      ctx.fill();
+
+      // Compact P/L + R badge (when box is wide enough or highlighted)
+      if (boxW >= 20 || isHi) {
+        var rLbl = (rMult != null && boxW >= 54) ? (" " + (rMult >= 0 ? "+" : "") + rMult.toFixed(1) + "R") : "";
+        var plShort = (pl >= 0 ? "+$" : "-$") + Math.abs(pl).toFixed(boxW >= 42 ? 2 : 0);
+        var pillX = Math.max(30, Math.min(w - 86, xLeft + boxW / 2));
+        var pillY = Math.max(44, Math.min(h - 24, (yExit < yEntry ? yExit - 11 : yExit + 11)));
+        _drawPill(
+          ctx, pillX, pillY,
+          plShort + rLbl,
+          isHi ? "#facc15" : (isWin ? "rgba(16, 185, 129, 0.85)" : "rgba(244, 63, 94, 0.85)"),
+          isWin ? "#34d399" : "#fb7185"
+        );
+      }
+    }
+  }
+
   function renderRiskRewardTool(basket) {
     if (basket !== undefined) _lastBasketData = basket;
     var canvas = document.getElementById("rrCanvas");
@@ -1575,8 +2001,15 @@ body {
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, rect.width, rect.height);
 
-    if (!_rrWanted || !series || !chart) return;
+    if (!_rrWanted || _historyMode === "off" || !series || !chart) return;
 
+    var w = rect.width;
+    var h = rect.height;
+
+    // 1. Always render historical deals first (R/R Tool or Line mode)
+    _drawHistoricalDeals(ctx, w, h);
+
+    // 2. Render live open position (or preview) R/R box on top
     var bk = _lastBasketData;
     if (!bk && latestPreview && latestPreview.active) {
       bk = {
@@ -1602,62 +2035,73 @@ body {
     var yTp = (isNumeric(tp) && tp > 0) ? series.priceToCoordinate(tp) : null;
 
     if (yEntry == null || ySl == null) return;
-
-    var w = rect.width;
-    var h = rect.height;
-
     if (!_lastCandles || !_lastCandles.length) return;
+
     var candles = _lastCandles;
     var lastCandle = candles[candles.length - 1];
-
     var defaultX = chart.timeScale().timeToCoordinate(lastCandle.time);
-    var xStart = (defaultX != null) ? Math.max(0, defaultX - 110) : w * 0.65;
-    var xEnd = (defaultX != null) ? defaultX : w - 20;
-
-    if (xEnd <= xStart + 10) xEnd = xStart + 30;
+    var openStart = null;
+    if (bk.open_time && isNumeric(bk.open_time)) {
+      var off = isNumeric(_dealsServerOffsetS) ? _dealsServerOffsetS : 7200;
+      var snappedOpen = _snapToBarTime(Number(bk.open_time) + off);
+      if (snappedOpen != null) openStart = chart.timeScale().timeToCoordinate(snappedOpen);
+    }
+    var xStart = (openStart != null) ? Math.max(4, openStart) : ((defaultX != null) ? Math.max(0, defaultX - 110) : w * 0.65);
+    var xEnd = (defaultX != null) ? Math.min(w - 58, defaultX + 18) : w - 58;
+    if (xEnd <= xStart + 24) xEnd = Math.min(w - 58, xStart + 44);
 
     var boxW = xEnd - xStart;
     var rDist = Math.abs(entry - sl);
     var bSymStr = (currentSymbol || "XAUUSD").toUpperCase();
     var isBtc = bSymStr.indexOf("BTC") >= 0;
     var slMult = isBtc ? 2.0 : 1.75;
-    var atrVal = (bk && bk.atr && Number(bk.atr) > 0) ? Number(bk.atr) : (rDist > 0 ? rDist / slMult : 0);
+    var lastInd = _lastIndByTime[lastCandle.time] || {};
+    var atrVal = (bk && bk.atr && Number(bk.atr) > 0) ? Number(bk.atr)
+               : ((isNumeric(lastInd.atr) && lastInd.atr > 0) ? lastInd.atr : (rDist > 0 ? rDist / slMult : 0));
 
-    // Multiple TPs:
-    // TP1 = 0.50 ATR (dashed yellow harvest line)
-    // TP2 = 1.00 ATR (upper green target box boundary)
-    var calcTp1 = (bk && bk.tp1 && Number(bk.tp1) > 0) ? Number(bk.tp1)
-                : (atrVal > 0 ? (isBuy ? (entry + 0.5 * atrVal) : (entry - 0.5 * atrVal)) : (isBuy ? (entry + (0.5 / slMult) * rDist) : (entry - (0.5 / slMult) * rDist)));
-    var calcTp2 = (bk && bk.tp2 && Number(bk.tp2) > 0) ? Number(bk.tp2)
-                : (tp > 0 ? tp : (atrVal > 0 ? (isBuy ? (entry + 1.0 * atrVal) : (entry - 1.0 * atrVal)) : (isBuy ? (entry + (1.0 / slMult) * rDist) : (entry - (1.0 / slMult) * rDist))));
+    // Tapered Banker Milestones:
+    // A1 = +0.75 ATR (Add #1), A2 = +1.25 ATR (Add #2), TP = +1.75 ATR (Banker Harvest)
+    var calcA1 = atrVal > 0 ? (isBuy ? (entry + 0.75 * atrVal) : (entry - 0.75 * atrVal)) : null;
+    var calcA2 = atrVal > 0 ? (isBuy ? (entry + 1.25 * atrVal) : (entry - 1.25 * atrVal)) : null;
+    var calcTp = (tp > 0) ? tp : (atrVal > 0 ? (isBuy ? (entry + 1.75 * atrVal) : (entry - 1.75 * atrVal)) : null);
 
-    var targetDist = Math.abs(calcTp2 - entry);
-    var rrRatio = (rDist > 0) ? (targetDist / rDist).toFixed(2) : (1.0 / slMult).toFixed(2);
-    var effectiveYTp2 = (yTp != null && (!bk || !bk.tp2)) ? yTp : series.priceToCoordinate(calcTp2);
-    var effectiveYTp1 = series.priceToCoordinate(calcTp1);
+    var targetDist = calcTp != null ? Math.abs(calcTp - entry) : rDist;
+    var rrRatio = (rDist > 0) ? (targetDist / rDist).toFixed(2) : "1.00";
+    var effectiveYTp = (yTp != null) ? yTp : (calcTp != null ? series.priceToCoordinate(calcTp) : null);
+    var yA1 = calcA1 != null ? series.priceToCoordinate(calcA1) : null;
+    var yA2 = calcA2 != null ? series.priceToCoordinate(calcA2) : null;
 
-    if (effectiveYTp2 == null) return;
+    if (effectiveYTp == null) return;
 
-    // 1. Target / Profit Box (Green shaded rectangle up to 1.0 ATR)
-    var topG = Math.min(yEntry, effectiveYTp2);
-    var botG = Math.max(yEntry, effectiveYTp2);
+    // 1. Target / Profit Box (Green shaded rectangle up to +1.75 ATR Banker TP)
+    var topG = Math.min(yEntry, effectiveYTp);
+    var botG = Math.max(yEntry, effectiveYTp);
     var hG = Math.max(1, botG - topG);
 
-    ctx.fillStyle = "rgba(16, 185, 129, 0.20)";
+    ctx.fillStyle = "rgba(16, 185, 129, 0.18)";
     ctx.fillRect(xStart, topG, boxW, hG);
     ctx.strokeStyle = "rgba(16, 185, 129, 0.90)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(xStart, effectiveYTp2); ctx.lineTo(xEnd, effectiveYTp2);
+    ctx.moveTo(xStart, effectiveYTp); ctx.lineTo(xEnd, effectiveYTp);
     ctx.stroke();
 
-    // 2. Dashed Yellow Line denoting 0.5 ATR TP Harvest
-    if (effectiveYTp1 != null) {
+    // 2. Dashed Yellow (+0.75 ATR Add #1) & Cyan (+1.25 ATR Add #2) lines
+    if (yA1 != null) {
       ctx.strokeStyle = "#facc15";
-      ctx.lineWidth = 1.5;
-      if (ctx.setLineDash) ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.2;
+      if (ctx.setLineDash) ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.moveTo(xStart, effectiveYTp1); ctx.lineTo(xEnd, effectiveYTp1);
+      ctx.moveTo(xStart, yA1); ctx.lineTo(xEnd, yA1);
+      ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+    }
+    if (yA2 != null) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.2;
+      if (ctx.setLineDash) ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(xStart, yA2); ctx.lineTo(xEnd, yA2);
       ctx.stroke();
       if (ctx.setLineDash) ctx.setLineDash([]);
     }
@@ -1667,7 +2111,7 @@ body {
     var botR = Math.max(yEntry, ySl);
     var hR = Math.max(1, botR - topR);
 
-    ctx.fillStyle = "rgba(244, 63, 94, 0.20)";
+    ctx.fillStyle = "rgba(244, 63, 94, 0.18)";
     ctx.fillRect(xStart, topR, boxW, hR);
     ctx.strokeStyle = "rgba(244, 63, 94, 0.90)";
     ctx.lineWidth = 1.5;
@@ -1685,49 +2129,28 @@ body {
     if (ctx.setLineDash) ctx.setLineDash([]);
 
     // 5. Center Pill Badge
-    var badgeText = "R/R: " + rrRatio;
-    ctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
-    var textMetrics = ctx.measureText(badgeText);
-    var badgeW = textMetrics.width + 16;
-    var badgeH = 18;
-    var badgeX = xStart + (boxW - badgeW) / 2;
-    badgeX = Math.max(xStart + 2, Math.min(xEnd - badgeW - 2, badgeX));
-    var badgeY = yEntry - badgeH / 2;
+    var badgeText = "LIVE R/R " + rrRatio;
+    _drawPill(ctx, xStart + boxW / 2, yEntry, badgeText, "rgba(255, 255, 255, 0.25)", "#f8fafc", "rgba(15, 23, 42, 0.92)");
 
-    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.20)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 4);
-    else ctx.rect(badgeX, badgeY, badgeW, badgeH);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#f8fafc";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + badgeH / 2);
-
-    // 6. In-box Multiple TP/SL labels
+    // 6. In-box Milestone labels (A1 +0.75, A2 +1.25, TP +1.75, SL)
     if (boxW >= 40) {
-      ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
+      ctx.font = '600 9.5px "JetBrains Mono", monospace';
+      ctx.textAlign = "left";
       if (hG >= 12) {
         ctx.fillStyle = "#10b981";
-        ctx.textAlign = "left";
-        var tp2TextY = isBuy ? (effectiveYTp2 + 11) : (effectiveYTp2 - 4);
-        ctx.fillText("TP1", xStart + 6, tp2TextY);
-
-        if (effectiveYTp1 != null) {
+        ctx.fillText("TP 1.75", xStart + 5, isBuy ? (effectiveYTp + 10) : (effectiveYTp - 4));
+        if (yA2 != null) {
+          ctx.fillStyle = "#38bdf8";
+          ctx.fillText("A2 1.25", xStart + 5, isBuy ? (yA2 + 10) : (yA2 - 4));
+        }
+        if (yA1 != null) {
           ctx.fillStyle = "#facc15";
-          var tp1TextY = isBuy ? (effectiveYTp1 + 11) : (effectiveYTp1 - 4);
-          ctx.fillText("TP0", xStart + 6, tp1TextY);
+          ctx.fillText("A1 0.75", xStart + 5, isBuy ? (yA1 + 10) : (yA1 - 4));
         }
       }
       if (hR >= 12) {
         ctx.fillStyle = "#f43f5e";
-        ctx.textAlign = "left";
-        var slTextY = isBuy ? (ySl - 4) : (ySl + 11);
-        ctx.fillText("SL", xStart + 6, slTextY);
+        ctx.fillText("SL", xStart + 5, isBuy ? (ySl - 4) : (ySl + 10));
       }
     }
   }
@@ -1931,9 +2354,10 @@ body {
       return;
     }
 
-    _cachedDeals.forEach(function (d) {
+    _cachedDeals.forEach(function (d, idx) {
       var card = document.createElement("div");
       card.className = "deal-card";
+      card.onclick = function () { focusDealOnChart(idx); };
       var dir = (d.direction || "").toUpperCase();
       var dirCls = dir === "BUY" ? "buy" : "sell";
       var pl = isNumeric(d.pl) ? d.pl : 0;
@@ -1956,6 +2380,7 @@ body {
           '<span>' + (isNumeric(d.exit) ? d.exit.toFixed(2) : "—") + '</span>' +
         '</div>' +
         '<div class="deal-meta">' +
+          '<span class="deal-tag deal-chart-hint">📍 Chart</span>' +
           (d.symbol ? '<span class="deal-tag">' + d.symbol + '</span>' : '') +
           (d.session ? '<span class="deal-tag">' + d.session + '</span>' : '') +
           (d.reason ? '<span class="deal-tag">' + d.reason + '</span>' : '') +
@@ -1963,6 +2388,43 @@ body {
         '</div>';
       feed.appendChild(card);
     });
+  }
+
+  function focusDealOnChart(idx) {
+    var d = _cachedDeals[idx];
+    if (!d) return;
+    if (d.symbol && String(d.symbol).toUpperCase() !== currentSymbol) {
+      switchAsset(String(d.symbol).toUpperCase());
+    }
+    if (_historyMode === "off") {
+      _historyMode = "rr";
+      _rrWanted = true;
+      var btn = document.getElementById("btnRr");
+      if (btn) { btn.classList.add("active"); btn.textContent = "RR"; }
+    }
+    _highlightedDealTs = d.open_ts || 0;
+    selectTab("chart");
+    setTimeout(function () {
+      var ts = _dealSrvTimes(d);
+      var barSec = (currentTf === "M5") ? 300 : 900;
+      if (chart && isNumeric(ts.open) && isNumeric(ts.close)) {
+        try {
+          chart.timeScale().setVisibleRange({
+            from: ts.open - barSec * 12,
+            to: ts.close + barSec * 12
+          });
+        } catch (e) {}
+      }
+      renderHistoryMarkers();
+      renderRiskRewardTool();
+      renderChartTelemetry(_snapToBarTime(ts.open));
+    }, 120);
+    setTimeout(function () {
+      if (_highlightedDealTs === (d.open_ts || 0)) {
+        _highlightedDealTs = 0;
+        renderRiskRewardTool();
+      }
+    }, 5000);
   }
 
   function loadDeals(symbol) {
@@ -1977,6 +2439,10 @@ body {
         if (!_dealsAllMarkets && data.symbol !== currentSymbol) return;
         _cachedDeals = data.deals || [];
         _cachedEvents = data.events || [];
+        if (isNumeric(data.server_offset_s)) _dealsServerOffsetS = data.server_offset_s;
+        _chartDeals = _cachedDeals.filter(function (d) {
+          return !d.symbol || String(d.symbol).toUpperCase() === currentSymbol;
+        });
 
         // 1. Update 3-period summary row
         var p = data.periods || {};
@@ -2009,6 +2475,9 @@ body {
         if (mSub) mSub.textContent = (month.trades || 0) + " · " + (isNumeric(month.win_pct) ? month.win_pct.toFixed(0) : 0) + "%";
 
         renderDealsFeed();
+        renderHistoryMarkers();
+        renderRiskRewardTool();
+        renderChartTelemetry(_hoveredTime);
       })
       .catch(function () {});
   }
@@ -2109,6 +2578,9 @@ body {
         if (isNumeric(data.price)) {
           _lastLivePrice = data.price;
         }
+        if (isNumeric(data.spread_points)) {
+          _lastSpreadPts = data.spread_points;
+        }
         if (data.active_strategy) _lastActiveLane = data.active_strategy;
         _isWeekend = !!data.is_weekend;
         _goldPaused = !!data.gold_paused;
@@ -2148,6 +2620,7 @@ body {
         _updateFormingCandle(data.bar || null, data.price);
         renderPositions(data.positions || []);
         updateMt5Hud();
+        renderChartTelemetry(_hoveredTime);
       })
       .catch(function () {});
   }
@@ -2187,9 +2660,10 @@ body {
         series.setData(rows);
         setIndicatorSeriesData(body, idxMap, times);
         setSrZones(body.sr_zones, rows, currentChart);
+        renderHistoryMarkers();
 
         var leg = document.getElementById("legend-trade-ema");
-        if (leg) leg.textContent = "E55";
+        if (leg) leg.textContent = "E50";
 
         if (!keepZoom) {
           try { chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {}
@@ -2251,6 +2725,11 @@ body {
 
     _lastCandles = [];
     _lastRawCandles = [];
+    _lastIndByTime = {};
+    _lastSpreadPts = null;
+    _hoveredTime = null;
+    _highlightedDealTs = 0;
+    _chartDeals = [];
     _lastVpSnap = null;
     _lastWaveDir = "NONE";
     _lastLivePrice = 0;
@@ -2551,10 +3030,25 @@ body {
   }
 
   function toggleRr() {
-    _rrWanted = !_rrWanted;
+    // 3-state cycle: RR (Risk/Reward Boxes) -> LN (Entry->Exit Lines) -> Off
+    if (_historyMode === "rr") {
+      _historyMode = "line";
+      _rrWanted = true;
+    } else if (_historyMode === "line") {
+      _historyMode = "off";
+      _rrWanted = false;
+    } else {
+      _historyMode = "rr";
+      _rrWanted = true;
+    }
     var btn = document.getElementById("btnRr");
-    if (btn) btn.classList.toggle("active", _rrWanted);
+    if (btn) {
+      btn.classList.toggle("active", _historyMode !== "off");
+      btn.textContent = (_historyMode === "line") ? "LN" : "RR";
+    }
+    renderHistoryMarkers();
     renderRiskRewardTool();
+    showToast(_historyMode === "rr" ? "Trades: R/R Boxes" : (_historyMode === "line" ? "Trades: Entry→Exit Lines" : "Trades: Hidden"));
   }
 
   function copyShareLink() {
@@ -2803,6 +3297,16 @@ body {
         renderRiskRewardTool();
       });
     });
+    chart.subscribeCrosshairMove(function (param) {
+      if (!param || !param.time) {
+        _hoveredTime = null;
+        renderChartTelemetry(null);
+        return;
+      }
+      var tVal = (typeof param.time === "number") ? param.time : null;
+      _hoveredTime = tVal;
+      renderChartTelemetry(tVal);
+    });
 
     window.addEventListener("resize", resizeChart);
     if (typeof ResizeObserver !== "undefined" && chartWrap) {
@@ -2828,11 +3332,12 @@ body {
     connectWs();
     setInterval(loadLive, 3000);
     setInterval(function () { loadHistory(currentTf, { keepZoom: true }); }, 15000);
-    setInterval(function () { if (currentTab === "trades") loadDeals(currentSymbol); }, 10000);
+    setInterval(function () { loadDeals(currentSymbol); }, 20000);
   }
 
   // Window exports for HTML inline handlers
   window.switchAsset = switchAsset;
+  window.focusDealOnChart = focusDealOnChart;
   window.togglePause = togglePause;
   window.openMoveSlModal = openMoveSlModal;
   window.closeMoveSlModal = closeMoveSlModal;

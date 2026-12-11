@@ -82,6 +82,7 @@ public:
       Register(GetPointer(m_stage3.m_confluence.m_ema200));
       Register(GetPointer(m_stage3.m_confluence.m_rsi));
       Register(GetPointer(m_stage3.m_confluence.m_srWall));
+      Register(GetPointer(m_stage3.m_stretchDefer));
       Register(GetPointer(m_stage3.m_orderBuilder));
 
       // Stage 4

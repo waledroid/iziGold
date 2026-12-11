@@ -63,7 +63,8 @@ def test_mql5_node_ids_match_python_schema_exact_parity():
     mql_ids = set()
     for mqh in sorted(PIPELINE_DIR.glob("Stage*.mqh")):
         mql_ids.update(id_re.findall(mqh.read_text(encoding="utf-8")))
-    assert len(mql_ids) == 70
+    assert len(mql_ids) == 71
+    assert "stage3_primary_flip.stretch_defer" in mql_ids
     assert mql_ids == set(ALL_NODE_IDS), (
         f"MQL5 vs Python pipeline drift: "
         f"only_mql={sorted(mql_ids - set(ALL_NODE_IDS))}, "
@@ -141,6 +142,9 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r_wr.status_code == 200
     assert r_wr.json()["active_preset"] == "wave_rider"
     assert r_wr.json()["pipeline"]["stage5_pyramid_adds"]["enabled"] is False
+    assert r_wr.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is True
+    assert r_wr.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
+    assert r_wr.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
     assert r_wr.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
     assert r_wr.json()["pipeline"]["stage4_secondary_reentry"]["same_wave"]["triggers"]["sr_bounce"] is False
 
@@ -149,8 +153,9 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r_cd.json()["active_preset"] == "chop_defense"
     assert r_cd.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
     assert r_cd.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
+    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is False
     assert r_cd.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is True
-    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["bar_close_only"] is False
+    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["bar_close_only"] is True
     assert r_cd.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["wide_1_5_atr"] is False
 
     # Unknown preset rejected with 400

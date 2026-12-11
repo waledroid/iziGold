@@ -54,7 +54,8 @@ public:
            }
         }
 
-      // Check Add #1 internal SL (Initial 0.03 entry E0 = oldestOpenPx)
+      // Check Add #1 internal SL: protects base at E0 + 1/3*(E1 - E0) (= E0 + 0.25 ATR
+      // when Add #1 opened at +0.75 ATR, preserving full 0.50 ATR room while halving net pullback loss).
       ulong add1Tk = (ulong)(long)GlobalVariableGet(add1TkKey);
       if(add1Tk > 0 && add1Tk != oldestTk)
         {
@@ -66,7 +67,11 @@ public:
            }
          else
            {
-            bool hitAdd1Sl = isBuy ? (currentPx <= oldestOpenPx) : (currentPx >= oldestOpenPx);
+            double e1 = GlobalVariableGet(add1PxKey);
+            double add1Sl = oldestOpenPx;
+            if(e1 > 0.0 && ((isBuy && e1 > oldestOpenPx) || (!isBuy && e1 < oldestOpenPx)))
+               add1Sl = oldestOpenPx + (e1 - oldestOpenPx) / 3.0;
+            bool hitAdd1Sl = isBuy ? (currentPx <= add1Sl) : (currentPx >= add1Sl);
             if(hitAdd1Sl)
               {
                double v1 = PositionGetDouble(POSITION_VOLUME);
@@ -75,11 +80,11 @@ public:
                  {
                   long dealTk1 = (long)trade.ResultDeal();
                   GlobalVariableSet(add1TkKey, 0);
-                  PrintFormat("TradeManager: [Module 3: Pyramid] 🛡️ Internal SL hit for Pyramid Add #1 (#%I64u, %.2f lots) at %.2f (Initial entry E0=%.2f) — closed Add #1",
-                              add1Tk, v1, currentPx, oldestOpenPx);
+                  PrintFormat("TradeManager: [Module 3: Pyramid] 🛡️ Internal SL hit for Pyramid Add #1 (#%I64u, %.2f lots) at %.2f (SL=%.2f, E0=%.2f) — closed Add #1",
+                              add1Tk, v1, currentPx, add1Sl, oldestOpenPx);
                   if(sink != NULL)
                      sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", v1, currentPx, 0.0,
-                                       "internal SL (base entry)", dealTk1, p1, 0.0,
+                                       "internal SL (base+0.25 ATR)", dealTk1, p1, 0.0,
                                        false, entryModeStr);
                  }
               }
@@ -111,10 +116,10 @@ public:
       return MathMin(reqLots, maxLots);
      }
 
-   // 2. Wide Banker EMA55-gated pyramid additions:
-   //    - Add #1 (0.05 lots at +0.50 ATR) -> internal SL = E0 (0.50 ATR breathing room)
-   //    - Add #2 (0.10 lots at +1.00 ATR) -> internal SL = E1 (0.50 ATR breathing room)
-   //    - Harvested at +1.75 ATR (2-add) or +1.50 ATR (1-add) for positive R:R
+   // 2. Tapered Banker EMA55-gated pyramid additions (0.03 + 0.04 + 0.03 = 0.10 total):
+   //    - Add #1 (0.04 lots at +0.75 ATR) -> internal SL = E0 + 0.25 ATR (0.50 ATR room)
+   //    - Add #2 (0.03 lots at +1.25 ATR) -> internal SL = E1 (+0.75 ATR; basket stays net positive)
+   //    - Harvested at +1.75 ATR (2-add) or +1.50 ATR (1-add), leaving 0.03 runner free
    static void EvaluatePyramidAdds(CTrade &trade, CTradeEventSink *sink,
                                    bool isBuy, double currentPx, double atr_value, double totalAdv,
                                    double oldestOpenPx, double oldestSl,
@@ -139,21 +144,21 @@ public:
       double triggerAtr = 0.0;
       double internalSl = 0.0;
 
-      if(allowAdd1 && !add1Fired && totalAdv >= 0.50 * atr_value)
+      if(allowAdd1 && !add1Fired && totalAdv >= 0.75 * atr_value)
         {
          wantSlot   = 1;
-         triggerAtr = 0.50;
-         internalSl = oldestOpenPx;
+         triggerAtr = 0.75;
+         internalSl = isBuy ? (oldestOpenPx + 0.25 * atr_value) : (oldestOpenPx - 0.25 * atr_value);
         }
       else if(allowAdd2 && add1Fired && !add2Fired && (ulong)(long)GlobalVariableGet(add1TkKey) > 0 &&
-              totalAdv >= 1.00 * atr_value)
+              totalAdv >= 1.25 * atr_value)
         {
          double e1 = GlobalVariableGet(add1PxKey);
          bool pastAdd1 = (e1 > 0.0) && (isBuy ? (currentPx > e1) : (currentPx < e1));
          if(pastAdd1)
            {
             wantSlot   = 2;
-            triggerAtr = 1.00;
+            triggerAtr = 1.25;
             internalSl = e1;
            }
         }
@@ -221,7 +226,7 @@ public:
             GlobalVariableSet(add2PxKey, fillPx);
             GlobalVariableSet(add2FiredKey, 1.0);
            }
-         PrintFormat("TradeManager: [Module 3: Pyramid] 🧱 Pyramid Add #%d (%.2f lots) opened at %.2f (adv=%.2f ATR >= %.2f ATR) | Internal SL=%.2f | EMA55 confirmed",
+         PrintFormat("TradeManager: [Module 3: Pyramid] 🧱 Pyramid Add #%d (%.2f lots) opened at %.2f (adv=%.2f ATR >= %.2f ATR) | Internal SL=%.2f | EMA50 confirmed",
                      wantSlot, slotLots, fillPx, totalAdv / atr_value, triggerAtr, internalSl);
          if(sink != NULL)
            {

@@ -193,17 +193,17 @@ public:
             emaConfirmed = true;
         }
 
-      // Hold structural trend side of EMA55 on the closed bar.
+      // Hold structural trend side of EMA50 on the closed bar.
       if(checkEma55Hold && emaVal > 0.0)
         {
          if(wanted == SIGNAL_BUY && c1 <= emaVal)
            {
-            outLastRefusalReason = "Waiting EMA55 hold";
+            outLastRefusalReason = "Waiting EMA50 hold";
             return SIGNAL_NONE;
            }
          if(wanted == SIGNAL_SELL && c1 >= emaVal)
            {
-            outLastRefusalReason = "Waiting EMA55 hold";
+            outLastRefusalReason = "Waiting EMA50 hold";
             return SIGNAL_NONE;
            }
         }

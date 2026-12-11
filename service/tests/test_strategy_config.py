@@ -311,10 +311,43 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
         assert reg in ea
 
     # Wave-aware M15 wall threshold wired from JSON -> heartbeat -> ExitManager
+    # Anchored to the start of the ACTUAL current wave (OriginPrice), not prior wave's swing
     assert "m_srM15WaveMinAtr" in exit_mgr
-    assert "m_waveInfo.SwingStartPrice()" in exit_mgr
+    assert "m_waveInfo.OriginPrice()" in exit_mgr
     assert "g_exitMgr.SetSrM15WaveMinAtr(" in ea
     assert "g_ui.LastSrM15WaveMinAtr()" in ea
-    # Stage 4.2 Same-Wave Pullback Re-Entry capped strictly at 2.0 ATR full-wave travel
+    # chop_defense uses tighter range-defense M15 wall thresholds (1.00 wave / 0.50 entry / 1.25 fallback / 0.25-0.20 retrace)
+    assert "m_chopDefense ? 1.00 : m_srM15WaveMinAtr" in exit_mgr
+    assert "m_chopDefense ? 0.50 : 0.75" in exit_mgr
+    assert "m_chopDefense ? 1.25 : m_srM15ExtMinAtr" in exit_mgr
+    assert "m_chopDefense ? 0.25 : 0.35" in exit_mgr
+    assert "m_chopDefense ? 0.20 : 0.30" in exit_mgr
+    assert '(g_regimeMgr.ActiveRegime() == "chop_defense")' in ea
+    # Breakeven / profit-trailed SL tap must not poison wave as BROKEN
+    assert 'reason = (profit > 0.0) ? "trailed stop-loss (profit)" : "breakeven stop";' in ea
+    exit_ride = (inc / "Modules" / "ExitRideModule.mqh").read_text(encoding="utf-8")
+    assert "totalAdv >= reqEntryAtr * atr_value" in exit_ride
+    assert "retrace >= reqRetrace * atr_value" in exit_ride
+    assert "retrace >= reqRetraceRej * atr_value" in exit_ride
+    assert "alreadyPastFar" in exit_ride
+    assert "totalAdv >= 0.85 * atr_value" in exit_ride
+    reg_mgr = (inc / "Modules" / "RegimeManager.mqh").read_text(encoding="utf-8")
+    assert "bool strongBreakout" in reg_mgr
+    assert "WAVE_CAT_EXHAUSTED" in pyr_mgr and "WAVE_CAT_CHOP" in pyr_mgr
+    # Tapered 0.03 + 0.04@+0.75 + 0.03@+1.25 = 0.10 pyramid & profit-only VP LOW peel
+    pyr_mod = (inc / "Modules" / "PyramidModule.mqh").read_text(encoding="utf-8")
+    tm_src = (inc / "TradeManager.mqh").read_text(encoding="utf-8")
+    assert "totalAdv >= 0.75 * atr_value" in pyr_mod
+    assert "totalAdv >= 1.25 * atr_value" in pyr_mod
+    assert "oldestOpenPx + (e1 - oldestOpenPx) / 3.0" in pyr_mod
+    assert 'PeelNewestAdd("VP LOW energy peel", true)' in pyr_mgr
+    assert "if(onlyIfProfitable && pl <= 0.0)" in tm_src
+    assert "ClampToVolume(0.04)" in tm_src and "ClampToVolume(0.03)" in tm_src
+    # Stage 4.2 Same-Wave Pullback Re-Entry capped strictly at 2.0 ATR full-wave travel,
+    # and Stage 3 stretch deferral (>= 3.2 ATR from turning point) anchors Stage 4.2's
+    # 2.0 ATR cap to the rejected flip entry (originPrice -> peakAdvAtr / currentAdvAtr)
     assert "m_pullbackMaxWaveAtr" in dec_mgr
     assert "w.wavePeakTravelAtr > m_pullbackMaxWaveAtr" in dec_mgr
+    assert "m_maxInceptionStretchAtr" in dec_mgr
+    assert "w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
+    assert "w.peakAdvAtr > m_pullbackMaxWaveAtr || w.currentAdvAtr > m_pullbackMaxWaveAtr" in dec_mgr

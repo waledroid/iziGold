@@ -1389,7 +1389,7 @@ function advanceLiveEmas(time, close) {
     } catch(e) {}
   }
   updateEmaSeries(S.ema21, ov.ema21, _emaK.ema21);
-  updateEmaSeries(S.ema55, ov.ema55, isM15 ? _emaK.ema50 : _emaK.ema55);
+  updateEmaSeries(S.ema55, ov.ema55, _emaK.ema50);
   updateEmaSeries(S.ema200, ov.ema200, _emaK.ema200);
 }
 

@@ -101,25 +101,25 @@ private:
       return ClampToVolume(raw);
      }
 
-   // Option A Adaptive Equity Sizing Ladder (Wide Banker pyramid Add #1 lots)
+   // Option A Adaptive Equity Sizing Ladder (Tapered pyramid Add #1 lots: 0.04 at $500-$4k)
    double AdaptivePyramidAddLots(double equity)
      {
-      double raw = 0.05;
+      double raw = 0.04;
       if(equity <= 100.0)       raw = 0.01;
-      else if(equity < 500.0)   raw = 0.03;
-      else if(equity < 4000.0)  raw = 0.05;
-      else                      raw = MathMin(0.25, MathMax(0.05, AdaptiveBaseLots(equity) * (5.0 / 3.0)));
+      else if(equity < 500.0)   raw = 0.02;
+      else if(equity < 4000.0)  raw = 0.04;
+      else                      raw = MathMin(0.20, MathMax(0.04, AdaptiveBaseLots(equity) * (4.0 / 3.0)));
       return ClampToVolume(raw);
      }
 
-   // Option A Adaptive Equity Sizing Ladder (Wide Banker pyramid Add #2 lots — winners-only, SL=E1)
+   // Option A Adaptive Equity Sizing Ladder (Tapered pyramid Add #2 lots: 0.03 at $500-$4k — winners-only, SL=E1)
    double AdaptivePyramidAdd2Lots(double equity)
      {
-      double raw = 0.10;
+      double raw = 0.03;
       if(equity <= 100.0)       raw = 0.01;
-      else if(equity < 500.0)   raw = 0.05;
-      else if(equity < 4000.0)  raw = 0.10;
-      else                      raw = MathMin(0.30, MathMax(0.10, AdaptiveBaseLots(equity) * (10.0 / 3.0)));
+      else if(equity < 500.0)   raw = 0.02;
+      else if(equity < 4000.0)  raw = 0.03;
+      else                      raw = MathMin(0.15, MathMax(0.03, AdaptiveBaseLots(equity)));
       return ClampToVolume(raw);
      }
 
@@ -267,15 +267,15 @@ public:
    double ComputeAdd1Volume(bool medVpScale)
      {
       double eqNow = AccountInfoDouble(ACCOUNT_EQUITY);
-      double vol = m_adaptiveEquitySizing ? AdaptivePyramidAddLots(eqNow) : ClampToVolume(0.05);
-      return medVpScale ? ClampToVolume(vol * 0.60) : vol;
+      double vol = m_adaptiveEquitySizing ? AdaptivePyramidAddLots(eqNow) : ClampToVolume(0.04);
+      return medVpScale ? ClampToVolume(vol * 0.75) : vol;
      }
 
    double ComputeAdd2Volume(bool medVpScale)
      {
       double eqNow = AccountInfoDouble(ACCOUNT_EQUITY);
-      double vol = m_adaptiveEquitySizing ? AdaptivePyramidAdd2Lots(eqNow) : ClampToVolume(0.10);
-      return medVpScale ? ClampToVolume(vol * 0.50) : vol;
+      double vol = m_adaptiveEquitySizing ? AdaptivePyramidAdd2Lots(eqNow) : ClampToVolume(0.03);
+      return medVpScale ? ClampToVolume(vol * 0.67) : vol;
      }
 
    // Public GV key accessors shared with ExitManager & PyramidManager (100% restart-safe)
@@ -560,7 +560,7 @@ public:
       return closed;
      }
 
-   bool PeelNewestAdd(string reason)
+   bool PeelNewestAdd(string reason, bool onlyIfProfitable = false)
      {
       if(CountOwn() <= 1) return false;
       ulong oldestTk = 0;
@@ -591,6 +591,8 @@ public:
                                                 : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
       double v   = PositionGetDouble(POSITION_VOLUME);
       double pl  = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      if(onlyIfProfitable && pl <= 0.0)
+         return false;
       if(m_trade.PositionClose(targetTk))
         {
          long dealTk = (long)m_trade.ResultDeal();

@@ -54,4 +54,4 @@ def test_miniapp_m15_tab_trading_ema():
     out15 = indicator_series(rows, "M15")
     out5 = indicator_series(rows, "M5")
     assert out15["ema55"] == ema(closes, M15_TRADING_EMA)
-    assert out5["ema55"] == ema(closes, 55)
+    assert out5["ema55"] == ema(closes, 50)

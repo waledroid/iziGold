@@ -489,6 +489,7 @@ public:
    ENUM_WAVE_PHASE    Phase() const              { return m_state.phase; }
    ENUM_WAVE_CATEGORY Category() const           { return m_state.category; }
    double             PeakPrice() const          { return m_state.peakPrice; }
+   double             OriginPrice() const        { return m_state.originPrice; }
    double             SwingStartPrice() const    { return m_state.swingStartPrice; }
    datetime           SwingStartTime() const     { return m_state.swingStartTime; }
    double             TotalWaveTravelAtr() const { return m_state.waveTotalTravelAtr; }
