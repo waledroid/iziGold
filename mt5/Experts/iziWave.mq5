@@ -475,6 +475,7 @@ void ManageOpenBasket(double atrVal, CStrategy *active)
 
 void CheckContinuousEntry()
   {
+   if(!g_startupSynced || g_lastBar == 0) return;
    if(g_trades.OpenCount() > 0) return;
    CStrategy *active = g_registry.Active();
    if(active == NULL || !g_entryPipeline.m_stage4.IsEnabled()) return;
@@ -500,6 +501,7 @@ void CheckContinuousEntry()
 
 void FlattenBeforeBreak()
   {
+   if(CChartWorkspace::IsBtcSymbol(_Symbol)) return;
    if(FlattenBeforeBreakMin <= 0 || g_trades.OpenCount() == 0) return;
    MqlDateTime dt; TimeToStruct(g_risk.ReferenceServerNow(), dt);
    if(dt.hour != 23 || dt.min < 59 - FlattenBeforeBreakMin) return;
