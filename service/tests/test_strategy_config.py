@@ -324,9 +324,11 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
     assert "m_chopDefense ? 0.20 : 0.30" in exit_mgr
     assert '(g_regimeMgr.ActiveRegime() == "chop_defense")' in ea
     # Cold-start guard in CheckContinuousEntry preserves armed S/R breakout re-entries across MT5 restarts,
-    # and FlattenBeforeBreak skips 24/7 BTCUSD (Gold rollover only).
+    # FlattenBeforeBreak skips 24/7 BTCUSD, and sole-remaining chart reclaims ownership instead of 0-chart suicide.
     assert "if(!g_startupSynced || g_lastBar == 0) return;" in ea
     assert "if(CChartWorkspace::IsBtcSymbol(_Symbol)) return;" in ea
+    assert "bool HasOtherSameChart()" in ea
+    assert "if(!HasOtherSameChart())" in ea
     # Breakeven / profit-trailed SL tap must not poison wave as BROKEN
     assert 'reason = (profit > 0.0) ? "trailed stop-loss (profit)" : "breakeven stop";' in ea
     exit_ride = (inc / "Modules" / "ExitRideModule.mqh").read_text(encoding="utf-8")

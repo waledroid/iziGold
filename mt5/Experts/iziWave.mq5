@@ -234,6 +234,17 @@ double            g_barSprMin = 0.0, g_barSprAvg = 0.0, g_barSprMax = 0.0;
 double g_instToken = 0.0;
 string OwnerKey()  { return "XAU_OWNER_" + _Symbol + "_" + EnumToString(Period()); }
 bool   IsOwner()   { return GlobalVariableGet(OwnerKey()) == g_instToken; }
+bool HasOtherSameChart()
+  {
+   long cid = ChartFirst();
+   while(cid >= 0)
+     {
+      if(cid != ChartID() && ChartSymbol(cid) == _Symbol && ChartPeriod(cid) == Period())
+         return true;
+      cid = ChartNext(cid);
+     }
+   return false;
+  }
 void ClaimOwnership()
   {
    MathSrand((int)GetMicrosecondCount() + (int)ChartID());
@@ -754,10 +765,23 @@ void OnTimer()
 
    if(!IsOwner())
      {
-      PrintFormat("iziWave: superseded by a newer instance on %s %s — closing duplicate chart (id %I64d)",
-                  _Symbol, EnumToString(Period()), ChartID());
-      ChartClose(ChartID());
-      return;
+      // Never close the sole remaining chart for (_Symbol, Period()): if a transient
+      // duplicate already exited after writing OwnerKey, reclaim ownership instead of
+      // leaving MT5 with 0 charts (which saves an empty Default profile and triggers
+      // endless watchdog restarts).
+      if(!HasOtherSameChart())
+        {
+         PrintFormat("iziWave: owner token stale on sole remaining %s %s chart (id %I64d) — reclaiming ownership",
+                     _Symbol, EnumToString(Period()), ChartID());
+         ClaimOwnership();
+        }
+      else
+        {
+         PrintFormat("iziWave: superseded by a newer instance on %s %s — closing duplicate chart (id %I64d)",
+                     _Symbol, EnumToString(Period()), ChartID());
+         ChartClose(ChartID());
+         return;
+        }
      }
 
    RenderVisuals(false);
@@ -787,7 +811,8 @@ void OnTimer()
          if(g_trades.OpenCount() == 0 && !g_agentPaused)
             CheckContinuousEntry();
         }
-      CChartWorkspace::PruneDuplicateAndForeignCharts();
+      if(IsOwner())
+         CChartWorkspace::PruneDuplicateAndForeignCharts();
      }
 
    if(!g_isTradingChart) return;
