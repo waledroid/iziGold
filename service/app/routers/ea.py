@@ -329,16 +329,35 @@ def analyze(req: AnalyzeRequest):
             spread_avg=req.spread_avg, spread_max=req.spread_max)
     if req.signal != "NONE":
         verdict = "REFUSED" if req.refusal_reason else resp.verdict
+        stored_refusal = req.refusal_reason
+        if req.refusal_reason and (req.entry_kind or req.wave_id):
+            from app.tg.formatters import format_entry_kind
+            kind_lbl = format_entry_kind(req.entry_kind, req.refusal_reason)
+            wave_part = f" | Wave #{req.wave_id}" if req.wave_id else ""
+            stored_refusal = f"[{kind_lbl}{wave_part}] {req.refusal_reason}"
         app.state.db.insert_signal(
             bar_time=req.candles[-1].t, symbol=req.symbol, signal=req.signal,
             price=closes[-1], direction=direction, confidence=confidence,
             regime=regime, verdict=verdict, mode=settings.mode,
             ai_available=ai_available, strategy_id=req.strategy_id, is_active=True,
-            timeframe=req.timeframe, refusal_reason=req.refusal_reason)
+            timeframe=req.timeframe, refusal_reason=stored_refusal)
 
     if req.signal != "NONE" and req.refusal_reason:
+        dedup_cache = getattr(app.state, "_refusal_dedup", None)
+        if dedup_cache is None:
+            dedup_cache = {}
+            app.state._refusal_dedup = dedup_cache
+        dedup_scope = (req.symbol, req.strategy_id, req.entry_kind or "flip")
+        dedup_val = (
+            int(req.wave_id or 0) if req.wave_id else int(req.candles[-1].t),
+            req.signal,
+            req.refusal_reason,
+        )
+        is_dup = (dedup_cache.get(dedup_scope) == dedup_val)
+        dedup_cache[dedup_scope] = dedup_val
+
         tg = getattr(app.state, "telegram", None)
-        if tg is not None:
+        if tg is not None and not is_dup:
             msg = format_refused_signal(req, resp, req.refusal_reason)
             try:
                 tg.send_message(msg)

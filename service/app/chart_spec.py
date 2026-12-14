@@ -101,6 +101,15 @@ def sr_outline() -> dict:
     return load()["sr_zones"]["outline"]
 
 
+def sr_states() -> dict:
+    """Live S/R active/triggered state styling (testing / armed_resistance / armed_support)."""
+    return load()["sr_zones"]["states"]
+
+
+def sr_state(name: str) -> dict:
+    return sr_states()[name]
+
+
 def trade_box(kind: str) -> dict:
     return load()["trade_boxes"][kind]
 

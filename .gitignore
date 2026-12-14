@@ -9,9 +9,12 @@
 *.db-wal
 *.db-journal
 __pycache__/
+*.pyc
 .pytest_cache/
 .run/
 *.log
+*.log.*
 .vscode/
+.claude/settings.local.json
 backups/
 service/screenshots/

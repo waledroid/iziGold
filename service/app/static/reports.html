@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="/static/chart_shared.js"></script>
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <style>
 :root {
@@ -733,27 +734,34 @@ body {
       if (rows[i].high > hi) hi = rows[i].high;
     }
     if (!isFinite(lo) || !isFinite(hi) || hi <= lo) return;
-    var pad = (hi - lo) * 0.05;
-    var style = srOutlineStyle(chartSpec);
-    SR_TIERS.forEach(function (tier) {
-      (Array.isArray(zones) ? zones : []).forEach(function (z) {
-        if (!z || z.tier !== tier || (z.role !== "support" && z.role !== "resistance")) return;
-        if (!isNumeric(z.lo) || !isNumeric(z.hi) || !(z.hi > z.lo)) return;
-        if (z.hi < lo - pad || z.lo > hi + pad) return;
-        var color = srOutlineColor(z.role, chartSpec);
-        [["hi", z.hi], ["lo", z.lo]].forEach(function (edge) {
-          try {
-            srLines.push(series.createPriceLine({
-              price: edge[1],
-              color: color,
-              lineWidth: style.width,
-              lineStyle: srLineStyle(style.style),
-              axisLabelVisible: true,
-              title: zoneTag(z, edge[0])
-            }));
-          } catch (e) {}
-        });
-      });
+    var curPrice = isNumeric(rows[rows.length - 1].close) ? rows[rows.length - 1].close : (lo + hi) / 2;
+    var sixWalls = (window.IziShared && window.IziShared.selectSixWalls)
+      ? window.IziShared.selectSixWalls(zones, curPrice)
+      : [];
+    var atr = (window.IziShared && window.IziShared.estimateAtr)
+      ? window.IziShared.estimateAtr(rows)
+      : 0;
+    var classified = (window.IziShared && window.IziShared.classifyWallStates)
+      ? window.IziShared.classifyWallStates(sixWalls, curPrice, atr, "", chartSpec)
+      : [];
+    classified.forEach(function (item) {
+      var z = item.zone;
+      var edgePrice = item.isRes ? z.lo : z.hi;
+      var isProj = (z.source === "projected" || z.touches === 0);
+      var tag = (isProj ? (item.label + "*") : item.label) + item.badge;
+      var lStyle = (item.lineStyle === "dotted")
+        ? LightweightCharts.LineStyle.Dotted
+        : LightweightCharts.LineStyle.Solid;
+      try {
+        srLines.push(series.createPriceLine({
+          price: edgePrice,
+          color: item.color,
+          lineWidth: item.lineWidth,
+          lineStyle: lStyle,
+          axisLabelVisible: true,
+          title: tag
+        }));
+      } catch (e) {}
     });
   }
 

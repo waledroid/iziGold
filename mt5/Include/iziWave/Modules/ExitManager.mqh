@@ -120,8 +120,8 @@ public:
       long wid         = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
 
       // 1a. Wave-Aware M15 S/R Wall Exit:
-      //     - Normal regimes (hybrid_runner / wave_rider): >= 2.00 ATR wave travel (originPrice),
-      //       >= 0.75 ATR entry profit, 2.50 ATR fallback, 0.35 / 0.30 ATR rejection retrace.
+      //     - Normal regimes (hybrid_runner / wave_rider): >= 2.00 ATR wave travel (SwingStartPrice,
+      //       fallback OriginPrice), >= 0.75 ATR entry profit, 2.50 ATR fallback, 0.35 / 0.30 ATR retrace.
       //     - chop_defense (sideways range defense): >= 1.00 ATR wave travel, >= 0.50 ATR entry
       //       profit, 1.25 ATR fallback, 0.25 / 0.20 ATR rejection retrace.
       if(m_plExitSrWatcher && m_plExitSrM15Ext)
@@ -131,7 +131,11 @@ public:
            {
             ENUM_SIGNAL wDir = m_waveInfo.State().dir;
             if((isBuy && wDir == SIGNAL_BUY) || (!isBuy && wDir == SIGNAL_SELL))
-               waveOriginPx = m_waveInfo.OriginPrice();
+              {
+               waveOriginPx = m_waveInfo.SwingStartPrice();
+               if(waveOriginPx <= 0.0)
+                  waveOriginPx = m_waveInfo.OriginPrice();
+              }
            }
          double effM15ExtMinAtr   = m_chopDefense ? 1.25 : m_srM15ExtMinAtr;
          double effM15WaveMinAtr  = m_chopDefense ? 1.00 : m_srM15WaveMinAtr;
@@ -161,12 +165,13 @@ public:
       if(m_plExitSrWatcher && (!m_plExitSrAddsOnly || openCount > 1))
         {
          string srExitReason = "";
+         double effH1MinProfitAtr = m_chopDefense ? 0.50 : 0.75;
          if(CExitRideModule::EvaluateSrWallWatcherExit(
                m_srZones, m_srTiers, isBuy, currentPx, atrVal, basketPnl,
                m_trades.SrWatcherArmedKeyPub(), m_trades.SrWatcherPeakKeyPub(), m_trades.SrWatcherFarKeyPub(),
                m_trades.SrExitPriceKeyPub(), m_trades.SrReentryArmedKeyPub(), m_trades.SrReentryDirKeyPub(),
                srExitReason, m_plExitSrH4Only, m_plExitSrAddsOnly,
-               oldestOpenPx, 0.75))
+               oldestOpenPx, effH1MinProfitAtr))
            {
             if(m_plExitSrAddsOnly)
               {

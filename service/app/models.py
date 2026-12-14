@@ -35,6 +35,10 @@ class AnalyzeRequest(BaseModel):
     # owner decides the trade themselves; auto resumes when the window ends).
     news_blackout: bool = False
     refusal_reason: str = ""
+    # Wave-based refusal context (Flip vs Re-Entry + active WaveId & Phase)
+    entry_kind: str = ""
+    wave_id: int = 0
+    wave_phase: str = ""
 
 
 class AnalyzeResponse(BaseModel):
@@ -116,6 +120,7 @@ class HeartbeatRequest(BaseModel):
     gate_blocked: bool = False
     vp_energy: str = ""
     active_regime: str = ""
+    sr_armed_wall: str = ""
 
 
 class HeartbeatResponse(BaseModel):

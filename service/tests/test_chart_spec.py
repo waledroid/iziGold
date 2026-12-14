@@ -69,19 +69,46 @@ def test_mt5_series_colours_match_spec():
 
 def test_mt5_sr_boxes_match_spec():
     text = SRB.read_text(encoding="utf-8")
-    # Outline-only: one unblended border colour per role, no fill, dashed
-    # 1px border. The tier argument remains (and ordering is retained), but
-    # it must not change the colour.
-    got = _rgb_all(text, r"return\s*\(role == SR_ROLE_SUP\) \? " + _LIT +
-                   r" : " + _LIT)
-    assert len(got) == 1
-    support, resistance = got[0][:3], got[0][3:]
+    # Idle walls: outline-only, one unblended border colour per role, no fill, dashed 1px border.
+    m_idle = re.search(
+        r"Outline\(int role\)\s*const\s*\{[^}]*?return\s*\(role == SR_ROLE_SUP\) \? " + _LIT + r" : " + _LIT,
+        text, re.S,
+    )
+    assert m_idle is not None, "Outline(int role) not found in SrBoxes.mqh"
+    support = tuple(int(x) for x in m_idle.groups()[:3])
+    resistance = tuple(int(x) for x in m_idle.groups()[3:])
     assert support == chart_spec.hex_to_rgb(chart_spec.sr_color("support"))
-    assert resistance == chart_spec.hex_to_rgb(
-        chart_spec.sr_color("resistance"))
+    assert resistance == chart_spec.hex_to_rgb(chart_spec.sr_color("resistance"))
     assert "OBJPROP_FILL, false" in text
     assert "OBJPROP_STYLE, STYLE_DASH" in text
     assert "OBJPROP_WIDTH, 1" in text
+
+    # Active/triggered states (TESTING & ARMED) must stay pinned to config/chart_spec.json sr_zones.states
+    test_st = chart_spec.sr_state("testing")
+    arm_res = chart_spec.sr_state("armed_resistance")
+    arm_sup = chart_spec.sr_state("armed_support")
+
+    test_out = _rgb_of(text, r"TestingOutline\(\)\s*const\s*\{[^}]*?return\s+" + _LIT)
+    test_fill = _rgb_of(text, r"TestingFill\(\)\s*const\s*\{[^}]*?return\s+" + _LIT)
+    assert test_out == chart_spec.hex_to_rgb(test_st["color"])
+    assert test_fill == chart_spec.blend_mt5(test_st["color"], test_st["fill_alpha"])
+
+    m_arm_out = re.search(
+        r"ArmedOutline\(int role\)\s*const\s*\{[^}]*?return\s*\(role == SR_ROLE_SUP\) \? " + _LIT + r" : " + _LIT,
+        text, re.S,
+    )
+    assert m_arm_out is not None, "ArmedOutline(int role) not found in SrBoxes.mqh"
+    assert tuple(int(x) for x in m_arm_out.groups()[:3]) == chart_spec.hex_to_rgb(arm_sup["color"])
+    assert tuple(int(x) for x in m_arm_out.groups()[3:]) == chart_spec.hex_to_rgb(arm_res["color"])
+
+    m_arm_fill = re.search(
+        r"ArmedFill\(int role\)\s*const\s*\{[^}]*?return\s*\(role == SR_ROLE_SUP\) \? " + _LIT + r" : " + _LIT,
+        text, re.S,
+    )
+    assert m_arm_fill is not None, "ArmedFill(int role) not found in SrBoxes.mqh"
+    assert tuple(int(x) for x in m_arm_fill.groups()[:3]) == chart_spec.blend_mt5(arm_sup["color"], arm_sup["fill_alpha"])
+    assert tuple(int(x) for x in m_arm_fill.groups()[3:]) == chart_spec.blend_mt5(arm_res["color"], arm_res["fill_alpha"])
+    assert "void RefreshLiveState(" in text
 
 
 def test_mt5_trade_boxes_match_spec():
@@ -106,6 +133,14 @@ def test_spec_structure_and_accessors():
     assert "alpha" not in spec["sr_zones"]
     assert chart_spec.sr_outline() == {
         "fill": False, "width": 1, "style": "dashed"}
+    states = chart_spec.sr_states()
+    assert states["proximity_atr"] == 0.30
+    for key in ("testing", "armed_resistance", "armed_support"):
+        st = chart_spec.sr_state(key)
+        assert len(chart_spec.hex_to_rgb(st["color"])) == 3
+        assert 0.0 < float(st["fill_alpha"]) <= 1.0
+        assert st["width"] >= 2
+        assert st["style"] == "solid"
     for kind in ("entry", "sl", "tp"):
         line = chart_spec.preview_line(kind)
         assert set(line) == {"color", "width", "style"}

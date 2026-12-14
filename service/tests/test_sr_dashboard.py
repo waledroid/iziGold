@@ -55,3 +55,35 @@ def test_overlays_sr_zones_fail_open_when_no_history(tmp_path, monkeypatch):
                                          "candles": [Candle(**r) for r in rows]}
         body = client.get("/api/overlays", params={"strategy": "izi5"}).json()
         assert body["sr_zones"] == []
+
+
+def test_sr_armed_wall_flows_through_heartbeat_and_live_snapshot(tmp_path, monkeypatch):
+    from pathlib import Path
+    from app.miniapp_actions import live_snapshot
+
+    client, main = _client(tmp_path, monkeypatch)
+    with client:
+        resp = client.post("/heartbeat", json={
+            "symbol": "BTCUSD",
+            "equity": 5000.0,
+            "balance": 5000.0,
+            "floating_pl": 12.5,
+            "active_strategy": "iziBit15",
+            "active_regime": "chop_defense",
+            "sr_armed_wall": "H1.R2",
+        })
+        assert resp.status_code == 200
+        state = client.get("/api/state").json()
+        btc_hb = state["heartbeats"]["BTCUSD"]["heartbeat"]
+        assert btc_hb["sr_armed_wall"] == "H1.R2"
+
+        snap = live_snapshot(main.app, symbol="BTCUSD")
+        assert snap["sr_armed_wall"] == "H1.R2"
+
+    static_dir = Path(__file__).resolve().parents[1] / "app" / "static"
+    assert "classifyWallStates" in (static_dir / "chart_shared.js").read_text(encoding="utf-8")
+    assert "classifyWallStates" in (static_dir / "dashboard.js").read_text(encoding="utf-8")
+    assert "sr_armed_wall" in (static_dir / "dashboard.js").read_text(encoding="utf-8")
+    assert "classifyWallStates" in (static_dir / "miniapp.html").read_text(encoding="utf-8")
+    assert "sr_armed_wall" in (static_dir / "miniapp.html").read_text(encoding="utf-8")
+    assert "classifyWallStates" in (static_dir / "reports.html").read_text(encoding="utf-8")

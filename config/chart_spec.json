@@ -22,7 +22,13 @@
   "sr_zones": {
     "support": { "color": "#add8e6" },
     "resistance": { "color": "#fff59d" },
-    "outline": { "fill": false, "width": 1, "style": "dashed" }
+    "outline": { "fill": false, "width": 1, "style": "dashed" },
+    "states": {
+      "proximity_atr": 0.30,
+      "testing": { "color": "#f59e0b", "fill_alpha": 0.14, "width": 2, "style": "solid" },
+      "armed_resistance": { "color": "#ff5722", "fill_alpha": 0.24, "width": 2, "style": "solid" },
+      "armed_support": { "color": "#00e5ff", "fill_alpha": 0.24, "width": 2, "style": "solid" }
+    }
   },
   "trade_boxes": {
     "risk": { "color": "#e74c3c", "alpha": 0.14 },

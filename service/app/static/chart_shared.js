@@ -373,6 +373,150 @@
     return out;
   }
 
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || "").replace("#", "").trim();
+    if (clean.length !== 6) return "rgba(245, 158, 11, " + alpha + ")";
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return "rgba(" + r + ", " + g + ", " + b + ", " + alpha + ")";
+  }
+
+  /**
+   * Estimate SMA(period) ATR from either {h,l,c} or {high,low,close} candle arrays.
+   */
+  function estimateAtr(candles, period = 14) {
+    if (!Array.isArray(candles) || candles.length < 2) return 0;
+    const end = candles.length - 1;
+    const start = Math.max(1, end - period + 1);
+    let sum = 0;
+    let count = 0;
+    for (let i = start; i <= end; i++) {
+      const c = candles[i];
+      const p = candles[i - 1];
+      if (!c || !p) continue;
+      const h = isFiniteNum(c.h) ? c.h : c.high;
+      const l = isFiniteNum(c.l) ? c.l : c.low;
+      const pc = isFiniteNum(p.c) ? p.c : p.close;
+      if (!isFiniteNum(h) || !isFiniteNum(l) || !isFiniteNum(pc)) continue;
+      const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+      if (tr > 0) { sum += tr; count++; }
+    }
+    return count > 0 ? (sum / count) : 0;
+  }
+
+  /**
+   * Classify the 6 canonical S/R walls into live visual states:
+   *   - "armed"   : EA S/R watcher or H4 WAITING_BREAK is actively armed on this wall
+   *   - "testing" : Closest support/resistance wall within proximityAtr (0.30 ATR) or touched by live price
+   *   - "idle"    : Passive reference wall
+   */
+  function classifyWallStates(sixWalls, curPrice, atr, armedWallLabel, chartSpec) {
+    const walls = Array.isArray(sixWalls) ? sixWalls : [];
+    const srSpec = (chartSpec && chartSpec.sr_zones) || {};
+    const stSpec = srSpec.states || {};
+    const proxAtr = isFiniteNum(Number(stSpec.proximity_atr)) ? Number(stSpec.proximity_atr) : 0.30;
+
+    const supIdle = (srSpec.support && srSpec.support.color) || "#add8e6";
+    const resIdle = (srSpec.resistance && srSpec.resistance.color) || "#fff59d";
+
+    const testCfg = stSpec.testing || {};
+    const testClr = testCfg.color || "#f59e0b";
+    const testAlpha = isFiniteNum(Number(testCfg.fill_alpha)) ? Number(testCfg.fill_alpha) : 0.14;
+
+    const armedResCfg = stSpec.armed_resistance || {};
+    const armedResClr = armedResCfg.color || "#ff5722";
+    const armedResAlpha = isFiniteNum(Number(armedResCfg.fill_alpha)) ? Number(armedResCfg.fill_alpha) : 0.24;
+
+    const armedSupCfg = stSpec.armed_support || {};
+    const armedSupClr = armedSupCfg.color || "#00e5ff";
+    const armedSupAlpha = isFiniteNum(Number(armedSupCfg.fill_alpha)) ? Number(armedSupCfg.fill_alpha) : 0.24;
+
+    const armedNorm = String(armedWallLabel || "").trim().toUpperCase();
+    const effAtr = isFiniteNum(atr) && atr > 0 ? atr : 0;
+    const pxOk = isFiniteNum(curPrice) && curPrice > 0;
+
+    let closestRes = -1;
+    let closestSup = -1;
+    let bestResDist = Infinity;
+    let bestSupDist = Infinity;
+    const dists = new Array(walls.length).fill(Infinity);
+
+    for (let i = 0; i < walls.length; i++) {
+      const z = walls[i];
+      if (!z || !pxOk) continue;
+      const lo = Number(z.lo);
+      const hi = Number(z.hi);
+      if (!isFiniteNum(lo) || !isFiniteNum(hi)) continue;
+      let d = 0;
+      if (curPrice < lo) d = lo - curPrice;
+      else if (curPrice > hi) d = curPrice - hi;
+      dists[i] = d;
+      if (z.role === "resistance") {
+        const eligible = curPrice <= hi + proxAtr * effAtr;
+        if (eligible && d < bestResDist) { bestResDist = d; closestRes = i; }
+      } else if (z.role === "support") {
+        const eligible = curPrice >= lo - proxAtr * effAtr;
+        if (eligible && d < bestSupDist) { bestSupDist = d; closestSup = i; }
+      }
+    }
+
+    const out = [];
+    for (let i = 0; i < walls.length; i++) {
+      const z = walls[i];
+      const isRes = z.role === "resistance";
+      const tier = String(z.tier || "M15").toUpperCase();
+      const label = formatWallLabel(z);
+      const labelUp = label.toUpperCase();
+
+      let state = "idle";
+      if (armedNorm && labelUp === armedNorm) {
+        state = "armed";
+      } else if (effAtr > 0 && pxOk && (i === closestRes || i === closestSup) && dists[i] <= proxAtr * effAtr) {
+        state = "testing";
+      }
+
+      let color = isRes ? resIdle : supIdle;
+      let fillRgba = isRes ? "rgba(255, 245, 157, 0.40)" : "rgba(173, 216, 230, 0.40)";
+      let lineWidth = (tier === "H4") ? 2 : 1;
+      let lineStyle = (tier === "M15") ? "dotted" : "solid";
+      let badge = "";
+
+      if (state === "testing") {
+        color = testClr;
+        fillRgba = hexToRgba(testClr, testAlpha);
+        lineWidth = 2;
+        lineStyle = "solid";
+        badge = " ~";
+      } else if (state === "armed") {
+        color = isRes ? armedResClr : armedSupClr;
+        fillRgba = hexToRgba(color, isRes ? armedResAlpha : armedSupAlpha);
+        lineWidth = 2;
+        lineStyle = "solid";
+        badge = " ⚡ARMED";
+      }
+
+      out.push({
+        zone: z,
+        label: label,
+        tier: tier,
+        isRes: isRes,
+        state: state,
+        color: color,
+        fillRgba: fillRgba,
+        lineWidth: lineWidth,
+        lineStyle: lineStyle,
+        badge: badge,
+      });
+    }
+    return out;
+  }
+
+  function wallStateSignature(classified) {
+    if (!Array.isArray(classified) || !classified.length) return "";
+    return classified.map(function (c) { return c.label + ":" + c.state; }).join("|");
+  }
+
   global.IziShared = {
     VolumeProfile: IziVolumeProfile,
     Viewport: IziChartViewport,
@@ -380,5 +524,8 @@
     formatRegimeLabel: formatRegimeLabel,
     formatWallLabel: formatWallLabel,
     selectSixWalls: selectSixWalls,
+    estimateAtr: estimateAtr,
+    classifyWallStates: classifyWallStates,
+    wallStateSignature: wallStateSignature,
   };
 })(window);

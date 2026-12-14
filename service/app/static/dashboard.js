@@ -307,6 +307,11 @@ function updateChartStatusHud(){
     regEl.style.display = regLine ? 'block' : 'none';
   }
   pill.title = regLine ? `${line}\n${regLine}` : line;
+  const nextArmed = (h && h.sr_armed_wall) ? String(h.sr_armed_wall) : '';
+  if(nextArmed !== _lastSrArmedWall){
+    _lastSrArmedWall = nextArmed;
+    refreshSrActiveStates();
+  }
 }
 
 function updateAssetPauseButtons(s){
@@ -1432,6 +1437,7 @@ function initRealtimeStream(){
             close:c.c
           });
           advanceLiveEmas(c.t, c.c);
+          refreshSrActiveStates(c.c);
           requestAnimationFrame(()=>{
             renderSrBoxes();
             if(_lastVpData) renderVolumeProfile(_lastVpData);
@@ -1547,10 +1553,62 @@ function toggleSr(){
   setSrZones(_lastSrZones, _pcData ? _pcData.candles : [], _chartSpec);
 }
 
+let _lastSrArmedWall = '';
+let _srStateSig = '';
+let _activeWallStates = [];
+
+function _applySrPriceLines(classified){
+  clearChartPriceLines(_srLines);
+  classified.forEach(item => {
+    const z = item.zone;
+    const isRes = item.isRes;
+    const edgePrice = isRes ? z.lo : z.hi;
+    const isProj = (z.source === 'projected' || z.touches === 0);
+    const touches = Number.isFinite(z.touches) ? z.touches : 1;
+    const tag = (isProj ? (item.label + '*') : (item.label + '·' + touches)) + item.badge;
+    const lStyle = (item.lineStyle === 'dotted')
+      ? LightweightCharts.LineStyle.Dotted
+      : LightweightCharts.LineStyle.Solid;
+
+    try {
+      _srLines.push(candleSeries.createPriceLine({
+        price: edgePrice,
+        color: item.color,
+        lineWidth: item.lineWidth,
+        lineStyle: lStyle,
+        axisLabelVisible: true,
+        title: tag
+      }));
+    } catch(err){}
+  });
+}
+
+function refreshSrActiveStates(livePrice){
+  if(!_srWanted || !candleSeries || !_activeBattlegroundZones.length) return;
+  const candles = (_pcData && Array.isArray(_pcData.candles)) ? _pcData.candles : [];
+  const px = Number.isFinite(livePrice) && livePrice > 0
+    ? livePrice
+    : (candles.length ? candles[candles.length - 1].c : null);
+  if(!Number.isFinite(px) || px <= 0) return;
+  if(!(window.IziShared && window.IziShared.classifyWallStates)) return;
+  const atr = window.IziShared.estimateAtr ? window.IziShared.estimateAtr(candles) : 0;
+  const classified = window.IziShared.classifyWallStates(
+    _activeBattlegroundZones, px, atr, _lastSrArmedWall, _chartSpec
+  );
+  const sig = window.IziShared.wallStateSignature ? window.IziShared.wallStateSignature(classified) : '';
+  if(sig === _srStateSig) return;
+  _srStateSig = sig;
+  _activeWallStates = classified;
+  _applySrPriceLines(classified);
+  renderSrBoxes();
+}
+
 function setSrZones(zones,candles,chartSpec){
   if(Array.isArray(zones)) _lastSrZones = zones;
   clearChartPriceLines(_srLines);
   _activeBattlegroundZones = [];
+  _activeWallStates = [];
+  _srStateSig = '';
   if(!_srWanted || !candleSeries || !Array.isArray(candles) || !candles.length){
     renderSrBoxes();
     return;
@@ -1569,36 +1627,32 @@ function setSrZones(zones,candles,chartSpec){
 
   _activeBattlegroundZones = battleground;
 
-  // 1. Native Lightweight Charts price line with tier-weighted style matching MT5
-  battleground.forEach(z => {
-    const isRes = z.role === 'resistance';
-    const edgePrice = isRes ? z.lo : z.hi;
-    const clr = isRes ? '#fff59d' : '#add8e6';
-    const tier = String(z.tier || '').toUpperCase();
-    const baseLbl = (window.IziShared && window.IziShared.formatWallLabel)
-      ? window.IziShared.formatWallLabel(z)
-      : ((isRes ? 'R ' : 'S ') + tier);
-    const isProj = (z.source === 'projected' || z.touches === 0);
-    const touches = Number.isFinite(z.touches) ? z.touches : 1;
-    const tag = isProj ? (baseLbl + '*') : (baseLbl + '·' + touches);
-    const lw = (tier === 'H4') ? 2 : 1;
-    const lStyle = (tier === 'M15')
-      ? LightweightCharts.LineStyle.Dotted
-      : LightweightCharts.LineStyle.Solid;
-
-    try {
-      _srLines.push(candleSeries.createPriceLine({
-        price: edgePrice,
-        color: clr,
-        lineWidth: lw,
-        lineStyle: lStyle,
-        axisLabelVisible: true,
-        title: tag
+  const atr = (window.IziShared && window.IziShared.estimateAtr)
+    ? window.IziShared.estimateAtr(candles)
+    : 0;
+  const classified = (window.IziShared && window.IziShared.classifyWallStates)
+    ? window.IziShared.classifyWallStates(battleground, currentPrice, atr, _lastSrArmedWall, chartSpec || _chartSpec)
+    : battleground.map(z => ({
+        zone: z,
+        label: (z.label || ((z.role === 'resistance' ? 'R ' : 'S ') + (z.tier || ''))),
+        tier: String(z.tier || '').toUpperCase(),
+        isRes: z.role === 'resistance',
+        state: 'idle',
+        color: z.role === 'resistance' ? '#fff59d' : '#add8e6',
+        fillRgba: z.role === 'resistance' ? 'rgba(255, 245, 157, 0.40)' : 'rgba(173, 216, 230, 0.40)',
+        lineWidth: String(z.tier || '').toUpperCase() === 'H4' ? 2 : 1,
+        lineStyle: String(z.tier || '').toUpperCase() === 'M15' ? 'dotted' : 'solid',
+        badge: ''
       }));
-    } catch(err){}
-  });
+  _activeWallStates = classified;
+  _srStateSig = (window.IziShared && window.IziShared.wallStateSignature)
+    ? window.IziShared.wallStateSignature(classified)
+    : '';
 
-  // 2. Also trigger canvas ribbon rendering with fallback animation frames
+  // 1. Native Lightweight Charts price line with tier-weighted + active-state style matching MT5
+  _applySrPriceLines(classified);
+
+  // 2. Also trigger canvas ribbon / active-zone fill rendering with fallback animation frames
   renderSrBoxes();
   requestAnimationFrame(() => renderSrBoxes());
   setTimeout(() => renderSrBoxes(), 150);
@@ -1616,7 +1670,7 @@ function renderSrBoxes(){
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, rect.width, rect.height);
 
-  if(!_srWanted || !candleSeries || !chart || !_pcData || !Array.isArray(_pcData.candles) || !_pcData.candles.length || !_activeBattlegroundZones.length){
+  if(!_srWanted || !candleSeries || !chart || !_pcData || !Array.isArray(_pcData.candles) || !_pcData.candles.length || !_activeWallStates.length){
     return;
   }
 
@@ -1632,9 +1686,10 @@ function renderSrBoxes(){
   // Long length extending across the chart towards the price scale
   let xRightEdge = w - 45;
 
-  _activeBattlegroundZones.forEach(z => {
+  _activeWallStates.forEach(item => {
     try {
-      const isRes = z.role === 'resistance';
+      const z = item.zone;
+      const isRes = item.isRes;
       // Anchor at the active barrier edge facing price:
       // Resistance floor (z.lo) or Support ceiling (z.hi)
       const edgePx = isRes ? z.lo : z.hi;
@@ -1650,37 +1705,51 @@ function renderSrBoxes(){
 
       if(xRightEdge <= xLeftEdge) return;
 
-      // Crisp 3px height rectangle
-      const topY = Math.round(yEdge - 1);
-      const boxH = 3;
       const boxW = xRightEdge - xLeftEdge;
-
-      // Colors matching MT5 SrBoxes.mqh: Support = #add8e6 (light blue), Resistance = #fff59d (light yellow)
-      const clr = isRes ? '#fff59d' : '#add8e6';
-      const baseLbl = (window.IziShared && window.IziShared.formatWallLabel)
-        ? window.IziShared.formatWallLabel(z)
-        : ((isRes ? 'R ' : 'S ') + (z.tier || ''));
+      const clr = item.color;
       const isProj = (z.source === 'projected' || z.touches === 0);
       const touches = Number.isFinite(z.touches) ? z.touches : 1;
-      const tag = isProj ? (baseLbl + '*') : (baseLbl + '·' + touches);
+      const tag = (isProj ? (item.label + '*') : (item.label + '·' + touches)) + item.badge;
 
       ctx.save();
-      // Crisp 3px solid filled bar with 1px border
-      ctx.fillStyle = isRes ? 'rgba(255, 245, 157, 0.40)' : 'rgba(173, 216, 230, 0.40)';
-      ctx.strokeStyle = clr;
-      ctx.lineWidth = 1;
-      ctx.fillRect(xLeftEdge, topY, boxW, boxH);
-      ctx.strokeRect(xLeftEdge, topY, boxW, boxH);
+      if(item.state === 'testing' || item.state === 'armed'){
+        // Highlighted full zone body fill + solid 2px outline so user immediately sees active/triggered wall
+        const yHi = candleSeries.priceToCoordinate(z.hi);
+        const yLo = candleSeries.priceToCoordinate(z.lo);
+        const topZ = (yHi != null && yLo != null) ? Math.min(yHi, yLo) : Math.round(yEdge - 4);
+        const hZ = (yHi != null && yLo != null) ? Math.max(6, Math.abs(yLo - yHi)) : 8;
+        ctx.fillStyle = item.fillRgba;
+        ctx.strokeStyle = clr;
+        ctx.lineWidth = (item.state === 'armed') ? 2 : 1.5;
+        ctx.fillRect(xLeftEdge, topZ, boxW, hZ);
+        ctx.strokeRect(xLeftEdge, topZ, boxW, hZ);
 
-      // Label at right edge
-      ctx.font = '10px "JetBrains Mono", monospace';
-      ctx.fillStyle = clr;
-      const textW = ctx.measureText(tag).width;
-      let labelX = xRightEdge - textW - 8;
-      let labelY = isRes ? (topY - 4) : (topY + boxH + 11);
-      labelY = Math.max(12, Math.min(h - 5, labelY));
+        // Bold right-edge active label
+        ctx.font = '700 10.5px "JetBrains Mono", monospace';
+        ctx.fillStyle = clr;
+        const textW = ctx.measureText(tag).width;
+        const labelX = xRightEdge - textW - 8;
+        let labelY = isRes ? (topZ - 4) : (topZ + hZ + 12);
+        labelY = Math.max(12, Math.min(h - 5, labelY));
+        ctx.fillText(tag, labelX, labelY);
+      } else {
+        // Idle wall: crisp 3px solid bar with 1px border (unchanged baseline)
+        const topY = Math.round(yEdge - 1);
+        const boxH = 3;
+        ctx.fillStyle = item.fillRgba;
+        ctx.strokeStyle = clr;
+        ctx.lineWidth = 1;
+        ctx.fillRect(xLeftEdge, topY, boxW, boxH);
+        ctx.strokeRect(xLeftEdge, topY, boxW, boxH);
 
-      ctx.fillText(tag, labelX, labelY);
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.fillStyle = clr;
+        const textW = ctx.measureText(tag).width;
+        const labelX = xRightEdge - textW - 8;
+        let labelY = isRes ? (topY - 4) : (topY + boxH + 11);
+        labelY = Math.max(12, Math.min(h - 5, labelY));
+        ctx.fillText(tag, labelX, labelY);
+      }
       ctx.restore();
     } catch(err){}
   });

@@ -311,14 +311,16 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
         assert reg in ea
 
     # Wave-aware M15 wall threshold wired from JSON -> heartbeat -> ExitManager
-    # Anchored to the start of the ACTUAL current wave (OriginPrice), not prior wave's swing
+    # Anchored to SwingStartPrice() (fallback OriginPrice()) while entry cushion protects early trades
     assert "m_srM15WaveMinAtr" in exit_mgr
+    assert "m_waveInfo.SwingStartPrice()" in exit_mgr
     assert "m_waveInfo.OriginPrice()" in exit_mgr
     assert "g_exitMgr.SetSrM15WaveMinAtr(" in ea
     assert "g_ui.LastSrM15WaveMinAtr()" in ea
-    # chop_defense uses tighter range-defense M15 wall thresholds (1.00 wave / 0.50 entry / 1.25 fallback / 0.25-0.20 retrace)
+    # chop_defense uses tighter range-defense M15 + H1 wall thresholds (1.00 wave / 0.50 entry & H1 / 1.25 fallback / 0.25-0.20 retrace)
     assert "m_chopDefense ? 1.00 : m_srM15WaveMinAtr" in exit_mgr
     assert "m_chopDefense ? 0.50 : 0.75" in exit_mgr
+    assert "double effH1MinProfitAtr = m_chopDefense ? 0.50 : 0.75;" in exit_mgr
     assert "m_chopDefense ? 1.25 : m_srM15ExtMinAtr" in exit_mgr
     assert "m_chopDefense ? 0.25 : 0.35" in exit_mgr
     assert "m_chopDefense ? 0.20 : 0.30" in exit_mgr
@@ -348,6 +350,13 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
     assert "oldestOpenPx + (e1 - oldestOpenPx) / 3.0" in pyr_mod
     assert 'PeelNewestAdd("VP LOW energy peel", true)' in pyr_mgr
     assert "if(onlyIfProfitable && pl <= 0.0)" in tm_src
+    # CloseAll / close helpers verify TRADE_RETCODE_DONE so [market closed] never emits phantom DB closes
+    assert "bool CloseFilled(bool ok)" in tm_src
+    assert "TRADE_RETCODE_MARKET_CLOSED" in tm_src
+    # BTC < 0.15 dead 3-wave chop box defers into WAITING_BREAK on priorChopBoxHigh/Low instead of hard-skipping
+    assert "priorChopBoxHigh" in wave_info and "priorChopBoxLow" in wave_info
+    assert 'm_waitReason     = "CHOP_BOX";' in dec_mgr
+    assert "w.priorChopBoxHigh" in dec_mgr and "w.priorChopBoxLow" in dec_mgr
     assert "ClampToVolume(0.04)" in tm_src and "ClampToVolume(0.03)" in tm_src
     # Stage 4.2 Same-Wave Pullback Re-Entry capped strictly at 2.0 ATR full-wave travel,
     # and Stage 3 stretch deferral (>= 3.2 ATR from turning point) anchors Stage 4.2's

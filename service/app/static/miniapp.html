@@ -1749,10 +1749,75 @@ body {
     srLines = [];
   }
 
+  var _lastSrArmedWall = "";
+  var _srStateSig = "";
+  var _activeSixWalls = [];
+  var _activeSrWallStates = [];
+
+  function _applySrPriceLines(classified) {
+    clearSrOutlines();
+    classified.forEach(function (item) {
+      var z = item.zone;
+      var edgePrice = item.isRes ? z.lo : z.hi;
+      var isProj = (z.source === "projected" || z.touches === 0);
+      var tag = (isProj ? (item.label + "*") : item.label) + item.badge;
+      var lStyle = (item.lineStyle === "dotted")
+        ? LightweightCharts.LineStyle.Dotted
+        : LightweightCharts.LineStyle.Solid;
+      try {
+        srLines.push(series.createPriceLine({
+          price: edgePrice,
+          color: item.color,
+          lineWidth: item.lineWidth,
+          lineStyle: lStyle,
+          axisLabelVisible: true,
+          title: tag
+        }));
+      } catch (e) {}
+    });
+  }
+
+  function _getLiveAtr(rows) {
+    if (Array.isArray(rows) && rows.length) {
+      var lastB = rows[rows.length - 1];
+      var ind = lastB && _lastIndByTime ? _lastIndByTime[lastB.time] : null;
+      if (ind && isNumeric(ind.atr) && ind.atr > 0) return ind.atr;
+    }
+    return (window.IziShared && window.IziShared.estimateAtr)
+      ? window.IziShared.estimateAtr(rows || _lastCandles)
+      : 0;
+  }
+
+  function refreshSrActiveStates(livePrice) {
+    if (!_srWanted || !series || !_activeSixWalls.length) return;
+    var rows = _lastCandles || [];
+    var px = isNumeric(livePrice) && livePrice > 0
+      ? livePrice
+      : (rows.length && isNumeric(rows[rows.length - 1].close) ? rows[rows.length - 1].close : null);
+    if (!isNumeric(px) || px <= 0) return;
+    if (!(window.IziShared && window.IziShared.classifyWallStates)) return;
+    var atr = _getLiveAtr(rows);
+    var classified = window.IziShared.classifyWallStates(
+      _activeSixWalls, px, atr, _lastSrArmedWall, currentChart
+    );
+    var sig = window.IziShared.wallStateSignature ? window.IziShared.wallStateSignature(classified) : "";
+    if (sig === _srStateSig) return;
+    _srStateSig = sig;
+    _activeSrWallStates = classified;
+    _applySrPriceLines(classified);
+    try { renderRiskRewardTool(); } catch (e) {}
+  }
+
   function setSrZones(zones, rows, chartSpec) {
     _lastSrZones = zones;
     clearSrOutlines();
-    if (!_srWanted || !series || !Array.isArray(rows) || !rows.length) return;
+    _activeSixWalls = [];
+    _activeSrWallStates = [];
+    _srStateSig = "";
+    if (!_srWanted || !series || !Array.isArray(rows) || !rows.length) {
+      try { renderRiskRewardTool(); } catch (e) {}
+      return;
+    }
     var lo = Infinity, hi = -Infinity;
     for (var i = 0; i < rows.length; i++) {
       if (!rows[i] || !isNumeric(rows[i].low) || !isNumeric(rows[i].high)) continue;
@@ -1761,40 +1826,64 @@ body {
     }
     if (!isFinite(lo) || !isFinite(hi) || hi <= lo) return;
     var curPrice = isNumeric(rows[rows.length - 1].close) ? rows[rows.length - 1].close : (lo + hi) / 2;
-    var pad = (hi - lo) * 0.05;
 
     // Always render all 6 canonical walls (H4.R3, H1.R2, M15.R1, M15.S1, H1.S2, H4.S3)
     // matching MT5 CSrBoxes and localhost:9000 Webapp.
     var sixWalls = (window.IziShared && window.IziShared.selectSixWalls)
       ? window.IziShared.selectSixWalls(zones, curPrice)
       : [];
+    _activeSixWalls = sixWalls;
 
-    sixWalls.forEach(function (z) {
-      if (!z) return;
-      var isRes = z.role === "resistance";
-      var edgePrice = isRes ? z.lo : z.hi;
-      var color = isRes ? "#fff59d" : "#add8e6";
-      var tier = String(z.tier || "M15").toUpperCase();
-      var baseLbl = (window.IziShared && window.IziShared.formatWallLabel)
-        ? window.IziShared.formatWallLabel(z)
-        : ((isRes ? "R " : "S ") + tier);
-      var isProj = (z.source === "projected" || z.touches === 0);
-      var tag = isProj ? (baseLbl + "*") : baseLbl;
-      var lw = (tier === "H4") ? 2 : 1;
-      var lStyle = (tier === "M15")
-        ? LightweightCharts.LineStyle.Dotted
-        : LightweightCharts.LineStyle.Solid;
+    var atr = _getLiveAtr(rows);
+    var classified = (window.IziShared && window.IziShared.classifyWallStates)
+      ? window.IziShared.classifyWallStates(sixWalls, curPrice, atr, _lastSrArmedWall, chartSpec || currentChart)
+      : sixWalls.map(function (z) {
+          var isRes = z.role === "resistance";
+          var tier = String(z.tier || "M15").toUpperCase();
+          return {
+            zone: z,
+            label: (z.label || ((isRes ? "R " : "S ") + tier)),
+            tier: tier,
+            isRes: isRes,
+            state: "idle",
+            color: isRes ? "#fff59d" : "#add8e6",
+            fillRgba: isRes ? "rgba(255, 245, 157, 0.20)" : "rgba(173, 216, 230, 0.20)",
+            lineWidth: (tier === "H4") ? 2 : 1,
+            lineStyle: (tier === "M15") ? "dotted" : "solid",
+            badge: ""
+          };
+        });
+    _activeSrWallStates = classified;
+    _srStateSig = (window.IziShared && window.IziShared.wallStateSignature)
+      ? window.IziShared.wallStateSignature(classified)
+      : "";
+    _applySrPriceLines(classified);
+    try { renderRiskRewardTool(); } catch (e) {}
+  }
+
+  function _drawActiveSrZones(ctx, w, h) {
+    if (!_srWanted || !series || !chart || !_activeSrWallStates.length) return;
+    var xRight = Math.max(60, w - 58);
+    for (var i = 0; i < _activeSrWallStates.length; i++) {
+      var item = _activeSrWallStates[i];
+      if (!item || (item.state !== "testing" && item.state !== "armed")) continue;
+      var z = item.zone;
       try {
-        srLines.push(series.createPriceLine({
-          price: edgePrice,
-          color: color,
-          lineWidth: lw,
-          lineStyle: lStyle,
-          axisLabelVisible: true,
-          title: tag
-        }));
+        var yHi = series.priceToCoordinate(z.hi);
+        var yLo = series.priceToCoordinate(z.lo);
+        if (yHi == null || yLo == null) continue;
+        var topY = Math.min(yHi, yLo);
+        var boxH = Math.max(6, Math.abs(yLo - yHi));
+        if (topY + boxH < 0 || topY > h) continue;
+        ctx.save();
+        ctx.fillStyle = item.fillRgba;
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = (item.state === "armed") ? 2 : 1.5;
+        ctx.fillRect(2, topY, xRight - 2, boxH);
+        ctx.strokeRect(2, topY, xRight - 2, boxH);
+        ctx.restore();
       } catch (e) {}
-    });
+    }
   }
 
   function clearLines() {
@@ -2001,10 +2090,15 @@ body {
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, rect.width, rect.height);
 
-    if (!_rrWanted || _historyMode === "off" || !series || !chart) return;
+    if (!series || !chart) return;
 
     var w = rect.width;
     var h = rect.height;
+
+    // 0. Always paint active/triggered S/R wall zone highlights even if R/R boxes are off
+    _drawActiveSrZones(ctx, w, h);
+
+    if (!_rrWanted || _historyMode === "off") return;
 
     // 1. Always render historical deals first (R/R Tool or Line mode)
     _drawHistoricalDeals(ctx, w, h);
@@ -2617,7 +2711,9 @@ body {
           activeRegime: String(data.active_regime || ""),
           windowOpen: data.window_open
         };
+        _lastSrArmedWall = String(data.sr_armed_wall || "");
         _updateFormingCandle(data.bar || null, data.price);
+        refreshSrActiveStates(data.price);
         renderPositions(data.positions || []);
         updateMt5Hud();
         renderChartTelemetry(_hoveredTime);

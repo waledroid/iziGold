@@ -155,8 +155,10 @@ private:
       m_lastHistWaveId = wid;
       m_state.priorChopRatio = 1.0;
       m_state.priorWaveCount = 0;
-      m_state.priorChopProbe = false;
-      m_state.priorChopDead  = false;
+      m_state.priorChopProbe   = false;
+      m_state.priorChopDead    = false;
+      m_state.priorChopBoxHigh = 0.0;
+      m_state.priorChopBoxLow  = 0.0;
 
       bool        hasPrevLive = (m_historyCount > 0 && m_history[0].waveId > 0);
       SWaveRecord prevLive    = m_history[0];
@@ -387,6 +389,10 @@ private:
                          + (m_history[2].highPrice - m_history[2].lowPrice);
          if(sumRange > 0.0)
             m_state.priorChopRatio = MathAbs(m_history[0].endPrice - m_history[2].originPrice) / sumRange;
+         m_state.priorChopBoxHigh = MathMax(m_history[0].highPrice,
+                                            MathMax(m_history[1].highPrice, m_history[2].highPrice));
+         m_state.priorChopBoxLow  = MathMin(m_history[0].lowPrice,
+                                            MathMin(m_history[1].lowPrice, m_history[2].lowPrice));
          m_state.priorChopProbe = (m_state.priorChopRatio < m_chopProbeThresh);
          bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
          m_state.priorChopDead  = (isBtc && m_state.priorChopRatio < m_btcDeadChopThresh);
@@ -497,6 +503,8 @@ public:
    int                ConfluenceScore() const    { return m_state.confluenceScore; }
    bool               IsPriorChopProbe() const   { return m_state.priorChopProbe; }
    bool               IsPriorChopDead() const    { return m_state.priorChopDead; }
+   double             PriorChopBoxHigh() const   { return m_state.priorChopBoxHigh; }
+   double             PriorChopBoxLow() const    { return m_state.priorChopBoxLow; }
    bool               IsMaeInvalidated() const   { return m_state.maeInvalidated; }
    double             PriorChopRatio() const     { return m_state.priorChopRatio; }
    double             MaxWaveMaeAtr() const      { return m_maxWaveMaeAtr; }

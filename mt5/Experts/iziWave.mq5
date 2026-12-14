@@ -508,6 +508,20 @@ void CheckContinuousEntry()
 
    UpdateWaveInfo(atrVal, false);
    g_decision.TryContinuousEntries(ctx, active, atrVal, FixedLots, (int)g_entryMode);
+
+   ENUM_SIGNAL reSig = SIGNAL_NONE;
+   string reKind = "", reReason = "";
+   long reWaveId = 0;
+   if(g_decision.ConsumeReentryRefusal(reSig, reKind, reWaveId, reReason))
+     {
+      g_visuals.SetGateStatus(reReason, true);
+      RenderVisuals(false);
+      string emptyIds[]; ENUM_SIGNAL emptySigs[];
+      AiResponse reResp;
+      g_api.Analyze(reSig, active.Id(), emptyIds, emptySigs, reResp,
+                    g_barSprMin, g_barSprAvg, g_barSprMax, g_risk.NewsBlackout(),
+                    reReason, reKind, reWaveId, g_waveInfo.PhaseTag());
+     }
   }
 
 void FlattenBeforeBreak()
@@ -677,7 +691,7 @@ int OnInit()
    g_pyramidMgr.Configure(&g_trades, &g_risk, &g_srZones, SrTiers, SrPyramidRoomAtr);
    g_regimeMgr.Configure(&g_trades, &g_entryPipeline);
    g_visuals.Configure(&g_trades, &g_risk, &g_hud, &g_tradeBoxes, &g_volumeProfile, &g_entryPipeline,
-                       ShowWindowLines, ShowVolumeProfile, ShowVpRails, MaxSpreadAtrRatio);
+                       ShowWindowLines, ShowVolumeProfile, ShowVpRails, MaxSpreadAtrRatio, &g_srBoxes);
 
    g_bus.Register(&g_decision);
    g_bus.Register(&g_exitMgr);
@@ -865,7 +879,7 @@ void OnTimer()
                                   g_news.UpcomingJson(), NewsBlackoutMin,
                                   g_waveInfo.PhaseTag(), g_visuals.GateStatus(),
                                   g_visuals.GateBlocked(), g_visuals.VpEnergyTag(),
-                                  g_regimeMgr.ActiveRegime());
+                                  g_regimeMgr.ActiveRegime(), g_visuals.SrArmedWall());
 
    g_risk.ApplyRuntimeConfig(runtimeRiskPct, runtimeMaxDdPct,
                              runtimeWinStart, runtimeWinEnd, runtimeMaxExpoMin);
@@ -1192,15 +1206,19 @@ void ProcessBar(bool isColdStart = false)
       return;
      }
    AiResponse r;
+   long curWaveId = (active != NULL) ? active.WaveId() : 0;
+   string curPhase = g_waveInfo.PhaseTag();
+   string curKind  = (refusalReason != "") ? "flip" : "";
    bool ok = g_api.Analyze(reportSig, active.Id(), shadowIds, shadowSigs, r,
-                           g_barSprMin, g_barSprAvg, g_barSprMax, g_risk.NewsBlackout(), refusalReason);
+                           g_barSprMin, g_barSprAvg, g_barSprMax, g_risk.NewsBlackout(),
+                           refusalReason, curKind, curWaveId, curPhase);
    if(sig == SIGNAL_NONE && refusalReason == "") return;
    if(refusalReason != "")
      {
       g_visuals.SetGateStatus(refusalReason, true);
       RenderVisuals(false);
-      string refReport = StringFormat("🚫 %s %s REFUSED: %s\n%s",
-                                      _Symbol, SignalToString(reportSig), refusalReason,
+      string refReport = StringFormat("🚫 %s %s REFUSED [Flip | Wave #%I64d]: %s\n%s",
+                                      _Symbol, SignalToString(reportSig), curWaveId, refusalReason,
                                       g_sm.BuildReport(reportSig, r, ok));
       Print("iziWave: " + refReport);
       g_alerts.Draw(reportSig, refReport, true);

@@ -14,18 +14,44 @@
 
 #define XAU_SR_PREFIX "xau_sr_"
 
+enum ENUM_SR_WALL_STATE
+  {
+   SR_WALL_IDLE    = 0,
+   SR_WALL_TESTING = 1,
+   SR_WALL_ARMED   = 2
+  };
+
+struct SDrawnSrWall
+  {
+   string   name;
+   string   tier;
+   string   label;
+   int      role;
+   double   boxLo;
+   double   boxHi;
+   double   edge;
+   datetime startT;
+   datetime rightT;
+   int      touches;
+   bool     projected;
+  };
+
 class CSrBoxes
   {
 private:
-   CSrZoneSet *m_zones;
-   bool        m_show;
-   bool        m_nearestOnly;
-   int         m_maxSpanBars;
-   double      m_maxVisualHeightPts;
-   int         m_drawnVersion;
-   datetime    m_rightEdge;
-   double      m_placedLblPrices[16];
-   int         m_placedLblCount;
+   CSrZoneSet  *m_zones;
+   bool         m_show;
+   bool         m_nearestOnly;
+   int          m_maxSpanBars;
+   double       m_maxVisualHeightPts;
+   int          m_drawnVersion;
+   datetime     m_rightEdge;
+   double       m_placedLblPrices[16];
+   int          m_placedLblCount;
+   SDrawnSrWall m_drawnWalls[16];
+   int          m_drawnWallCount;
+   string       m_lastStateKey;
+   string       m_lastArmedLabel;
 
    color Outline(int role) const
      {
@@ -33,6 +59,30 @@ private:
       // enforced by test_chart_spec.py. Support #add8e6, resistance #fff59d.
       // Outline-only zones use one border colour per role, with no fill.
       return (role == SR_ROLE_SUP) ? C'173,216,230' : C'255,245,157';
+     }
+
+   color TestingOutline() const
+     {
+      // Pinned to config/chart_spec.json sr_zones.states.testing.color (#f59e0b)
+      return C'245,158,11';
+     }
+
+   color TestingFill() const
+     {
+      // Pre-blended blend_mt5(#f59e0b, 0.14) against #131722
+      return C'51,42,31';
+     }
+
+   color ArmedOutline(int role) const
+     {
+      // Pinned to config/chart_spec.json sr_zones.states.armed_support (#00e5ff) / armed_resistance (#ff5722)
+      return (role == SR_ROLE_SUP) ? C'0,229,255' : C'255,87,34';
+     }
+
+   color ArmedFill(int role) const
+     {
+      // Pre-blended blend_mt5(color, 0.24) against #131722
+      return (role == SR_ROLE_SUP) ? C'14,72,87' : C'76,38,34';
      }
 
    string Name(string tier, int role, datetime born) const
@@ -132,11 +182,9 @@ private:
         }
 
       // 3. Compact anti-overlap canonical 6-wall tag (H4.R3, H1.R2, M15.R1, M15.S1, H1.S2, H4.S3)
-      double dist = (z.role == SR_ROLE_RES) ? MathMax(0.0, boxLo - curPrice) : MathMax(0.0, curPrice - boxHi);
-      bool nearWall = (approxAtr > 0.0 && curPrice > 0.0 && dist <= 0.35 * approxAtr);
       string baseLbl = (z.label != "") ? z.label : SrWallLabel(tier, z.role);
       string touchSfx = z.projected ? "*" : StringFormat("·%d", z.touches);
-      string tag = StringFormat(" %s%s%s", baseLbl, touchSfx, (nearWall ? " !" : ""));
+      string tag = StringFormat(" %s%s", baseLbl, touchSfx);
 
       double minGap = (approxAtr > 0.0) ? (0.35 * approxAtr) : 0.0;
       double lblPrice = ResolveLabelPrice(edge, z.role, minGap);
@@ -146,13 +194,106 @@ private:
       if(ObjectCreate(0, lbl, OBJ_TEXT, 0, rightT, lblPrice))
         {
          ObjectSetString(0, lbl, OBJPROP_TEXT, tag);
-         ObjectSetInteger(0, lbl, OBJPROP_COLOR, nearWall ? C'251,191,36' : clr);
+         ObjectSetInteger(0, lbl, OBJPROP_COLOR, clr);
          ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, 7);
          ObjectSetString(0, lbl, OBJPROP_FONT, "Consolas");
          ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, (z.role == SR_ROLE_RES ? ANCHOR_LEFT_LOWER : ANCHOR_LEFT_UPPER));
          ObjectSetInteger(0, lbl, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, lbl, OBJPROP_HIDDEN, true);
          ObjectSetInteger(0, lbl, OBJPROP_BACK, false);
+        }
+
+      if(m_drawnWallCount < 16)
+        {
+         m_drawnWalls[m_drawnWallCount].name      = name;
+         m_drawnWalls[m_drawnWallCount].tier      = tier;
+         m_drawnWalls[m_drawnWallCount].label     = baseLbl;
+         m_drawnWalls[m_drawnWallCount].role      = z.role;
+         m_drawnWalls[m_drawnWallCount].boxLo     = boxLo;
+         m_drawnWalls[m_drawnWallCount].boxHi     = boxHi;
+         m_drawnWalls[m_drawnWallCount].edge      = edge;
+         m_drawnWalls[m_drawnWallCount].startT    = startT;
+         m_drawnWalls[m_drawnWallCount].rightT    = rightT;
+         m_drawnWalls[m_drawnWallCount].touches   = z.touches;
+         m_drawnWalls[m_drawnWallCount].projected = z.projected;
+         m_drawnWallCount++;
+        }
+     }
+
+   void ApplyWallState(const SDrawnSrWall &w, ENUM_SR_WALL_STATE st)
+     {
+      color idleClr = Outline(w.role);
+      int idleW = (w.tier == "H4") ? 2 : 1;
+      ENUM_LINE_STYLE idleStyle = (w.tier == "M15") ? STYLE_DOT : STYLE_SOLID;
+
+      string lineName   = w.name + "_ribbon";
+      string boxName    = w.name + "_box";
+      string borderName = w.name + "_border";
+      string lblName    = w.name + "_lbl";
+      string touchSfx   = w.projected ? "*" : StringFormat("·%d", w.touches);
+
+      if(st == SR_WALL_IDLE)
+        {
+         ObjectDelete(0, borderName);
+         if(ObjectFind(0, lineName) >= 0)
+           {
+            ObjectSetInteger(0, lineName, OBJPROP_COLOR, idleClr);
+            ObjectSetInteger(0, lineName, OBJPROP_WIDTH, idleW);
+            ObjectSetInteger(0, lineName, OBJPROP_STYLE, idleStyle);
+           }
+         if(ObjectFind(0, boxName) >= 0)
+           {
+            ObjectSetInteger(0, boxName, OBJPROP_COLOR, idleClr);
+            ObjectSetInteger(0, boxName, OBJPROP_FILL, false);
+            ObjectSetInteger(0, boxName, OBJPROP_STYLE, STYLE_DASH);
+            ObjectSetInteger(0, boxName, OBJPROP_WIDTH, 1);
+           }
+         if(ObjectFind(0, lblName) >= 0)
+           {
+            ObjectSetString(0, lblName, OBJPROP_TEXT, StringFormat(" %s%s", w.label, touchSfx));
+            ObjectSetInteger(0, lblName, OBJPROP_COLOR, idleClr);
+            ObjectSetInteger(0, lblName, OBJPROP_FONTSIZE, 7);
+           }
+         return;
+        }
+
+      color accentClr = (st == SR_WALL_ARMED) ? ArmedOutline(w.role) : TestingOutline();
+      color fillClr   = (st == SR_WALL_ARMED) ? ArmedFill(w.role)    : TestingFill();
+      string suffix   = (st == SR_WALL_ARMED) ? " *ARMED"            : " ~";
+
+      if(ObjectFind(0, lineName) >= 0)
+        {
+         ObjectSetInteger(0, lineName, OBJPROP_COLOR, accentClr);
+         ObjectSetInteger(0, lineName, OBJPROP_WIDTH, 2);
+         ObjectSetInteger(0, lineName, OBJPROP_STYLE, STYLE_SOLID);
+        }
+      if(ObjectFind(0, boxName) >= 0)
+        {
+         ObjectSetInteger(0, boxName, OBJPROP_COLOR, fillClr);
+         ObjectSetInteger(0, boxName, OBJPROP_FILL, true);
+         ObjectSetInteger(0, boxName, OBJPROP_STYLE, STYLE_SOLID);
+         ObjectSetInteger(0, boxName, OBJPROP_WIDTH, 1);
+         ObjectSetInteger(0, boxName, OBJPROP_BACK, true);
+        }
+      if(w.boxHi > w.boxLo)
+        {
+         if(ObjectFind(0, borderName) < 0)
+           {
+            ObjectCreate(0, borderName, OBJ_RECTANGLE, 0, w.startT, w.boxHi, w.rightT, w.boxLo);
+            ObjectSetInteger(0, borderName, OBJPROP_SELECTABLE, false);
+            ObjectSetInteger(0, borderName, OBJPROP_HIDDEN, true);
+            ObjectSetInteger(0, borderName, OBJPROP_BACK, true);
+           }
+         ObjectSetInteger(0, borderName, OBJPROP_COLOR, accentClr);
+         ObjectSetInteger(0, borderName, OBJPROP_FILL, false);
+         ObjectSetInteger(0, borderName, OBJPROP_STYLE, STYLE_SOLID);
+         ObjectSetInteger(0, borderName, OBJPROP_WIDTH, 2);
+        }
+      if(ObjectFind(0, lblName) >= 0)
+        {
+         ObjectSetString(0, lblName, OBJPROP_TEXT, StringFormat(" %s%s%s", w.label, touchSfx, suffix));
+         ObjectSetInteger(0, lblName, OBJPROP_COLOR, accentClr);
+         ObjectSetInteger(0, lblName, OBJPROP_FONTSIZE, 8);
         }
      }
 
@@ -178,7 +319,10 @@ public:
        m_maxVisualHeightPts(3.0),
        m_drawnVersion(-1),
        m_rightEdge(0),
-       m_placedLblCount(0)
+       m_placedLblCount(0),
+       m_drawnWallCount(0),
+       m_lastStateKey(""),
+       m_lastArmedLabel("")
      {}
 
    void Init(CSrZoneSet *zones, bool show, bool nearestOnly = true, int maxSpanBars = 160, double maxVisualHeightPts = 3.0)
@@ -191,7 +335,65 @@ public:
       m_drawnVersion       = -1;
       m_rightEdge          = 0;
       m_placedLblCount     = 0;
+      m_drawnWallCount     = 0;
+      m_lastStateKey       = "";
+      m_lastArmedLabel     = "";
       if(!m_show) Clear();
+     }
+
+   // Fast zero-flicker mid-bar state refresh (called every ~1s by VisualsModule).
+   // Highlights the closest support/resistance wall when price enters <= 0.30 ATR (TESTING)
+   // and elevates any wall actively armed by the EA's S/R watcher or H4 WAITING_BREAK (ARMED).
+   void RefreshLiveState(double curPrice, double atrVal, string armedLabel = "")
+     {
+      if(!m_show || m_drawnWallCount <= 0) return;
+      if(curPrice <= 0.0) curPrice = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      if(curPrice <= 0.0) curPrice = iClose(_Symbol, PERIOD_CURRENT, 0);
+      double effAtr = (atrVal > 0.0) ? atrVal : EstimateChartAtr();
+      m_lastArmedLabel = armedLabel;
+
+      int closestRes = -1, closestSup = -1;
+      double bestResDist = 1e18, bestSupDist = 1e18;
+      double dists[16];
+      for(int i = 0; i < m_drawnWallCount; i++)
+        {
+         double lo = m_drawnWalls[i].boxLo;
+         double hi = m_drawnWalls[i].boxHi;
+         double d = 0.0;
+         if(curPrice < lo)      d = lo - curPrice;
+         else if(curPrice > hi) d = curPrice - hi;
+         dists[i] = d;
+         if(m_drawnWalls[i].role == SR_ROLE_RES)
+           {
+            bool eligible = (curPrice <= hi + 0.30 * effAtr);
+            if(eligible && d < bestResDist) { bestResDist = d; closestRes = i; }
+           }
+         else
+           {
+            bool eligible = (curPrice >= lo - 0.30 * effAtr);
+            if(eligible && d < bestSupDist) { bestSupDist = d; closestSup = i; }
+           }
+        }
+
+      ENUM_SR_WALL_STATE states[16];
+      string key = armedLabel + "|";
+      for(int i = 0; i < m_drawnWallCount; i++)
+        {
+         ENUM_SR_WALL_STATE st = SR_WALL_IDLE;
+         if(armedLabel != "" && m_drawnWalls[i].label == armedLabel)
+            st = SR_WALL_ARMED;
+         else if(effAtr > 0.0 && (i == closestRes || i == closestSup) && dists[i] <= 0.30 * effAtr)
+            st = SR_WALL_TESTING;
+         states[i] = st;
+         key += (string)(int)st;
+        }
+
+      if(key == m_lastStateKey) return;
+      m_lastStateKey = key;
+
+      for(int i = 0; i < m_drawnWallCount; i++)
+         ApplyWallState(m_drawnWalls[i], states[i]);
+      ChartRedraw();
      }
 
    // Call once per closed TRADE-TF bar (after CSrZoneSet.Update()).
@@ -203,6 +405,8 @@ public:
       if(m_zones.Version() == m_drawnVersion && now == m_rightEdge) return;
       ObjectsDeleteAll(0, XAU_SR_PREFIX);
       m_placedLblCount = 0;
+      m_drawnWallCount = 0;
+      m_lastStateKey   = "";
 
       double curPrice = SymbolInfoDouble(_Symbol, SYMBOL_BID);
       if(curPrice <= 0) curPrice = iClose(_Symbol, PERIOD_CURRENT, 0);
@@ -239,6 +443,7 @@ public:
 
       m_drawnVersion = m_zones.Version();
       m_rightEdge = now;
+      RefreshLiveState(curPrice, approxAtr, m_lastArmedLabel);
       ChartRedraw();
      }
 
@@ -248,6 +453,8 @@ public:
       m_drawnVersion = -1;
       m_rightEdge = 0;
       m_placedLblCount = 0;
+      m_drawnWallCount = 0;
+      m_lastStateKey = "";
      }
   };
 #endif

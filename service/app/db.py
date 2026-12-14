@@ -4,7 +4,6 @@ import threading
 import time
 
 from app.repos.agent import AgentRepoMixin
-from app.repos.backtest import BacktestRepoMixin
 from app.repos.base import row_to_dict
 from app.repos.candles import CandleRepoMixin
 from app.repos.kv_profile import KvProfileRepoMixin, PROFILE_FIELDS, profile_completion
@@ -105,16 +104,6 @@ _CANDLES_SCHEMA = """CREATE TABLE IF NOT EXISTS candles (
   o REAL NOT NULL, h REAL NOT NULL, l REAL NOT NULL, c REAL NOT NULL,
   v REAL DEFAULT 0,
   PRIMARY KEY (symbol, timeframe, bar_time)
-)"""
-
-_BACKTEST_SCHEMA = """CREATE TABLE IF NOT EXISTS backtest_runs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  created_ts INTEGER NOT NULL,
-  params_json TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'running',
-  error TEXT,
-  stats_json TEXT,
-  report_path TEXT
 )"""
 
 _AI_GRADES_SCHEMA = """CREATE TABLE IF NOT EXISTS ai_grades (
@@ -265,7 +254,6 @@ class SignalDb(
     CandleRepoMixin,
     KvProfileRepoMixin,
     AgentRepoMixin,
-    BacktestRepoMixin,
 ):
     def __init__(self, path: str):
         raw_conn = sqlite3.connect(path, check_same_thread=False)
@@ -285,7 +273,6 @@ class SignalDb(
         self.conn.execute(_SPREAD_SCHEMA)
         self.conn.execute(_PROPOSALS_SCHEMA)
         self.conn.execute(_CANDLES_SCHEMA)
-        self.conn.execute(_BACKTEST_SCHEMA)
         self.conn.execute(_AI_GRADES_SCHEMA)
         self.conn.execute(_AGENT_ACTIONS_SCHEMA)
         self.conn.execute(_AGENT_LESSONS_SCHEMA)

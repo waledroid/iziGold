@@ -45,6 +45,26 @@ private:
    // to the rejected flip entry price (originPrice) instead of swingStartPrice.
    long             m_stretchDeferWaveId;
 
+   // Deduplicated per-wave Stage 4 re-entry refusal queue (prevents tick-by-tick Telegram spam)
+   ENUM_SIGNAL      m_pendReSig;
+   string           m_pendReKind;
+   long             m_pendReWaveId;
+   string           m_pendReReason;
+   string           m_lastReRefusalKey;
+
+   void RecordReentryRefusal(ENUM_SIGNAL sig, string kind, long waveId, string reason)
+     {
+      if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return;
+      if(reason == "") return;
+      string key = StringFormat("%I64d|%s|%s", waveId, kind, reason);
+      if(key == m_lastReRefusalKey) return;
+      m_lastReRefusalKey = key;
+      m_pendReSig    = sig;
+      m_pendReKind   = kind;
+      m_pendReWaveId = waveId;
+      m_pendReReason = reason;
+     }
+
    string KeyPrefix() const
      {
       return "XAU_WE_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol + "_";
@@ -146,7 +166,12 @@ public:
         m_waitingBreak(false),
         m_waitBreakLevel(0.0),
         m_waitReason(""),
-        m_stretchDeferWaveId(0)
+        m_stretchDeferWaveId(0),
+        m_pendReSig(SIGNAL_NONE),
+        m_pendReKind(""),
+        m_pendReWaveId(0),
+        m_pendReReason(""),
+        m_lastReRefusalKey("")
      {}
 
    void Configure(CWaveInfoModule *waveMut, CTradeManager *trades, CRiskManager *risk,
@@ -169,6 +194,20 @@ public:
    bool   IsWaitingBreak() const        { return m_waitingBreak; }
    double WaitBreakLevel() const        { return m_waitBreakLevel; }
    string WaitReason() const            { return m_waitReason; }
+
+   bool ConsumeReentryRefusal(ENUM_SIGNAL &outSig, string &outKind, long &outWaveId, string &outReason)
+     {
+      if(m_pendReSig == SIGNAL_NONE || m_pendReReason == "") return false;
+      outSig    = m_pendReSig;
+      outKind   = m_pendReKind;
+      outWaveId = m_pendReWaveId;
+      outReason = m_pendReReason;
+      m_pendReSig    = SIGNAL_NONE;
+      m_pendReKind   = "";
+      m_pendReWaveId = 0;
+      m_pendReReason = "";
+      return true;
+     }
    void   ClearWait()                   { ClearWaitInternal(); }
    bool   IsStretchDeferred(long wid) const { return (wid > 0 && m_stretchDeferWaveId == wid); }
    double MaxInceptionStretchAtr() const    { return m_maxInceptionStretchAtr; }
@@ -230,6 +269,7 @@ public:
       if(evt.type == EVT_WAVE_BORN)
         {
          m_waitWaveId = evt.waveId;
+         m_lastReRefusalKey = "";
          if(m_waitingBreak) ClearWaitInternal();
          if(m_stretchDeferWaveId != evt.waveId) ClearStretchDeferInternal();
         }
@@ -263,9 +303,28 @@ public:
         }
       if(w.priorChopDead)
         {
-         outWhy = StringFormat("BTC dead 3-wave chop box (chopRatio=%.2f < %.2f)",
-                               w.priorChopRatio, m_waveInfo.BtcDeadChopThresh());
-         return false;
+         double breakLvl = (sig == SIGNAL_BUY) ? w.priorChopBoxHigh : w.priorChopBoxLow;
+         bool alreadyBroke = (breakLvl > 0.0) &&
+                             ((sig == SIGNAL_BUY) ? (entryPx > breakLvl) : (entryPx < breakLvl));
+         if(!alreadyBroke)
+           {
+            if(breakLvl <= 0.0)
+              {
+               double buf = (atrVal > 0.0) ? (0.30 * atrVal) : (10.0 * _Point);
+               breakLvl = (sig == SIGNAL_BUY) ? (entryPx + buf) : (entryPx - buf);
+              }
+            m_waitWaveId     = w.waveId;
+            m_waitingBreak   = true;
+            m_waitBreakLevel = breakLvl;
+            m_waitReason     = "CHOP_BOX";
+            PersistWait();
+            outWhy = StringFormat("BTC dead 3-wave chop box (chopRatio=%.2f < %.2f) — WAITING_BREAK %s %.2f",
+                                  w.priorChopRatio, m_waveInfo.BtcDeadChopThresh(),
+                                  (sig == SIGNAL_BUY ? ">" : "<"), breakLvl);
+            if(m_bus != NULL)
+               m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, breakLvl, "CHOP_BOX", outWhy);
+            return false;
+           }
         }
       if(w.barsAlive > 2)
         {
@@ -530,6 +589,10 @@ public:
                   return true;
                  }
               }
+            else
+              {
+               RecordReentryRefusal(wbSig, "reentry_wait_break", active.WaveId(), "Stage 7 VP (" + vpWhy + ")");
+              }
            }
         }
 
@@ -544,9 +607,11 @@ public:
          if(!EvaluateSizingAndVpGuard(sig, vpPx, adxNow, true, false, effVpE, effScale, effAllowPyr, vpWhy))
            {
             active.MarkVpDeferred(sig);
+            string blkMsg = "Stage 7 VP (" + vpWhy + ")";
+            RecordReentryRefusal(sig, "reentry_sr_clear", active.WaveId(), blkMsg);
             PrintFormat("iziWave: 🚫 S/R clearance %s hard-blocked by Stage 7 VP: %s", SignalToString(sig), vpWhy);
             if(m_bus != NULL)
-               m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, sig, active.WaveId(), vpPx, 0.0, "VP", "Stage 7 VP (" + vpWhy + ")");
+               m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, sig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
             return false;
            }
          if(m_trades.OnSignal(sig, atrVal, ctx.stopPrice, true, fixedLots,
@@ -578,9 +643,11 @@ public:
             double effScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
             if(!EvaluateSizingAndVpGuard(reSig, vpPx, adxNow, true, false, effVpE, effScale, effAllowPyr, vpWhy))
               {
+               string blkMsg = "Stage 7 VP (" + vpWhy + ")";
+               RecordReentryRefusal(reSig, "reentry_sr_breakout", active.WaveId(), blkMsg);
                PrintFormat("iziWave: 🚫 S/R breakout re-entry %s hard-blocked by Stage 7 VP: %s", SignalToString(reSig), vpWhy);
                if(m_bus != NULL)
-                  m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, reSig, active.WaveId(), vpPx, 0.0, "VP", "Stage 7 VP (" + vpWhy + ")");
+                  m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, reSig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
                return false;
               }
             if(m_trades.OnSignal(reSig, atrVal, reSl, true, fixedLots,
@@ -606,9 +673,17 @@ public:
          swGateWhy);
       // Bypass prior-wave exit cooldown when entering the first pullback of a stretch-deferred wave
       datetime effLastExit = isStretchDeferredWave ? 0 : m_trades.LastExitTime();
-      ENUM_SIGNAL trendSig = allowPullback
-                             ? m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit)
-                             : SIGNAL_NONE;
+      ENUM_SIGNAL trendSig = SIGNAL_NONE;
+      if(allowPullback)
+        {
+         trendSig = m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit);
+        }
+      else if(swGateWhy != "" && StringFind(swGateWhy, "waiting next closed bar") < 0)
+        {
+         ENUM_SIGNAL blockedSwSig = m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit);
+         if(blockedSwSig == SIGNAL_BUY || blockedSwSig == SIGNAL_SELL)
+            RecordReentryRefusal(blockedSwSig, "reentry_pullback", active.WaveId(), swGateWhy);
+        }
       if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)
         {
          double vpPx = (trendSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
@@ -624,9 +699,11 @@ public:
          double reScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
          if(!EvaluateSizingAndVpGuard(trendSig, vpPx, adxNow, true, h4WallProbe, effVpE, reScale, effAllowPyr, vpWhy))
            {
+            string blkMsg = "Stage 7 VP (" + vpWhy + ")";
+            RecordReentryRefusal(trendSig, "reentry_pullback", active.WaveId(), blkMsg);
             PrintFormat("iziWave: 🚫 Same-wave re-entry %s hard-blocked by Stage 7 VP: %s", SignalToString(trendSig), vpWhy);
             if(m_bus != NULL)
-               m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, trendSig, active.WaveId(), vpPx, 0.0, "VP", "Stage 7 VP (" + vpWhy + ")");
+               m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, trendSig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
             return false;
            }
          if(isStretchDeferredWave)

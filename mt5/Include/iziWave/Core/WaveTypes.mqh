@@ -140,7 +140,9 @@ struct SWaveState
    double             priorChopRatio;   // |net move across last 3 completed waves| / sum(wave ranges)
    int                priorWaveCount;   // completed prior waves found in lookback (0..5)
    bool               priorChopProbe;   // priorWaveCount >= 3 && priorChopRatio < 0.25 -> 0.65x probe + lock adds
-   bool               priorChopDead;    // BTC only: priorWaveCount >= 3 && priorChopRatio < 0.15 -> skip inception
+   bool               priorChopDead;    // BTC only: priorWaveCount >= 3 && priorChopRatio < 0.15 -> defer into WAITING_BREAK on 3-wave box
+   double             priorChopBoxHigh; // highest high across the last 3 completed waves
+   double             priorChopBoxLow;  // lowest low across the last 3 completed waves
 
    // 7. Authoritative Phase & Category
    ENUM_WAVE_PHASE    phase;
@@ -201,6 +203,8 @@ struct SWaveState
       priorWaveCount     = 0;
       priorChopProbe     = false;
       priorChopDead      = false;
+      priorChopBoxHigh   = 0.0;
+      priorChopBoxLow    = 0.0;
       phase              = WAVE_PHASE_NONE;
       category           = WAVE_CAT_UNKNOWN;
      }

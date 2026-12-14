@@ -123,25 +123,52 @@ def format_report(req, resp) -> str:
     return f"{head}\n\n{format_kv_table(pairs, 'Metric', 'Value')}"
 
 
+_ENTRY_KIND_LABELS = {
+    "flip": "Flip",
+    "flip_catchup": "Flip · Catch-up",
+    "reentry": "Re-Entry",
+    "reentry_pullback": "Re-Entry · Pullback",
+    "reentry_sr_clear": "Re-Entry · S/R Clear",
+    "reentry_sr_breakout": "Re-Entry · S/R Breakout",
+    "reentry_wait_break": "Re-Entry · Wait Break",
+}
+
+
+def format_entry_kind(entry_kind: str = "", refusal_reason: str = "") -> str:
+    raw = str(entry_kind or "").strip().lower()
+    if raw in _ENTRY_KIND_LABELS:
+        return _ENTRY_KIND_LABELS[raw]
+    if raw:
+        return raw.replace("_", " ").title()
+    rl = str(refusal_reason or "").lower()
+    if any(k in rl for k in ("re-entry", "reentry", "pullback", "breakout", "clearance", "waiting_break")):
+        return "Re-Entry"
+    return "Flip"
+
+
 def format_refused_signal(req, resp, refusal_reason: str) -> str:
     sym = getattr(req, "symbol", "XAUUSD")
     badge = get_asset(sym).badge
     tf = getattr(req, "timeframe", "M15")
     sig = getattr(req, "signal", "BUY")
-    strat = getattr(req, "strategy_id", "izi")
     price = req.candles[-1].c if req.candles else 0.0
 
-    if getattr(resp, "grade_pending", False):
-        ai = "grading…"
-    else:
-        ai = (f"{resp.direction} {resp.confidence:.0%}"
-              if resp.ai_available else "AI unavailable ❌")
+    entry_kind = getattr(req, "entry_kind", "") or ""
+    wave_id = int(getattr(req, "wave_id", 0) or 0)
+    wave_phase = str(getattr(req, "wave_phase", "") or "").strip()
+    kind_lbl = format_entry_kind(entry_kind, refusal_reason)
 
     refusal_text = refusal_reason
     if "outside trading window" in refusal_reason.lower():
         refusal_text = "Outside trading window (22-04 server)"
 
-    return f"⛔ Order REFUSED: {badge} {sym} {tf} {sig} @ {price:.2f} — {refusal_text}"
+    header = f"⛔ Order REFUSED [{kind_lbl}]: {badge} {sym} {tf} {sig} @ {price:.2f}"
+    if wave_id > 0:
+        phase_sfx = f" ({wave_phase})" if wave_phase else ""
+        return f"{header}\n🌊 Wave #{wave_id}{phase_sfx} — {refusal_text}"
+    if wave_phase:
+        return f"{header}\n🌊 Wave ({wave_phase}) — {refusal_text}"
+    return f"{header} — {refusal_text}"
 
 
 def format_proposal(kind, direction, price, resp, symbol: str = "XAUUSD") -> str:

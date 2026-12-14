@@ -34,6 +34,14 @@ private:
    double            m_maxSpreadAtrRatio;
    bool              m_enableSrExit;
    string            m_srExitOverride;
+   datetime          m_lastCloseFailLog;
+
+   bool CloseFilled(bool ok)
+     {
+      if(!ok) return false;
+      uint rc = m_trade.ResultRetcode();
+      return (rc == TRADE_RETCODE_DONE || rc == TRADE_RETCODE_DONE_PARTIAL);
+     }
 
    string CycleKey()             { return "XAU_CYCLE_BAL_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string PeakKey()              { return "XAU_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
@@ -212,6 +220,7 @@ public:
       m_maxSpreadAtrRatio = 0.15;
       m_enableSrExit = true;
       m_srExitOverride = "";
+      m_lastCloseFailLog = 0;
      }
 
    void SetModuleBus(CModuleBus *bus) { m_bus = bus; }
@@ -325,7 +334,7 @@ public:
    bool CloseTicket(ulong tk)
      {
       if(tk <= 0) return false;
-      bool ok = m_trade.PositionClose(tk);
+      bool ok = CloseFilled(m_trade.PositionClose(tk));
       if(ok && CountOwn() == 0)
          RecordExitTime();
       return ok;
@@ -343,6 +352,21 @@ public:
      {
       if(waveId <= 0) return false;
       return ((long)GlobalVariableGet(LastStoppedWaveKey()) == waveId);
+     }
+
+   // Returns the canonical 6-wall label (e.g. "H4.R3", "H1.R2", "M15.S1") currently armed
+   // by the live ExitRide S/R watcher for an open basket, or "" when no watcher is armed.
+   string ActiveSrWatcherLabel()
+     {
+      long ptype = OwnType();
+      if(ptype < 0) return "";
+      bool isBuy = (ptype == POSITION_TYPE_BUY);
+      double srArmed = GlobalVariableGet(SrWatcherArmedKey());
+      if(srArmed >= 3.5) return isBuy ? "H4.R3" : "H4.S3";
+      if(srArmed >= 2.5) return isBuy ? "H1.R2" : "H1.S2";
+      double m15Armed = GlobalVariableGet(SrM15WatcherArmedKey());
+      if(m15Armed >= 0.5) return isBuy ? "M15.R1" : "M15.S1";
+      return "";
      }
 
    bool MoveStopsTight(string &detail)
@@ -439,9 +463,9 @@ public:
          double vol = PositionGetDouble(POSITION_VOLUME);
          double halfVol = ClampToVolume(vol * 0.5);
          if(halfVol > 0 && halfVol < vol)
-           { if(m_trade.PositionClosePartial(tk, halfVol)) closed++; }
+           { if(CloseFilled(m_trade.PositionClosePartial(tk, halfVol))) closed++; }
          else if(vol > 0)
-           { if(m_trade.PositionClose(tk)) closed++; }
+           { if(CloseFilled(m_trade.PositionClose(tk))) closed++; }
         }
       if(closed > 0) { detail = StringFormat("closed 50%% on %d legs", closed); return true; }
       detail = "could not partial close";
@@ -478,49 +502,91 @@ public:
    void CloseAll(string reason)
      {
       long ptype = OwnType();
-      double totalLots = 0;
-      double basketProfit = BasketProfit();
       string entryModeStr = CurrentEntryModeStr();
-      for(int i = PositionsTotal() - 1; i >= 0; i--)
-         if(PositionGetTicket(i) > 0 && PositionGetInteger(POSITION_MAGIC) == m_magic &&
-            PositionGetString(POSITION_SYMBOL) == _Symbol)
-            totalLots += PositionGetDouble(POSITION_VOLUME);
+      int attempted = 0;
+      int closedCount = 0;
+      double closedLots = 0.0;
+      double closedProfit = 0.0;
+      uint lastRetcode = 0;
+      string lastRetDesc = "";
 
       for(int i = PositionsTotal() - 1; i >= 0; i--)
         {
          ulong tk = PositionGetTicket(i);
          if(tk > 0 && PositionGetInteger(POSITION_MAGIC) == m_magic &&
             PositionGetString(POSITION_SYMBOL) == _Symbol)
-            m_trade.PositionClose(tk);
+           {
+            attempted++;
+            double vol   = PositionGetDouble(POSITION_VOLUME);
+            double legPl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+            if(CloseFilled(m_trade.PositionClose(tk)))
+              {
+               closedCount++;
+               closedLots   += vol;
+               closedProfit += legPl;
+              }
+            else
+              {
+               lastRetcode = m_trade.ResultRetcode();
+               lastRetDesc = m_trade.ResultRetcodeDescription();
+              }
+           }
         }
-      GlobalVariableSet(PeakKey(), 0);
-      GlobalVariableSet(TrailBarKey(), 0);
-      GlobalVariableSet(BarPeakKey(), 0);
-      GlobalVariableSet(RetraceBarKey(), 0);
-      GlobalVariableSet(PeakAdvanceKey(), 0);
-      GlobalVariableSet(LastEntryPriceKey(), 0);
-      GlobalVariableSet(BreakevenLockedKey(), 0);
-      GlobalVariableSet(Add1TicketKey(), 0);
-      GlobalVariableSet(Add1EntryKey(), 0);
-      GlobalVariableSet(Add1FiredKey(), 0);
-      GlobalVariableSet(Add2TicketKey(), 0);
-      GlobalVariableSet(Add2EntryKey(), 0);
-      GlobalVariableSet(Add2FiredKey(), 0);
-      m_lastEntryPrice = 0.0;
-      RecordExitTime();
-      Print("TradeManager: closed all (", reason, ")");
 
-      if(ptype != -1)
+      int remaining = CountOwn();
+      if(attempted > 0 && closedCount == 0 && remaining > 0)
+        {
+         datetime nowT = TimeCurrent();
+         if(lastRetcode != TRADE_RETCODE_MARKET_CLOSED || (nowT - m_lastCloseFailLog) >= 60)
+           {
+            m_lastCloseFailLog = nowT;
+            PrintFormat("TradeManager: CloseAll failed (0/%d closed, retcode=%u %s) — keeping basket state (%s)",
+                        attempted, lastRetcode, lastRetDesc, reason);
+           }
+         return;
+        }
+
+      if(remaining == 0)
+        {
+         GlobalVariableSet(PeakKey(), 0);
+         GlobalVariableSet(TrailBarKey(), 0);
+         GlobalVariableSet(BarPeakKey(), 0);
+         GlobalVariableSet(RetraceBarKey(), 0);
+         GlobalVariableSet(PeakAdvanceKey(), 0);
+         GlobalVariableSet(LastEntryPriceKey(), 0);
+         GlobalVariableSet(BreakevenLockedKey(), 0);
+         GlobalVariableSet(Add1TicketKey(), 0);
+         GlobalVariableSet(Add1EntryKey(), 0);
+         GlobalVariableSet(Add1FiredKey(), 0);
+         GlobalVariableSet(Add2TicketKey(), 0);
+         GlobalVariableSet(Add2EntryKey(), 0);
+         GlobalVariableSet(Add2FiredKey(), 0);
+         m_lastEntryPrice = 0.0;
+         m_lastCloseFailLog = 0;
+         if(closedCount > 0)
+           {
+            RecordExitTime();
+            Print("TradeManager: closed all (", reason, ")");
+           }
+        }
+      else
+        {
+         PrintFormat("TradeManager: partial CloseAll (%d/%d closed, %d remaining, retcode=%u %s) — (%s)",
+                     closedCount, attempted, remaining, lastRetcode, lastRetDesc, reason);
+        }
+
+      if(ptype != -1 && closedCount > 0)
         {
          ENUM_SIGNAL sdir = (ptype == POSITION_TYPE_BUY) ? SIGNAL_BUY : SIGNAL_SELL;
          string dir = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
          double price = (ptype == POSITION_TYPE_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
                                                      : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+         bool isFinal = (remaining == 0);
          if(m_sink != NULL)
-            m_sink.OnTradeEvent("close", dir, totalLots, price, 0.0, reason, 0, basketProfit, 0.0,
-                                true, entryModeStr);
-         if(m_bus != NULL)
-            m_bus.EmitSimple(EVT_TRADE_CLOSED, "trade_manager", sdir, ActiveWaveId(), price, basketProfit, "CLOSE_ALL", reason);
+            m_sink.OnTradeEvent("close", dir, closedLots, price, 0.0, reason, 0, closedProfit, 0.0,
+                                isFinal, entryModeStr);
+         if(isFinal && m_bus != NULL)
+            m_bus.EmitSimple(EVT_TRADE_CLOSED, "trade_manager", sdir, ActiveWaveId(), price, closedProfit, "CLOSE_ALL", reason);
         }
      }
 
@@ -541,7 +607,7 @@ public:
            {
             double v = PositionGetDouble(POSITION_VOLUME);
             double legPl = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-            if(m_trade.PositionClose(tk))
+            if(CloseFilled(m_trade.PositionClose(tk)))
               {
                closed++;
                if(m_sink != NULL)
@@ -593,7 +659,7 @@ public:
       double pl  = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
       if(onlyIfProfitable && pl <= 0.0)
          return false;
-      if(m_trade.PositionClose(targetTk))
+      if(CloseFilled(m_trade.PositionClose(targetTk)))
         {
          long dealTk = (long)m_trade.ResultDeal();
          GlobalVariableSet(clearKey, 0);

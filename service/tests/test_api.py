@@ -239,6 +239,56 @@ def test_analyze_refused_signal_stores_refusal_and_reports(client, analyze_paylo
     assert app.state.db.pending_proposal() is None
 
 
+def test_wave_based_refusal_flip_vs_reentry_and_dedup(client, analyze_payload):
+    """Wave-based refusals distinguish Flip vs Re-Entry with Wave #id + phase
+    and deduplicate identical per-wave Telegram alerts."""
+    app = client.app
+    sent_msgs = []
+
+    class DummyTg:
+        def send_message(self, text, reply_markup=None):
+            sent_msgs.append(text)
+            return 100 + len(sent_msgs)
+        def send_message_to(self, chat_id, text, reply_markup=None):
+            return 200
+
+    app.state.telegram = DummyTg()
+
+    flip_payload = {
+        **analyze_payload,
+        "symbol": "BTCUSD",
+        "timeframe": "M15",
+        "signal": "SELL",
+        "strategy_id": "iziBit15",
+        "refusal_reason": "BTC dead 3-wave chop box (chopRatio=0.04 < 0.15)",
+        "entry_kind": "flip",
+        "wave_id": 1797205500,
+        "wave_phase": "INC",
+    }
+    assert client.post("/analyze", json=flip_payload).status_code == 200
+    # Identical retry on the same wave must be deduplicated on Telegram
+    assert client.post("/analyze", json=flip_payload).status_code == 200
+    assert len(sent_msgs) == 1
+    assert "Order REFUSED [Flip]" in sent_msgs[0]
+    assert "Wave #1797205500 (INC)" in sent_msgs[0]
+
+    # A Re-Entry refusal on the SAME wave is a distinct entry_kind -> must notify
+    reentry_payload = {
+        **flip_payload,
+        "entry_kind": "reentry_pullback",
+        "wave_phase": "PULLBACK",
+        "refusal_reason": "Stage 7 VP (LOW energy)",
+    }
+    assert client.post("/analyze", json=reentry_payload).status_code == 200
+    assert len(sent_msgs) == 2
+    assert "Order REFUSED [Re-Entry · Pullback]" in sent_msgs[1]
+    assert "Wave #1797205500 (PULLBACK)" in sent_msgs[1]
+
+    # DB signals row carries the [Re-Entry · Pullback | Wave #...] prefix
+    latest = client.get("/api/signals").json()["signals"][0]
+    assert "[Re-Entry · Pullback | Wave #1797205500]" in latest["refusal_reason"]
+
+
 def test_api_state_exposes_per_asset_pause_and_handles_namespace_positions(client):
     """Regression: /api/state must expose entries_paused_xau/btc and never 500
     if a SimpleNamespace position lands in latest_heartbeats."""

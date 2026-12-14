@@ -9,6 +9,7 @@
 #include <iziWave/RiskManager.mqh>
 #include <iziWave/ChartHud.mqh>
 #include <iziWave/TradeBoxes.mqh>
+#include <iziWave/SrBoxes.mqh>
 #include <iziWave/VolumeProfile.mqh>
 #include <iziWave/EntryPipeline/EntryPipeline.mqh>
 
@@ -19,6 +20,7 @@ private:
    CRiskManager   *m_risk;
    CChartHud      *m_hud;
    CTradeBoxes    *m_tradeBoxes;
+   CSrBoxes       *m_srBoxes;
    CVolumeProfile *m_vp;
    CEntryPipeline *m_pipeline;
 
@@ -31,6 +33,7 @@ private:
    bool            m_gateBlocked;
    string          m_vpEnergyTag;
    string          m_activeRegime;
+   string          m_srArmedWall;
    datetime        m_lastWinDrawBar;
    datetime        m_lastVpDrawnBar;
    ulong           m_lastVisualMs;
@@ -91,6 +94,7 @@ public:
         m_risk(NULL),
         m_hud(NULL),
         m_tradeBoxes(NULL),
+        m_srBoxes(NULL),
         m_vp(NULL),
         m_pipeline(NULL),
         m_showWindowLines(true),
@@ -101,6 +105,7 @@ public:
         m_gateBlocked(false),
         m_vpEnergyTag(""),
         m_activeRegime("hybrid_runner"),
+        m_srArmedWall(""),
         m_lastWinDrawBar(0),
         m_lastVpDrawnBar(0),
         m_lastVisualMs(0)
@@ -109,12 +114,13 @@ public:
    void Configure(CTradeManager *trades, CRiskManager *risk, CChartHud *hud,
                   CTradeBoxes *tradeBoxes, CVolumeProfile *vp, CEntryPipeline *pipeline,
                   bool showWindowLines, bool showVolumeProfile, bool showVpRails,
-                  double maxSpreadAtrRatio)
+                  double maxSpreadAtrRatio, CSrBoxes *srBoxes = NULL)
      {
       m_trades            = trades;
       m_risk              = risk;
       m_hud               = hud;
       m_tradeBoxes        = tradeBoxes;
+      m_srBoxes           = srBoxes;
       m_vp                = vp;
       m_pipeline          = pipeline;
       m_showWindowLines   = showWindowLines;
@@ -128,6 +134,7 @@ public:
    bool   GateBlocked() const                        { return m_gateBlocked; }
    string VpEnergyTag() const                        { return m_vpEnergyTag; }
    string ActiveRegime() const                       { return m_activeRegime; }
+   string SrArmedWall() const                        { return m_srArmedWall; }
 
    // Subscribed to sibling module events (automatically syncs HUD gate status & regime!)
    virtual void OnEvent(const SModuleEvent &evt) override
@@ -234,6 +241,22 @@ public:
               }
             m_tradeBoxes.OnTickUpdate(liveSl, basketPnl, basketR);
            }
+        }
+
+      // 3b. Live S/R wall active/triggered highlighting (mid-bar, zero flicker)
+      string srArmed = m_trades.ActiveSrWatcherLabel();
+      if(srArmed == "" && openCount == 0 && m_waveInfo != NULL)
+        {
+         SWaveState ws = m_waveInfo.State();
+         if(ws.waitingBreak && ws.waitReason == "H4")
+            srArmed = (ws.dir == SIGNAL_BUY) ? "H4.R3" : ((ws.dir == SIGNAL_SELL) ? "H4.S3" : "");
+        }
+      m_srArmedWall = srArmed;
+      if(m_srBoxes != NULL)
+        {
+         double livePx = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+         if(livePx <= 0.0) livePx = iClose(_Symbol, PERIOD_CURRENT, 0);
+         m_srBoxes.RefreshLiveState(livePx, atrVal, srArmed);
         }
 
       // 4. Compact institutional top-left HUD
