@@ -11,6 +11,7 @@
 #define IZIWAVE_MODULE_DECISION_MANAGER_MQH
 
 #include <iziWave/Core/WaveInfoModule.mqh>
+#include <iziWave/Modules/FibEngineModule.mqh>
 #include <iziWave/TradeManager.mqh>
 #include <iziWave/RiskManager.mqh>
 #include <iziWave/SrZones.mqh>
@@ -20,6 +21,7 @@ class CDecisionManager : public IIziModule
   {
 private:
    CWaveInfoModule *m_waveMut;       // Non-const handle strictly for SyncWaitOverlay()
+   CFibEngineModule *m_fibEngine;
    CTradeManager   *m_trades;
    CRiskManager    *m_risk;
    CSrZoneSet      *m_srZones;
@@ -44,6 +46,7 @@ private:
    // Stage 3 defers the market fill and Stage 4.2 anchors its 2.0 ATR pullback chase cap
    // to the rejected flip entry price (originPrice) instead of swingStartPrice.
    long             m_stretchDeferWaveId;
+   long             m_fibProbeWaveId;
 
    // Deduplicated per-wave Stage 4 re-entry refusal queue (prevents tick-by-tick Telegram spam)
    ENUM_SIGNAL      m_pendReSig;
@@ -73,6 +76,7 @@ private:
    string WaitActiveKey()       const { return KeyPrefix() + "WACT"; }
    string WaitLevelKey()        const { return KeyPrefix() + "WLVL"; }
    string StretchDeferWaveKey() const { return KeyPrefix() + "SDWID"; }
+   string FibProbeWaveKey()     const { return KeyPrefix() + "FPWID"; }
 
    void PersistStretchDefer()
      {
@@ -109,6 +113,8 @@ private:
         }
       if((long)GlobalVariableGet(StretchDeferWaveKey()) == wid)
          m_stretchDeferWaveId = wid;
+      if((long)GlobalVariableGet(FibProbeWaveKey()) == wid)
+         m_fibProbeWaveId = wid;
      }
 
    void ClearWaitInternal()
@@ -141,10 +147,10 @@ private:
       outAllowPyr = chopProbe ? false : vpAllowPyr;
       outScale    = (chopProbe || extraProbe) ? MathMin(vpScale, 0.65) : vpScale;
 
-      if(!isReentry && m_waveInfo != NULL && m_pipeline.m_stage8.UseFlipRetraceSizing())
+      if(!isReentry && m_fibEngine != NULL && m_pipeline.m_stage8.UseFlipRetraceSizing())
         {
          double fibSc = 1.0; bool fibLockPyr = false; string fibTag = "";
-         m_pipeline.m_stage8.EvaluateFlipSizing(m_waveInfo.State(), fibSc, fibLockPyr, fibTag);
+         m_pipeline.m_stage8.EvaluateFlipSizing(m_fibEngine.State(), fibSc, fibLockPyr, fibTag);
          if(fibSc < outScale) outScale = fibSc;
          if(fibLockPyr)       outAllowPyr = false;
          if(fibTag != "")
@@ -162,6 +168,7 @@ public:
    CDecisionManager()
       : IIziModule("decision_manager", true),
         m_waveMut(NULL),
+        m_fibEngine(NULL),
         m_trades(NULL),
         m_risk(NULL),
         m_srZones(NULL),
@@ -178,6 +185,7 @@ public:
         m_waitBreakLevel(0.0),
         m_waitReason(""),
         m_stretchDeferWaveId(0),
+        m_fibProbeWaveId(0),
         m_pendReSig(SIGNAL_NONE),
         m_pendReKind(""),
         m_pendReWaveId(0),
@@ -188,9 +196,11 @@ public:
    void Configure(CWaveInfoModule *waveMut, CTradeManager *trades, CRiskManager *risk,
                   CSrZoneSet *srZones, CEntryPipeline *pipeline,
                   double extremeHvnCap = 2.50, double maxChaseAtr = 2.00,
-                  double srRoomAtr = 0.30, string srTiers = "H4,H1", bool srEnforceEntry = true)
+                  double srRoomAtr = 0.30, string srTiers = "H4,H1", bool srEnforceEntry = true,
+                  CFibEngineModule *fibEngine = NULL)
      {
       m_waveMut        = waveMut;
+      m_fibEngine      = fibEngine;
       m_trades         = trades;
       m_risk           = risk;
       m_srZones        = srZones;
@@ -494,10 +504,10 @@ public:
          outWhy = StringFormat("extreme HVN shelf (%.2fx)", w.vpDensity);
          return false;
         }
-      if(m_pipeline != NULL && m_pipeline.m_stage8.UsePullbackGolden())
+      if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePullbackGolden())
         {
          string fibWhy = "";
-         if(!m_pipeline.m_stage8.EvaluatePullbackGoldenZone(w, fibWhy))
+         if(!m_pipeline.m_stage8.EvaluatePullbackGoldenZone(m_fibEngine.State(), fibWhy))
            {
             outWhy = fibWhy;
             return false;
@@ -694,9 +704,36 @@ public:
       // Bypass prior-wave exit cooldown when entering the first pullback of a stretch-deferred wave
       datetime effLastExit = isStretchDeferredWave ? 0 : m_trades.LastExitTime();
       ENUM_SIGNAL trendSig = SIGNAL_NONE;
+      bool isFibGoldenProbe = false;
       if(allowPullback)
         {
          trendSig = m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit);
+         // Stage 8 Real-Time Golden Pocket (38.2%-61.8%) Wick-Rejection Probe Trigger:
+         // fires on its own alongside EMA21/S/R, strictly at PROBE size first (0.65x) & max 1x/wave.
+         if(trendSig == SIGNAL_NONE && m_fibEngine != NULL && m_waveInfo != NULL &&
+            m_pipeline.m_stage4.m_sameWave.IsEnabled() && m_pipeline.m_stage8.UsePullbackGolden())
+           {
+            SWaveState wGp = m_waveInfo.State();
+            bool capOk = (!m_pipeline.m_stage4.m_sameWave.m_capLimit.IsEnabled()) ||
+                         (wGp.waveId > 0 && m_fibProbeWaveId != wGp.waveId);
+            bool emaOk = (!m_pipeline.m_stage4.m_sameWave.m_ema55Hold.IsEnabled()) || wGp.ema55Aligned;
+            int barSec = PeriodSeconds(_Period);
+            if(barSec <= 0) barSec = 900;
+            bool coolOk = (!m_pipeline.m_stage4.m_sameWave.m_cooldown.IsEnabled()) ||
+                          (effLastExit <= 0) || ((TimeCurrent() - effLastExit) >= barSec);
+            string fibTrigReason = "";
+            if(capOk && emaOk && coolOk && wGp.barsAlive >= 1 &&
+               (wGp.dir == SIGNAL_BUY || wGp.dir == SIGNAL_SELL) &&
+               m_pipeline.m_stage8.HasGoldenPocketProbeTrigger(m_fibEngine.State(), fibTrigReason))
+              {
+               trendSig         = wGp.dir;
+               isFibGoldenProbe = true;
+               ctx.signal       = trendSig;
+               ctx.stopPrice    = active.StopPrice(trendSig);
+               ctx.useFixedLots = (ctx.entryMode == 1);
+               ctx.entryReason  = fibTrigReason;
+              }
+           }
         }
       else if(swGateWhy != "" && StringFind(swGateWhy, "waiting next closed bar") < 0)
         {
@@ -717,7 +754,7 @@ public:
            }
          ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
          double reScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
-         if(!EvaluateSizingAndVpGuard(trendSig, vpPx, adxNow, true, h4WallProbe, effVpE, reScale, effAllowPyr, vpWhy))
+         if(!EvaluateSizingAndVpGuard(trendSig, vpPx, adxNow, true, (h4WallProbe || isFibGoldenProbe), effVpE, reScale, effAllowPyr, vpWhy))
            {
             string blkMsg = "Stage 7 VP (" + vpWhy + ")";
             RecordReentryRefusal(trendSig, "reentry_pullback", active.WaveId(), blkMsg);
@@ -731,6 +768,11 @@ public:
          if(m_trades.OnSignal(trendSig, atrVal, ctx.stopPrice, (entryMode == 1), fixedLots,
                               false, entryMode, 1.0, 0.0, ctx.entryReason, true, reScale))
            {
+            if(isFibGoldenProbe)
+              {
+               m_fibProbeWaveId = active.WaveId();
+               GlobalVariableSet(FibProbeWaveKey(), (double)m_fibProbeWaveId);
+              }
             m_trades.SetActiveWave(active.WaveId());
             ClearStretchDeferInternal();
             PrintFormat("iziWave: 🚀 %s: Opened %s (scale=%.2fx, VP=%s%s) on wave #%I64d at %.2f (SL=%.2f)",

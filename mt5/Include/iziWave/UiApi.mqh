@@ -186,7 +186,7 @@ public:
                         string wavePhase = "", string gateStatus = "",
                         bool gateBlocked = false, string vpEnergy = "",
                         string activeRegime = "", string srArmedWall = "",
-                        string fibState = "")
+                        string fibState = "", string fibLevelsJson = "")
      {
       // Forming (bar 0) OHLC for the service's /chart real-time render.
       // Zeros on CopyRates failure -- the service treats 0 as "no forming
@@ -233,6 +233,8 @@ public:
                      ",\"active_regime\":\"" + JsonEscape(activeRegime) + "\"" +
                      ",\"sr_armed_wall\":\"" + JsonEscape(srArmedWall) + "\"" +
                      ",\"fib_state\":\"" + JsonEscape(fibState) + "\"";
+      if(fibLevelsJson != "")
+         json += ",\"fib_levels\":" + fibLevelsJson;
       // Upcoming high-impact USD events (NewsGuard.UpcomingJson) + blackout
       // radius, for /news and the pre-blackout heads-up. Omitted entirely
       // when the guard is off/empty-handed — pydantic defaults cover it.

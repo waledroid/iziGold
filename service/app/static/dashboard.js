@@ -165,6 +165,7 @@ function closeDockDrawer(){
   requestAnimationFrame(()=>{
     renderSrBoxes();
     if(_lastVpData) renderVolumeProfile(_lastVpData);
+    renderFibOverlay();
     if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
   });
 }
@@ -513,7 +514,9 @@ async function state(){
       $('liveDealsList').innerHTML = `<span class="chip chip-muted" style="padding:6px 12px;font-size:12px">Flat</span>`;
     }
 
-    if(!h) { updateChartStatusHud(); return; }
+    if(!h) { _lastFibLevels = null; renderFibOverlay(); updateChartStatusHud(); return; }
+    _lastFibLevels = (h && h.fib_levels) ? h.fib_levels : null;
+    renderFibOverlay();
 
     // Floating PnL across both assets together (regardless of selected tab)
     const goldFloating = (goldPositions && goldPositions.length > 0)
@@ -1513,11 +1516,13 @@ function initChart(){
 
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>{
     requestAnimationFrame(()=>renderSrBoxes());
+    requestAnimationFrame(()=>renderFibOverlay());
     if(_lastVpData) requestAnimationFrame(()=>renderVolumeProfile(_lastVpData));
     if(_lastBasketData) requestAnimationFrame(()=>renderRiskRewardTool(_lastBasketData));
   });
   window.addEventListener('resize', ()=>{
     requestAnimationFrame(()=>renderSrBoxes());
+    requestAnimationFrame(()=>renderFibOverlay());
     if(_lastVpData) requestAnimationFrame(()=>renderVolumeProfile(_lastVpData));
     if(_lastBasketData) requestAnimationFrame(()=>renderRiskRewardTool(_lastBasketData));
   });
@@ -1525,6 +1530,7 @@ function initChart(){
     new ResizeObserver(()=>{
       requestAnimationFrame(()=>{
         renderSrBoxes();
+        renderFibOverlay();
         if(_lastVpData) renderVolumeProfile(_lastVpData);
         if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
       });
@@ -1757,6 +1763,28 @@ function renderSrBoxes(){
 
 let _vpWanted = true;
 let _lastVpData = null;
+let _fibWanted = true;
+let _lastFibLevels = null;
+
+function toggleFib(){
+  _fibWanted = !_fibWanted;
+  const btn = $('fibBtn');
+  if(btn){
+    btn.classList.toggle('active', _fibWanted);
+    btn.textContent = 'FIB';
+  }
+  renderFibOverlay();
+}
+
+function renderFibOverlay(fib){
+  if(fib !== undefined) _lastFibLevels = fib;
+  if(!window.IziShared || !window.IziShared.FibOverlay) return;
+  window.IziShared.FibOverlay.render($('fibCanvas'), chart, candleSeries, _lastFibLevels, {
+    enabled: _fibWanted,
+    compact: false,
+    candles: _pcData && Array.isArray(_pcData.candles) ? _pcData.candles : null,
+  });
+}
 
 function toggleVp(){
   _vpWanted = !_vpWanted;
@@ -2034,6 +2062,7 @@ function toggleExpand(){
     if(chart) zoomToRecentCandles();
     renderSrBoxes();
     if(_lastVpData) renderVolumeProfile(_lastVpData);
+    renderFibOverlay();
     if(_lastBasketData) renderRiskRewardTool(_lastBasketData);
   });
 }

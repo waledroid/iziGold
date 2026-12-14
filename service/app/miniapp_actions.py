@@ -241,6 +241,7 @@ def live_snapshot(app, symbol: str) -> dict:
         "active_regime": (str(getattr(hb_any, "active_regime", "") or "") if hb_any is not None else ""),
         "sr_armed_wall": (str(getattr(hb_any, "sr_armed_wall", "") or "") if hb_any is not None else ""),
         "fib_state": (str(getattr(hb_any, "fib_state", "") or "") if hb_any is not None else ""),
+        "fib_levels": (getattr(hb_any, "fib_levels", None) if hb_any is not None else None),
         "mode": mode,
         "market": market,
     }

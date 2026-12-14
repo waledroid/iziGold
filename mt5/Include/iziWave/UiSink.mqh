@@ -14,6 +14,7 @@
 #include <iziWave/NewsGuard.mqh>
 #include <iziWave/SrZones.mqh>
 #include <iziWave/Core/WaveInfoModule.mqh>
+#include <iziWave/Modules/FibEngineModule.mqh>
 #include <iziWave/EntryPipeline/EntryPipeline.mqh>
 
 class CUiSink : public CTradeEventSink
@@ -26,6 +27,7 @@ private:
    CNewsGuard        *m_news;
    CVolumeProfile    *m_vp;
    CWaveInfoModule   *m_waveInfo;
+   CFibEngineModule  *m_fibEngine;
    CEntryPipeline    *m_pipeline;
    CSrZoneSet        *m_srZones;
 
@@ -35,7 +37,7 @@ private:
 public:
    CUiSink()
       : m_registry(NULL), m_ui(NULL), m_boxes(NULL), m_recon(NULL),
-        m_news(NULL), m_vp(NULL), m_waveInfo(NULL), m_pipeline(NULL), m_srZones(NULL) {}
+        m_news(NULL), m_vp(NULL), m_waveInfo(NULL), m_fibEngine(NULL), m_pipeline(NULL), m_srZones(NULL) {}
 
    void Init(CStrategyRegistry *registry, CUiApi *ui, CTradeBoxes *boxes, CReconciler *recon,
              CNewsGuard *news = NULL, CVolumeProfile *vp = NULL)
@@ -48,11 +50,13 @@ public:
       m_vp       = vp;
      }
 
-   void SetFibContext(CWaveInfoModule *waveInfo, CEntryPipeline *pipeline, CSrZoneSet *srZones = NULL)
+   void SetFibContext(CWaveInfoModule *waveInfo, CEntryPipeline *pipeline,
+                      CSrZoneSet *srZones = NULL, CFibEngineModule *fibEngine = NULL)
      {
-      m_waveInfo = waveInfo;
-      m_pipeline = pipeline;
-      m_srZones  = srZones;
+      m_waveInfo  = waveInfo;
+      m_fibEngine = fibEngine;
+      m_pipeline  = pipeline;
+      m_srZones   = srZones;
      }
 
    void SetVolumeProfileDraw(bool on)
@@ -155,37 +159,16 @@ public:
       string fibMode = "";
       double fibRetracePct = -1.0, fibExtPct = -1.0;
       int    fibConfluent  = -1;
-      if(m_pipeline != NULL && (m_pipeline.m_stage8.IsEnabled() || m_pipeline.m_stage8.UseShadowLog()) && m_waveInfo != NULL)
+      if(m_pipeline != NULL && (m_pipeline.m_stage8.IsEnabled() || m_pipeline.m_stage8.UseShadowLog()) && m_fibEngine != NULL)
         {
-         SWaveState ws = m_waveInfo.State();
+         SFibState fs = m_fibEngine.State();
          fibMode   = m_pipeline.m_stage8.ModeTag();
-         fibExtPct = (ws.fibCurExtPct >= 0.0) ? ws.fibCurExtPct : -1.0;
+         fibExtPct = (fs.curExtPct >= 0.0) ? fs.curExtPct : -1.0;
 
          if(event != "close")
            {
-            fibRetracePct = (ws.fibPriorFlipRetracePct >= 0.0) ? ws.fibPriorFlipRetracePct : ws.fibCurRetracePct;
-            fibConfluent  = 0;
-            if(m_srZones != NULL && ws.atrLive > 0.0)
-              {
-               for(int ti = 0; ti < m_srZones.TierCount() && fibConfluent == 0; ti++)
-                 {
-                  CSrZoneTier *tier = m_srZones.Tier(ti);
-                  if(tier == NULL) continue;
-                  for(int role = 0; role <= 1; role++)
-                    {
-                     SrZone cz;
-                     if(tier.GetCanonical(role, cz) && !cz.projected)
-                       {
-                        string dummyLvl = "";
-                        if(m_pipeline.m_stage8.IsSrWallConfluent(cz.lo, cz.hi, ws.atrLive, ws, dummyLvl))
-                          {
-                           fibConfluent = 1;
-                           break;
-                          }
-                       }
-                    }
-                 }
-              }
+            fibRetracePct = (fs.priorFlipRetracePct >= 0.0) ? fs.priorFlipRetracePct : fs.curRetracePct;
+            fibConfluent  = (fs.activeClusterScore >= 2) ? 1 : 0;
             if(event == "open")
               {
                GlobalVariableSet(FibEntRetKey(),  fibRetracePct);
@@ -197,7 +180,7 @@ public:
             if(GlobalVariableCheck(FibEntRetKey()))
                fibRetracePct = GlobalVariableGet(FibEntRetKey());
             else
-               fibRetracePct = (ws.fibPriorFlipRetracePct >= 0.0) ? ws.fibPriorFlipRetracePct : ws.fibCurRetracePct;
+               fibRetracePct = (fs.priorFlipRetracePct >= 0.0) ? fs.priorFlipRetracePct : fs.curRetracePct;
             if(GlobalVariableCheck(FibEntConfKey()))
                fibConfluent = (int)MathRound(GlobalVariableGet(FibEntConfKey()));
             if(basketGone)

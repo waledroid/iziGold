@@ -517,8 +517,158 @@
     return classified.map(function (c) { return c.label + ":" + c.state; }).join("|");
   }
 
+  /**
+   * Unified Real-Time Per-Wave Fibonacci Overlay Renderer shared by Webapp (:9000)
+   * and Telegram Mini-App (:9101), consuming live `fib_levels` streamed from MT5 CFibEngineModule.
+   */
+  class IziFibOverlay {
+    static render(canvas, chart, series, fib, opts = {}) {
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      const enabled = opts.enabled !== false;
+      if (!enabled || !chart || !series || !fib || typeof fib !== "object") return;
+
+      const w = rect.width;
+      const h = rect.height;
+      const compact = !!opts.compact;
+      const xRight = w - (compact ? 42 : 52);
+
+      // Anchor left edge at wave swing start t_a (fallback to last 35% of canvas)
+      let xLeft = Math.max(12, xRight - Math.min(w * 0.45, compact ? 170 : 280));
+      if (isFiniteNum(Number(fib.t_a)) && Number(fib.t_a) > 0) {
+        try {
+          let tA = Number(fib.t_a);
+          const candles = Array.isArray(opts.candles) ? opts.candles : null;
+          if (candles && candles.length) {
+            // Snap tA to nearest candle time <= tA
+            const firstT = candles[0].time != null ? candles[0].time : candles[0].t;
+            const lastT = candles[candles.length - 1].time != null ? candles[candles.length - 1].time : candles[candles.length - 1].t;
+            if (tA <= firstT) {
+              tA = firstT;
+            } else if (tA < lastT) {
+              for (let i = candles.length - 1; i >= 0; i--) {
+                const ct = candles[i].time != null ? candles[i].time : candles[i].t;
+                if (ct <= tA) { tA = ct; break; }
+              }
+            }
+          }
+          const cx = chart.timeScale().timeToCoordinate(tA);
+          if (isFiniteNum(cx)) {
+            xLeft = Math.max(8, Math.min(xRight - 60, cx));
+          }
+        } catch (e) {}
+      }
+      if (xRight <= xLeft + 24) return;
+
+      const activeLvl = String(fib.active_lvl || "");
+      const zone = String(fib.zone || "").toUpperCase();
+      const gpActive = (zone === "GOLDEN" || !!fib.golden_rej);
+      const extBreaks = Number(fib.ext_breaks || 0);
+      const extPct = Number(fib.ext_pct || 0);
+
+      function clusterBadge(sc) {
+        const n = Number(sc || 0);
+        if (n >= 3) return " ★3";
+        if (n === 2) return " ★2";
+        return "";
+      }
+
+      // 1. Shaded Golden Pocket Band (38.2% - 61.8%)
+      const r382 = Number(fib.r382 || 0);
+      const r618 = Number(fib.r618 || 0);
+      if (r382 > 0 && r618 > 0) {
+        const y382 = series.priceToCoordinate(r382);
+        const y618 = series.priceToCoordinate(r618);
+        if (y382 != null && y618 != null) {
+          const topY = Math.min(y382, y618);
+          const boxH = Math.max(2, Math.abs(y618 - y382));
+          ctx.save();
+          ctx.fillStyle = gpActive ? "rgba(217, 70, 239, 0.18)" : "rgba(168, 85, 247, 0.08)";
+          ctx.fillRect(xLeft, topY, xRight - xLeft, boxH);
+          ctx.restore();
+        }
+      }
+
+      // 2. Helper to draw a Fib ray + right-aligned label
+      function drawLevel(price, label, color, lineWidth, dash, bold) {
+        if (!isFiniteNum(price) || price <= 0) return;
+        const y = series.priceToCoordinate(price);
+        if (y == null || y < 6 || y > h - 6) return;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        if (ctx.setLineDash && dash && dash.length) ctx.setLineDash(dash);
+        ctx.beginPath();
+        ctx.moveTo(xLeft, y);
+        ctx.lineTo(xRight, y);
+        ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+
+        ctx.font = (bold ? "700 " : "500 ") + (compact ? "9px" : "10px") + ' "JetBrains Mono", monospace';
+        ctx.fillStyle = color;
+        const tw = ctx.measureText(label).width;
+        const tx = Math.max(xLeft + 4, xRight - tw - 4);
+        const ty = Math.max(11, Math.min(h - 4, y - 3));
+        ctx.fillText(label, tx, ty);
+        ctx.restore();
+      }
+
+      // Retracement Grid (38.2 / 50.0 / 61.8 / 78.6)
+      const r500 = Number(fib.r500 || 0);
+      const r786 = Number(fib.r786 || 0);
+      if (r382 > 0) {
+        const hit = activeLvl === "38.2%";
+        drawLevel(r382, "38.2%" + clusterBadge(fib.c382), hit ? "#f59e0b" : "rgba(167, 139, 250, 0.85)", hit ? 1.8 : 1, [3, 3], hit);
+      }
+      if (r500 > 0) {
+        const hit = activeLvl === "50.0%";
+        drawLevel(r500, "50.0%" + clusterBadge(fib.c500), hit ? "#f59e0b" : "rgba(192, 132, 252, 0.85)", hit ? 1.8 : 1, [5, 3], hit);
+      }
+      if (r618 > 0) {
+        const hit = !!fib.golden_rej || activeLvl === "61.8%";
+        const lbl618 = (fib.golden_rej ? "61.8% ⚡REJ" : "61.8%") + clusterBadge(fib.c618);
+        drawLevel(r618, lbl618, hit ? "#f472b6" : "rgba(217, 70, 239, 0.92)", (gpActive || hit) ? 2 : 1.2, [], gpActive || hit);
+      }
+      if (r786 > 0) {
+        drawLevel(r786, "78.6%", "rgba(148, 163, 184, 0.60)", 1, [2, 3], false);
+      }
+
+      // Structural Extension Ladder (127.2 / 161.8 / 200.0 / 261.8)
+      const e1272 = Number(fib.e1272 || 0);
+      const e1618 = Number(fib.e1618 || 0);
+      const e2000 = Number(fib.e2000 || 0);
+      const e2618 = Number(fib.e2618 || 0);
+      if (e1272 > 0) {
+        const hit = activeLvl === "127.2%";
+        drawLevel(e1272, "127.2%" + clusterBadge(fib.c1272), hit ? "#38bdf8" : "rgba(56, 189, 248, 0.65)", hit ? 1.8 : 1, [3, 3], hit);
+      }
+      if (e1618 > 0) {
+        const hit = Number(fib.ext_tier || 0) === 2 || activeLvl === "161.8%";
+        drawLevel(e1618, (hit ? "161.8% !" : "161.8%") + clusterBadge(fib.c1618), hit ? "#ff5722" : "rgba(251, 146, 60, 0.90)", hit ? 2 : 1.2, [], hit);
+      }
+      if (e2000 > 0 && (extBreaks >= 1 || extPct >= 1.45)) {
+        const hit = Number(fib.ext_tier || 0) === 3 || activeLvl === "200.0%";
+        drawLevel(e2000, "200%" + clusterBadge(fib.c2000), hit ? "#ff5722" : "rgba(245, 158, 11, 0.85)", hit ? 2 : 1.1, [5, 3], hit);
+      }
+      if (e2618 > 0 && (extBreaks >= 2 || extPct >= 1.90)) {
+        const hit = Number(fib.ext_tier || 0) === 4 || activeLvl === "261.8%";
+        drawLevel(e2618, "261.8%" + clusterBadge(fib.c2618), "#ef4444", hit ? 2 : 1.2, [], hit);
+      }
+    }
+  }
+
   global.IziShared = {
     VolumeProfile: IziVolumeProfile,
+    FibOverlay: IziFibOverlay,
     Viewport: IziChartViewport,
     MoveSlMath: IziMoveSlMath,
     formatRegimeLabel: formatRegimeLabel,

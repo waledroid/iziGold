@@ -356,7 +356,7 @@ def test_stage8_fibonacci_defaults_toggle_and_scorecard(client):
     s8 = ep["pipeline"]["stage8_fibonacci"]
     assert s8["enabled"] is False
     assert s8["shadow_log"] is True
-    assert s8["draw_chart"] is False
+    assert s8["draw_chart"] is True
     assert "stage8_fibonacci=0" in ep["entry_modules"]
     assert "stage8_fibonacci.shadow_log=1" in ep["entry_modules"]
 
@@ -366,12 +366,24 @@ def test_stage8_fibonacci_defaults_toggle_and_scorecard(client):
     assert "stage8_fibonacci=1" in r_on.json()["entry_modules"]
     assert r_on.json()["active_preset"] == "hybrid_runner"
 
+    fib_payload = {
+        "wave_id": 1797290000, "dir": "BUY", "enabled": True, "draw": True,
+        "t_a": 1797288000, "a": 4600.0, "b": 4700.0,
+        "r382": 4661.8, "r500": 4650.0, "r618": 4638.2, "r786": 4621.4,
+        "e1272": 4727.2, "e1618": 4761.8, "e2000": 4800.0, "e2618": 4861.8,
+        "zone": "GOLDEN", "golden_rej": True, "cluster": 2,
+    }
     hb = client.post("/heartbeat", json={
         "equity": 5000.0, "balance": 5000.0, "floating_pl": 0.0,
-        "symbol": "XAUUSD", "fib_state": "ON ret=38% ext=1.27x",
+        "symbol": "XAUUSD", "fib_state": "ON GOLDEN ret=50% ext=1.27x *2",
+        "fib_levels": fib_payload,
     })
     assert hb.status_code == 200
     assert "stage8_fibonacci=1" in hb.json()["entry_modules"]
+    from app.miniapp_actions import live_snapshot
+    snap = live_snapshot(client.app, "XAUUSD")
+    assert snap["fib_levels"]["zone"] == "GOLDEN"
+    assert snap["fib_levels"]["golden_rej"] is True
 
     # Instant revert back to OFF
     r_off = client.put("/api/entry-pipeline", json={"id": "stage8_fibonacci", "enabled": False}, headers=hdrs)
@@ -406,17 +418,29 @@ def test_stage8_fibonacci_defaults_toggle_and_scorecard(client):
 
 def test_mql5_stage8_fibonacci_wiring():
     ea_src = (ROOT / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
+    fib_mod = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "FibEngineModule.mqh").read_text(encoding="utf-8")
     dec_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
     exit_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
     pyr_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
     vis_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "VisualsModule.mqh").read_text(encoding="utf-8")
     sink_src = (ROOT / "mt5" / "Include" / "iziWave" / "UiSink.mqh").read_text(encoding="utf-8")
+    shared_js = (ROOT / "service" / "app" / "static" / "chart_shared.js").read_text(encoding="utf-8")
+    dash_html = (ROOT / "service" / "app" / "static" / "dashboard.html").read_text(encoding="utf-8")
+    mini_html = (ROOT / "service" / "app" / "static" / "miniapp.html").read_text(encoding="utf-8")
+    assert "class CFibEngineModule : public IIziModule" in fib_mod
+    assert "EVT_FIB_GOLDEN_TOUCH" in fib_mod
+    assert "g_bus.Register(&g_fibEngine);" in ea_src
     assert "EvaluateFlipSizing(" in dec_src
     assert "EvaluatePullbackGoldenZone(" in dec_src
+    assert "HasGoldenPocketProbeTrigger(" in dec_src
+    assert "(h4WallProbe || isFibGoldenProbe)" in dec_src
+    assert "ShouldLockBeAt127(" in exit_src
     assert "EvaluateExtensionExit(" in exit_src
     assert "IsSrWallConfluent(" in exit_src
     assert "AllowPyramidAdd2(" in pyr_src
     assert "DrawChartOverlay(" in vis_src
     assert "SetFibContext(" in sink_src
-    assert "g_uiSink.SetFibContext(&g_waveInfo, &g_entryPipeline, &g_srZones);" in ea_src
-    assert "g_entryPipeline.m_stage8.ClearChartOverlay();" in ea_src
+    assert "g_fibEngine.ClearChartOverlay();" in ea_src
+    assert "class IziFibOverlay" in shared_js
+    assert 'id="fibCanvas"' in dash_html and 'id="fibBtn"' in dash_html
+    assert 'id="fibCanvas"' in mini_html and 'id="btnFib"' in mini_html

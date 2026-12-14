@@ -30,6 +30,7 @@
 #include <iziWave/Modules/PyramidManager.mqh>
 #include <iziWave/Modules/RegimeManager.mqh>
 #include <iziWave/Modules/VisualsModule.mqh>
+#include <iziWave/Modules/FibEngineModule.mqh>
 
 enum ENUM_EXEC_MODE  { EXEC_MANUAL, EXEC_AUTO };
 enum ENUM_ENTRY_MODE { ENTRY_ADR = 0, ENTRY_FIXED = 1, ENTRY_HYBRID = 2 };
@@ -204,6 +205,7 @@ CChartWorkspace   g_workspace;
 // Central Wave Info Hub, Pub/Sub Module Bus & Registered Subscriber Modules
 CWaveInfoModule   g_waveInfo;
 CModuleBus        g_bus;
+CFibEngineModule  g_fibEngine;
 CDecisionManager  g_decision;
 CExitManager      g_exitMgr;
 CPyramidManager   g_pyramidMgr;
@@ -666,7 +668,7 @@ int OnInit()
    g_entryPipeline.Init();
    g_entryPipeline.m_stage7.Init(VpLookbackBars, VpBins, VpValueAreaPct);
    g_uiSink.Init(&g_registry, &g_ui, &g_tradeBoxes, &g_recon, &g_news, &g_volumeProfile);
-   g_uiSink.SetFibContext(&g_waveInfo, &g_entryPipeline, &g_srZones);
+   g_uiSink.SetFibContext(&g_waveInfo, &g_entryPipeline, &g_srZones, &g_fibEngine);
    g_recon.ReconcileOfflineCloses();
    g_news.Init(NewsGuardEnabled, NewsBlackoutMin);
    g_risk.Init(RiskPerTradePct, MaxDrawdownPct, MaxSpreadPoints, AdxTrendThreshold,
@@ -684,16 +686,19 @@ int OnInit()
    g_waveInfo.Init(&g_bus, SrRoomAtr);
    g_trades.SetModuleBus(&g_bus);
 
+   g_fibEngine.Configure(&g_srZones);
    g_decision.Configure(&g_waveInfo, &g_trades, &g_risk, &g_srZones, &g_entryPipeline,
-                        2.50, SrClearanceMaxChaseAtr, SrRoomAtr, SrTiers, SrEnforceEntry);
+                        2.50, SrClearanceMaxChaseAtr, SrRoomAtr, SrTiers, SrEnforceEntry, &g_fibEngine);
    g_exitMgr.Configure(&g_trades, &g_srZones, SrTiers, SrM15ExtMinAtr, SrM15WaveMinAtr,
                        WaveRetraceEmaArmAtr, WaveRetraceEmaRetAtr,
-                       WaveRetraceCapArmAtr, WaveRetraceCapRetAtr, &g_entryPipeline);
-   g_pyramidMgr.Configure(&g_trades, &g_risk, &g_srZones, SrTiers, SrPyramidRoomAtr, &g_entryPipeline);
+                       WaveRetraceCapArmAtr, WaveRetraceCapRetAtr, &g_entryPipeline, &g_fibEngine);
+   g_pyramidMgr.Configure(&g_trades, &g_risk, &g_srZones, SrTiers, SrPyramidRoomAtr, &g_entryPipeline, &g_fibEngine);
    g_regimeMgr.Configure(&g_trades, &g_entryPipeline);
    g_visuals.Configure(&g_trades, &g_risk, &g_hud, &g_tradeBoxes, &g_volumeProfile, &g_entryPipeline,
-                       ShowWindowLines, ShowVolumeProfile, ShowVpRails, MaxSpreadAtrRatio, &g_srBoxes);
+                       ShowWindowLines, ShowVolumeProfile, ShowVpRails, MaxSpreadAtrRatio, &g_srBoxes, &g_fibEngine);
 
+   // Register FibEngine FIRST so every BroadcastWaveUpdate refreshes live Fib state before decision/exit/visuals
+   g_bus.Register(&g_fibEngine);
    g_bus.Register(&g_decision);
    g_bus.Register(&g_exitMgr);
    g_bus.Register(&g_pyramidMgr);
@@ -881,7 +886,7 @@ void OnTimer()
                                   g_waveInfo.PhaseTag(), g_visuals.GateStatus(),
                                   g_visuals.GateBlocked(), g_visuals.VpEnergyTag(),
                                   g_regimeMgr.ActiveRegime(), g_visuals.SrArmedWall(),
-                                  g_visuals.FibState());
+                                  g_visuals.FibState(), g_visuals.FibJson());
 
    g_risk.ApplyRuntimeConfig(runtimeRiskPct, runtimeMaxDdPct,
                              runtimeWinStart, runtimeWinEnd, runtimeMaxExpoMin);
@@ -998,7 +1003,7 @@ void OnDeinit(const int reason)
    g_srBoxes.Clear();
    g_volumeProfile.Clear();
    g_tradeBoxes.Clear();
-   g_entryPipeline.m_stage8.ClearChartOverlay();
+   g_fibEngine.ClearChartOverlay();
    CStrategy *a = g_registry.Active();
    if(a != NULL) a.ClearPaint();
    g_registry.Clear();

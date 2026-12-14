@@ -28,6 +28,11 @@ enum ENUM_MODULE_EVENT
    EVT_PYRAMID_PEELED,
    // Published by CRegimeManager
    EVT_REGIME_CHANGED,
+   // Published by CFibEngineModule (Real-Time Per-Wave Fibonacci Engine)
+   EVT_FIB_ZONE_CHANGED,
+   EVT_FIB_GOLDEN_TOUCH,
+   EVT_FIB_EXT_REACHED,
+   EVT_FIB_STRUCTURE_BROKEN,
    // Published by CTradeManager / OnTradeTransaction
    EVT_TRADE_OPENED,
    EVT_TRADE_ADDED,

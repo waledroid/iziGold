@@ -9,6 +9,7 @@
 #define IZIWAVE_MODULE_PYRAMID_MANAGER_MQH
 
 #include <iziWave/Core/WaveInfoModule.mqh>
+#include <iziWave/Modules/FibEngineModule.mqh>
 #include <iziWave/TradeManager.mqh>
 #include <iziWave/Modules/PyramidModule.mqh>
 #include <iziWave/EntryPipeline/EntryPipeline.mqh>
@@ -21,6 +22,7 @@ private:
    CRiskManager  *m_risk;
    CSrZoneSet    *m_srZones;
    CEntryPipeline *m_pipeline;
+   CFibEngineModule *m_fibEngine;
    string         m_srTiers;
    double         m_srPyramidRoomAtr;
    bool           m_plAllowAdd1;
@@ -39,6 +41,7 @@ public:
         m_risk(NULL),
         m_srZones(NULL),
         m_pipeline(NULL),
+        m_fibEngine(NULL),
         m_srTiers("H4,H1"),
         m_srPyramidRoomAtr(0.50),
         m_plAllowAdd1(true),
@@ -52,13 +55,15 @@ public:
      {}
 
    void Configure(CTradeManager *trades, CRiskManager *risk, CSrZoneSet *srZones,
-                  string srTiers, double srPyramidRoomAtr, CEntryPipeline *pipeline = NULL)
+                  string srTiers, double srPyramidRoomAtr, CEntryPipeline *pipeline = NULL,
+                  CFibEngineModule *fibEngine = NULL)
      {
       m_trades           = trades;
       if(m_trades != NULL) m_trades.ConfigureTrade(m_trade);
       m_risk             = risk;
       m_srZones          = srZones;
       m_pipeline         = pipeline;
+      m_fibEngine        = fibEngine;
       m_srTiers          = srTiers;
       m_srPyramidRoomAtr = (srPyramidRoomAtr > 0.0) ? srPyramidRoomAtr : 0.50;
      }
@@ -121,10 +126,10 @@ public:
       double lastEntry = m_trades.LastEntryPrice();
 
       bool effAllowAdd2 = m_plAllowAdd2;
-      if(effAllowAdd2 && m_pipeline != NULL && m_waveInfo != NULL && m_pipeline.m_stage8.UsePyramidExtGuard())
+      if(effAllowAdd2 && m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePyramidExtGuard())
         {
          string fibAddWhy = "";
-         if(!m_pipeline.m_stage8.AllowPyramidAdd2(m_waveInfo.State(), isBuy, currentPx, atrVal, fibAddWhy))
+         if(!m_pipeline.m_stage8.AllowPyramidAdd2(m_fibEngine.State(), isBuy, currentPx, atrVal, fibAddWhy))
             effAllowAdd2 = false;
         }
 

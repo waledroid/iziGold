@@ -123,6 +123,7 @@ class HeartbeatRequest(BaseModel):
     sr_armed_wall: str = ""
     # Live Stage 8 Fibonacci telemetry (optional; omitted by older EAs)
     fib_state: str = ""
+    fib_levels: dict | None = None
 
 
 class HeartbeatResponse(BaseModel):

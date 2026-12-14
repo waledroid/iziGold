@@ -179,6 +179,7 @@
           <div class="ws-right">
             <div class="overlay-btns" id="chartOverlayControls">
               <button type="button" id="srBtn" class="tab-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
+              <button type="button" id="fibBtn" class="tab-btn active" onclick="toggleFib()" title="Live Per-Wave Fibonacci Levels">FIB</button>
               <button type="button" id="vpBtn" class="tab-btn active" onclick="toggleVp()" title="Volume Profile">VP</button>
               <button type="button" id="rrBtn" class="tab-btn active" onclick="toggleRr()" title="Risk / Reward">RR</button>
               <button type="button" id="previewBtn" class="tab-btn" onclick="togglePreview()" title="Target Preview">P</button>
@@ -193,6 +194,7 @@
           <div class="canvas-wrap" id="chartWrap">
             <div id="chartEl" style="width:100%;height:100%"></div>
             <canvas id="srCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;"></canvas>
+            <canvas id="fibCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;"></canvas>
             <canvas id="vpCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:3;"></canvas>
             <canvas id="rrCanvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:4;"></canvas>
           </div>

@@ -5,6 +5,7 @@
 #define IZIWAVE_MODULE_VISUALS_MQH
 
 #include <iziWave/Core/WaveInfoModule.mqh>
+#include <iziWave/Modules/FibEngineModule.mqh>
 #include <iziWave/TradeManager.mqh>
 #include <iziWave/RiskManager.mqh>
 #include <iziWave/ChartHud.mqh>
@@ -23,6 +24,7 @@ private:
    CSrBoxes       *m_srBoxes;
    CVolumeProfile *m_vp;
    CEntryPipeline *m_pipeline;
+   CFibEngineModule *m_fibEngine;
 
    bool            m_showWindowLines;
    bool            m_showVolumeProfile;
@@ -35,6 +37,7 @@ private:
    string          m_activeRegime;
    string          m_srArmedWall;
    string          m_fibState;
+   string          m_fibJson;
    datetime        m_lastWinDrawBar;
    datetime        m_lastVpDrawnBar;
    ulong           m_lastVisualMs;
@@ -98,6 +101,7 @@ public:
         m_srBoxes(NULL),
         m_vp(NULL),
         m_pipeline(NULL),
+        m_fibEngine(NULL),
         m_showWindowLines(true),
         m_showVolumeProfile(true),
         m_showVpRails(true),
@@ -108,6 +112,7 @@ public:
         m_activeRegime("hybrid_runner"),
         m_srArmedWall(""),
         m_fibState(""),
+        m_fibJson(""),
         m_lastWinDrawBar(0),
         m_lastVpDrawnBar(0),
         m_lastVisualMs(0)
@@ -116,7 +121,8 @@ public:
    void Configure(CTradeManager *trades, CRiskManager *risk, CChartHud *hud,
                   CTradeBoxes *tradeBoxes, CVolumeProfile *vp, CEntryPipeline *pipeline,
                   bool showWindowLines, bool showVolumeProfile, bool showVpRails,
-                  double maxSpreadAtrRatio, CSrBoxes *srBoxes = NULL)
+                  double maxSpreadAtrRatio, CSrBoxes *srBoxes = NULL,
+                  CFibEngineModule *fibEngine = NULL)
      {
       m_trades            = trades;
       m_risk              = risk;
@@ -125,6 +131,7 @@ public:
       m_srBoxes           = srBoxes;
       m_vp                = vp;
       m_pipeline          = pipeline;
+      m_fibEngine         = fibEngine;
       m_showWindowLines   = showWindowLines;
       m_showVolumeProfile = showVolumeProfile;
       m_showVpRails       = showVpRails;
@@ -138,6 +145,7 @@ public:
    string ActiveRegime() const                       { return m_activeRegime; }
    string SrArmedWall() const                        { return m_srArmedWall; }
    string FibState() const                           { return m_fibState; }
+   string FibJson() const                            { return m_fibJson; }
 
    // Subscribed to sibling module events (automatically syncs HUD gate status & regime!)
    virtual void OnEvent(const SModuleEvent &evt) override
@@ -262,15 +270,20 @@ public:
          m_srBoxes.RefreshLiveState(livePx, atrVal, srArmed);
         }
 
-      // 3c. Stage 8 Fibonacci telemetry summary & optional right-margin chart rails
-      if(m_waveInfo != NULL)
+      // 3c. Stage 8 Real-Time Per-Wave Fibonacci telemetry + chart visuals
+      if(m_fibEngine != NULL)
         {
-         SWaveState wsFib = m_waveInfo.State();
-         m_fibState = m_pipeline.m_stage8.StateSummary(wsFib);
-         m_pipeline.m_stage8.DrawChartOverlay(wsFib, (openCount > 0));
+         bool fibOn   = m_pipeline.m_stage8.IsEnabled();
+         bool drawFib = m_pipeline.m_stage8.ShouldDrawChart();
+         m_fibState = m_fibEngine.StateSummary(fibOn);
+         m_fibJson  = m_fibEngine.BuildFibJson(fibOn, drawFib);
+         m_fibEngine.DrawChartOverlay(drawFib, (openCount > 0));
         }
       else
+        {
          m_fibState = "";
+         m_fibJson  = "";
+        }
 
       // 4. Compact institutional top-left HUD
       double spreadPts      = (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);

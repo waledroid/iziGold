@@ -110,6 +110,6 @@
     "ext_exit_161": true,
     "pyramid_ext_guard": true,
     "flip_retrace_sizing": true,
-    "draw_chart": false
+    "draw_chart": true
   }
 }

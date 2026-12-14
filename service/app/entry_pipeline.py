@@ -139,7 +139,7 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         "ext_exit_161": True,
         "pyramid_ext_guard": True,
         "flip_retrace_sizing": True,
-        "draw_chart": False,
+        "draw_chart": True,
     },
 }
 

@@ -401,12 +401,13 @@ body {
   width: 100%;
   height: 100%;
 }
-#vpCanvas, #rrCanvas {
+#vpCanvas, #fibCanvas, #rrCanvas {
   position: absolute;
   top: 0; left: 0;
   width: 100%; height: 100%;
   pointer-events: none;
 }
+#fibCanvas { z-index: 2; }
 #vpCanvas { z-index: 2; }
 #rrCanvas { z-index: 3; }
 
@@ -1154,6 +1155,7 @@ body {
     <!-- Indicator & Overlay Toggles (MT5-Matched: SR, VP, RR/LN, P, Expand) -->
     <div class="tool-group">
       <button type="button" id="btnSr" class="tool-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
+      <button type="button" id="btnFib" class="tool-btn active" onclick="toggleFib()" title="Live Per-Wave Fibonacci Levels">FIB</button>
       <button type="button" id="btnVp" class="tool-btn vp-btn active" onclick="toggleVp()" title="Volume Profile">VP</button>
       <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade History & R/R (RR → Line → Off)">RR</button>
       <button type="button" id="previewBtn" class="tool-btn" onclick="togglePreview()" title="Preview">P</button>
@@ -1171,6 +1173,7 @@ body {
       </div>
     </div>
     <div id="chart"></div>
+    <canvas id="fibCanvas"></canvas>
     <canvas id="vpCanvas"></canvas>
     <canvas id="rrCanvas"></canvas>
   </div>
@@ -1348,6 +1351,8 @@ body {
 
   var _vpWanted = true;
   var _srWanted = false;
+  var _fibWanted = true;
+  var _lastFibLevels = null;
   var _rrWanted = true;
   var _historyMode = "rr"; // "rr" (R/R Tool Boxes) -> "line" (Entry->Exit Lines) -> "off"
   var _isWeekend = false;
@@ -1658,6 +1663,21 @@ body {
         enabled: _vpWanted,
         compact: true,
         waveDir: _lastWaveDir,
+        candles: _lastCandles
+      }
+    );
+  }
+
+  function renderFibOverlay() {
+    if (!window.IziShared || !window.IziShared.FibOverlay) return;
+    window.IziShared.FibOverlay.render(
+      document.getElementById("fibCanvas"),
+      chart,
+      series,
+      _lastFibLevels,
+      {
+        enabled: _fibWanted,
+        compact: true,
         candles: _lastCandles
       }
     );
@@ -2712,8 +2732,10 @@ body {
           windowOpen: data.window_open
         };
         _lastSrArmedWall = String(data.sr_armed_wall || "");
+        _lastFibLevels = data.fib_levels || null;
         _updateFormingCandle(data.bar || null, data.price);
         refreshSrActiveStates(data.price);
+        renderFibOverlay();
         renderPositions(data.positions || []);
         updateMt5Hud();
         renderChartTelemetry(_hoveredTime);
@@ -3125,6 +3147,13 @@ body {
     else if (_lastSrZones && _lastCandles) setSrZones(_lastSrZones, _lastCandles, currentChart);
   }
 
+  function toggleFib() {
+    _fibWanted = !_fibWanted;
+    var btn = document.getElementById("btnFib");
+    if (btn) btn.classList.toggle("active", _fibWanted);
+    renderFibOverlay();
+  }
+
   function toggleRr() {
     // 3-state cycle: RR (Risk/Reward Boxes) -> LN (Entry->Exit Lines) -> Off
     if (_historyMode === "rr") {
@@ -3281,6 +3310,7 @@ body {
     if (!chart || !chartWrap) return;
     chart.resize(chartWrap.clientWidth, chartWrap.clientHeight);
     renderVolumeProfile();
+    renderFibOverlay();
     renderRiskRewardTool();
   }
 
@@ -3390,6 +3420,7 @@ body {
     chart.timeScale().subscribeVisibleLogicalRangeChange(function () {
       requestAnimationFrame(function () {
         renderVolumeProfile();
+        renderFibOverlay();
         renderRiskRewardTool();
       });
     });
@@ -3409,6 +3440,7 @@ body {
       new ResizeObserver(function () {
         requestAnimationFrame(function () {
           renderVolumeProfile();
+          renderFibOverlay();
           renderRiskRewardTool();
         });
       }).observe(chartWrap);
@@ -3446,6 +3478,7 @@ body {
   window.selectTab = selectTab;
   window.toggleVp = toggleVp;
   window.toggleSr = toggleSr;
+  window.toggleFib = toggleFib;
   window.toggleRr = toggleRr;
   window.togglePreview = togglePreview;
   window.toggleFullscreen = toggleFullscreen;
