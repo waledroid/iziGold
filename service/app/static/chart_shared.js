@@ -627,19 +627,19 @@
       const r786 = Number(fib.r786 || 0);
       if (r382 > 0) {
         const hit = activeLvl === "38.2%";
-        drawLevel(r382, "38.2%" + clusterBadge(fib.c382), hit ? "#f59e0b" : "rgba(167, 139, 250, 0.85)", hit ? 1.8 : 1, [3, 3], hit);
+        drawLevel(r382, "F 38.2%" + clusterBadge(fib.c382), hit ? "#f59e0b" : "rgba(167, 139, 250, 0.85)", hit ? 1.8 : 1, [3, 3], hit);
       }
       if (r500 > 0) {
         const hit = activeLvl === "50.0%";
-        drawLevel(r500, "50.0%" + clusterBadge(fib.c500), hit ? "#f59e0b" : "rgba(192, 132, 252, 0.85)", hit ? 1.8 : 1, [5, 3], hit);
+        drawLevel(r500, "F 50.0%" + clusterBadge(fib.c500), hit ? "#f59e0b" : "rgba(192, 132, 252, 0.85)", hit ? 1.8 : 1, [5, 3], hit);
       }
       if (r618 > 0) {
         const hit = !!fib.golden_rej || activeLvl === "61.8%";
-        const lbl618 = (fib.golden_rej ? "61.8% ⚡REJ" : "61.8%") + clusterBadge(fib.c618);
+        const lbl618 = (fib.golden_rej ? "F 61.8% ⚡REJ" : "F 61.8%") + clusterBadge(fib.c618);
         drawLevel(r618, lbl618, hit ? "#f472b6" : "rgba(217, 70, 239, 0.92)", (gpActive || hit) ? 2 : 1.2, [], gpActive || hit);
       }
       if (r786 > 0) {
-        drawLevel(r786, "78.6%", "rgba(148, 163, 184, 0.60)", 1, [2, 3], false);
+        drawLevel(r786, "F 78.6%", "rgba(148, 163, 184, 0.60)", 1, [2, 3], false);
       }
 
       // Structural Extension Ladder (127.2 / 161.8 / 200.0 / 261.8)

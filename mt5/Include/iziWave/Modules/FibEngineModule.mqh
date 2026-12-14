@@ -602,13 +602,13 @@ public:
          color c618 = (m_state.goldenRejected || m_state.activeLevelLabel == "61.8%") ? C'244,114,182' : C'217,70,239';
 
          DrawRay("r382", m_state.ret382, tLeft, tRight, c382, STYLE_DOT,  1,
-                 "Fib 38.2%" + ClusterBadge(m_state.ret382Cluster));
+                 "F 38.2%" + ClusterBadge(m_state.ret382Cluster));
          DrawRay("r500", m_state.ret500, tLeft, tRight, c500, STYLE_DASH, 1,
-                 "Fib 50.0%" + ClusterBadge(m_state.ret500Cluster));
+                 "F 50.0%" + ClusterBadge(m_state.ret500Cluster));
          DrawRay("r618", m_state.ret618, tLeft, tRight, c618, STYLE_SOLID, gpActive ? 2 : 1,
-                 (m_state.goldenRejected ? "Fib 61.8% REJ" : "Fib 61.8%") + ClusterBadge(m_state.ret618Cluster));
+                 (m_state.goldenRejected ? "F 61.8% REJ" : "F 61.8%") + ClusterBadge(m_state.ret618Cluster));
          if(m_state.ret786 > 0.0)
-            DrawRay("r786", m_state.ret786, tLeft, tRight, C'120,130,150', STYLE_DOT, 1, "Fib 78.6%");
+            DrawRay("r786", m_state.ret786, tLeft, tRight, C'120,130,150', STYLE_DOT, 1, "F 78.6%");
         }
 
       // Live Structural Extension Ladder (127.2% / 161.8% / 200.0% / 261.8%)
