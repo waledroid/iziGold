@@ -78,6 +78,8 @@ private:
    string SrExitPriceKey()       { return "XAU_SR_EXIT_PX_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrReentryArmedKey()    { return "XAU_SR_REENTRY_ARM_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrReentryDirKey()      { return "XAU_SR_REENTRY_DIR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string FibExtArmedKey()       { return "XAU_FIB_EXT_ARM_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string FibExtPeakKey()        { return "XAU_FIB_EXT_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
 
    string CurrentEntryModeStr()
      {
@@ -311,6 +313,8 @@ public:
    string SrExitPriceKeyPub()       { return SrExitPriceKey(); }
    string SrReentryArmedKeyPub()    { return SrReentryArmedKey(); }
    string SrReentryDirKeyPub()      { return SrReentryDirKey(); }
+   string FibExtArmedKeyPub()       { return FibExtArmedKey(); }
+   string FibExtPeakKeyPub()        { return FibExtPeakKey(); }
 
    double BasketProfit()
      {
@@ -561,6 +565,8 @@ public:
          GlobalVariableSet(Add2TicketKey(), 0);
          GlobalVariableSet(Add2EntryKey(), 0);
          GlobalVariableSet(Add2FiredKey(), 0);
+         GlobalVariableSet(FibExtArmedKey(), 0);
+         GlobalVariableSet(FibExtPeakKey(), 0);
          m_lastEntryPrice = 0.0;
          m_lastCloseFailLog = 0;
          if(closedCount > 0)
@@ -785,6 +791,8 @@ public:
          GlobalVariableSet(SrM15WatcherPeakKey(), 0);
          GlobalVariableSet(SrM15WatcherFarKey(), 0);
          GlobalVariableSet(SrReentryArmedKey(), 0);
+         GlobalVariableSet(FibExtArmedKey(), 0);
+         GlobalVariableSet(FibExtPeakKey(), 0);
          GlobalVariableSet(TpAlertKey(), 0);
          double initialR = MathAbs(fillPrice - sl);
          if(initialR <= 0.0) initialR = atr_value;

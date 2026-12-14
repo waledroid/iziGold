@@ -370,6 +370,17 @@ class SignalDb(
                 self.conn.execute("ALTER TABLE trades ADD COLUMN symbol TEXT DEFAULT 'XAUUSD'")
             except sqlite3.OperationalError:
                 pass
+        for col, col_def in (
+            ("fib_mode", "TEXT DEFAULT ''"),
+            ("fib_retrace_pct", "REAL DEFAULT -1"),
+            ("fib_ext_pct", "REAL DEFAULT -1"),
+            ("fib_confluent", "INTEGER DEFAULT -1"),
+        ):
+            if col not in trade_cols:
+                try:
+                    self.conn.execute(f"ALTER TABLE trades ADD COLUMN {col} {col_def}")
+                except sqlite3.OperationalError:
+                    pass
         prop_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(proposals)").fetchall()}
         if "symbol" not in prop_cols:
             try:

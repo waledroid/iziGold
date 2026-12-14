@@ -185,7 +185,8 @@ public:
                         string newsJson = "", int newsBlackoutMin = 0,
                         string wavePhase = "", string gateStatus = "",
                         bool gateBlocked = false, string vpEnergy = "",
-                        string activeRegime = "", string srArmedWall = "")
+                        string activeRegime = "", string srArmedWall = "",
+                        string fibState = "")
      {
       // Forming (bar 0) OHLC for the service's /chart real-time render.
       // Zeros on CopyRates failure -- the service treats 0 as "no forming
@@ -230,7 +231,8 @@ public:
                      ",\"gate_blocked\":" + (gateBlocked ? "true" : "false") +
                      ",\"vp_energy\":\"" + JsonEscape(vpEnergy) + "\"" +
                      ",\"active_regime\":\"" + JsonEscape(activeRegime) + "\"" +
-                     ",\"sr_armed_wall\":\"" + JsonEscape(srArmedWall) + "\"";
+                     ",\"sr_armed_wall\":\"" + JsonEscape(srArmedWall) + "\"" +
+                     ",\"fib_state\":\"" + JsonEscape(fibState) + "\"";
       // Upcoming high-impact USD events (NewsGuard.UpcomingJson) + blackout
       // radius, for /news and the pre-blackout heads-up. Omitted entirely
       // when the guard is off/empty-handed — pydantic defaults cover it.
@@ -353,7 +355,9 @@ public:
                        int newsBlackout = -1, int rsiAgree = -1,
                        int srAgree = -1, string srTier = "",
                        double slippagePts = 0.0, int execMs = 0,
-                       double reqPrice = 0.0)
+                       double reqPrice = 0.0, string fibMode = "",
+                       double fibRetracePct = -1.0, double fibExtPct = -1.0,
+                       int fibConfluent = -1)
      {
       string json = "{\"event\":\"" + event + "\"" +
                     ",\"strategy_id\":\"" + strategyId + "\"" +
@@ -377,6 +381,10 @@ public:
       if(slippagePts != 0.0) json += ",\"slippage_pts\":" + DoubleToString(slippagePts, 1);
       if(execMs > 0) json += ",\"exec_ms\":" + (string)execMs;
       if(reqPrice > 0.0) json += ",\"req_price\":" + DoubleToString(reqPrice, _Digits);
+      if(fibMode != "") json += ",\"fib_mode\":\"" + JsonEscape(fibMode) + "\"";
+      if(fibRetracePct >= 0.0) json += ",\"fib_retrace_pct\":" + DoubleToString(fibRetracePct, 4);
+      if(fibExtPct >= 0.0) json += ",\"fib_ext_pct\":" + DoubleToString(fibExtPct, 4);
+      if(fibConfluent >= 0) json += ",\"fib_confluent\":" + (string)fibConfluent;
       json += "}";
 
       char req[], res[];

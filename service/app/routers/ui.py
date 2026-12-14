@@ -686,6 +686,12 @@ def ui_agent_scorecard(request: Request = None):
     return target_app.state.db.agent_scorecard()
 
 
+@router.get("/api/fib-scorecard")
+def ui_fib_scorecard(request: Request = None):
+    target_app = _get_app(request)
+    return target_app.state.db.fib_scorecard()
+
+
 @router.get("/api/equity")
 def ui_equity(request: Request = None):
     target_app = _get_app(request)

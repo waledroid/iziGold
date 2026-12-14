@@ -73,7 +73,7 @@
 <body>
   <div class="wrap">
     <div class="top">
-      <h1>Entry Pipeline JSON (Stages 1–7)</h1>
+      <h1>Entry Pipeline JSON (Stages 1–8)</h1>
       <a class="back" href="/">← Back to Dashboard</a>
     </div>
 
@@ -99,6 +99,7 @@
         <span class="label">Trade Regime:</span>
         <span id="presetButtons"></span>
         <button id="autoRegimeBtn" onclick="toggleAutoRegime()" title="When ON, MT5 CRegimeManager automatically switches regimes based on live Wave Info">Auto-Regime: OFF</button>
+        <button id="fibStageBtn" onclick="toggleStage8Fib()" title="Master Stage 8 Fibonacci toggle — OFF reverts 100% to baseline fixed-ATR rules on next 1s heartbeat">Stage 8 Fib: OFF</button>
         <span id="presetBadge" class="badge">regime: —</span>
       </div>
       <div id="edMsg" class="msg"></div>
@@ -149,6 +150,36 @@
         autoBtn.textContent = autoRegimeOn ? "Auto-Regime: ON" : "Auto-Regime: OFF";
         autoBtn.classList.toggle("preset-active", autoRegimeOn);
       }
+      const fibBtn = document.getElementById("fibStageBtn");
+      const fibOn = !!(cachedPipeline && cachedPipeline.stage8_fibonacci && cachedPipeline.stage8_fibonacci.enabled);
+      if (fibBtn) {
+        fibBtn.textContent = fibOn ? "Stage 8 Fib: ON" : "Stage 8 Fib: OFF";
+        fibBtn.classList.toggle("preset-active", fibOn);
+      }
+    }
+
+    async function toggleStage8Fib() {
+      if (!cachedPipeline) return;
+      const cur = !!(cachedPipeline.stage8_fibonacci && cachedPipeline.stage8_fibonacci.enabled);
+      const next = !cur;
+      const updated = JSON.parse(JSON.stringify(cachedPipeline));
+      if (!updated.stage8_fibonacci) updated.stage8_fibonacci = {};
+      updated.stage8_fibonacci.enabled = next;
+      const res = await fetch("/api/entry-pipeline", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pipeline-Password": pipelinePassword
+        },
+        body: JSON.stringify({ pipeline: updated })
+      });
+      const data = await res.json();
+      if (!res.ok) { setMsg("edMsg", "Fib toggle failed: " + (data.detail || res.status), "err"); return; }
+      cachedPipeline = data.pipeline;
+      cachedRegimes = data.regimes_config;
+      if (editorMode === "pipeline") syncEditorText();
+      renderPresetControls(data.presets, data.active_preset, data.auto_regime);
+      setMsg("edMsg", next ? "Stage 8 Fibonacci ENABLED (live on next 1s heartbeat)." : "Stage 8 Fibonacci DISABLED (reverted 100% to baseline fixed-ATR).", "ok");
     }
 
     function syncEditorText() {

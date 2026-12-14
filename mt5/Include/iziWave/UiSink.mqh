@@ -12,6 +12,9 @@
 #include <iziWave/VolumeProfile.mqh>
 #include <iziWave/Reconciler.mqh>
 #include <iziWave/NewsGuard.mqh>
+#include <iziWave/SrZones.mqh>
+#include <iziWave/Core/WaveInfoModule.mqh>
+#include <iziWave/EntryPipeline/EntryPipeline.mqh>
 
 class CUiSink : public CTradeEventSink
   {
@@ -22,9 +25,17 @@ private:
    CReconciler       *m_recon;
    CNewsGuard        *m_news;
    CVolumeProfile    *m_vp;
+   CWaveInfoModule   *m_waveInfo;
+   CEntryPipeline    *m_pipeline;
+   CSrZoneSet        *m_srZones;
+
+   string FibEntRetKey()  const { return "XAU_FIB_ENT_RET_"  + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string FibEntConfKey() const { return "XAU_FIB_ENT_CONF_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
 
 public:
-   CUiSink() : m_registry(NULL), m_ui(NULL), m_boxes(NULL), m_recon(NULL), m_news(NULL), m_vp(NULL) {}
+   CUiSink()
+      : m_registry(NULL), m_ui(NULL), m_boxes(NULL), m_recon(NULL),
+        m_news(NULL), m_vp(NULL), m_waveInfo(NULL), m_pipeline(NULL), m_srZones(NULL) {}
 
    void Init(CStrategyRegistry *registry, CUiApi *ui, CTradeBoxes *boxes, CReconciler *recon,
              CNewsGuard *news = NULL, CVolumeProfile *vp = NULL)
@@ -35,6 +46,13 @@ public:
       m_recon    = recon;
       m_news     = news;
       m_vp       = vp;
+     }
+
+   void SetFibContext(CWaveInfoModule *waveInfo, CEntryPipeline *pipeline, CSrZoneSet *srZones = NULL)
+     {
+      m_waveInfo = waveInfo;
+      m_pipeline = pipeline;
+      m_srZones  = srZones;
      }
 
    void SetVolumeProfileDraw(bool on)
@@ -131,10 +149,70 @@ public:
       // open/add rows only — closes stay -1 like the agree verdicts.
       if(event != "close" && m_news != NULL)
          newsBlackout = m_news.InBlackout() ? 1 : 0;
+
+      // Stage 8 Fibonacci telemetry (shadow-logged even when Stage 8 is OFF so
+      // /api/fib-scorecard can A/B compare baseline vs Fib-enabled baskets).
+      string fibMode = "";
+      double fibRetracePct = -1.0, fibExtPct = -1.0;
+      int    fibConfluent  = -1;
+      if(m_pipeline != NULL && (m_pipeline.m_stage8.IsEnabled() || m_pipeline.m_stage8.UseShadowLog()) && m_waveInfo != NULL)
+        {
+         SWaveState ws = m_waveInfo.State();
+         fibMode   = m_pipeline.m_stage8.ModeTag();
+         fibExtPct = (ws.fibCurExtPct >= 0.0) ? ws.fibCurExtPct : -1.0;
+
+         if(event != "close")
+           {
+            fibRetracePct = (ws.fibPriorFlipRetracePct >= 0.0) ? ws.fibPriorFlipRetracePct : ws.fibCurRetracePct;
+            fibConfluent  = 0;
+            if(m_srZones != NULL && ws.atrLive > 0.0)
+              {
+               for(int ti = 0; ti < m_srZones.TierCount() && fibConfluent == 0; ti++)
+                 {
+                  CSrZoneTier *tier = m_srZones.Tier(ti);
+                  if(tier == NULL) continue;
+                  for(int role = 0; role <= 1; role++)
+                    {
+                     SrZone cz;
+                     if(tier.GetCanonical(role, cz) && !cz.projected)
+                       {
+                        string dummyLvl = "";
+                        if(m_pipeline.m_stage8.IsSrWallConfluent(cz.lo, cz.hi, ws.atrLive, ws, dummyLvl))
+                          {
+                           fibConfluent = 1;
+                           break;
+                          }
+                       }
+                    }
+                 }
+              }
+            if(event == "open")
+              {
+               GlobalVariableSet(FibEntRetKey(),  fibRetracePct);
+               GlobalVariableSet(FibEntConfKey(), (double)fibConfluent);
+              }
+           }
+         else
+           {
+            if(GlobalVariableCheck(FibEntRetKey()))
+               fibRetracePct = GlobalVariableGet(FibEntRetKey());
+            else
+               fibRetracePct = (ws.fibPriorFlipRetracePct >= 0.0) ? ws.fibPriorFlipRetracePct : ws.fibCurRetracePct;
+            if(GlobalVariableCheck(FibEntConfKey()))
+               fibConfluent = (int)MathRound(GlobalVariableGet(FibEntConfKey()));
+            if(basketGone)
+              {
+               GlobalVariableDel(FibEntRetKey());
+               GlobalVariableDel(FibEntConfKey());
+              }
+           }
+        }
+
       long id = m_ui.PostTradeEvent(event, strategyId, dir, lots, price, sl, reason, ticket,
                                     profit, tp, basketGone, entryMode, htfAgree, ema200Agree,
                                     newsBlackout, rsiAgree, srAgree, srTier,
-                                    slippagePts, execMs, reqPrice);
+                                    slippagePts, execMs, reqPrice,
+                                    fibMode, fibRetracePct, fibExtPct, fibConfluent);
       if(id < 0) return;
       // Live close reported successfully -> the reconciler never needs to
       // re-report this deal on the next MT5/service restart. CloseAll's

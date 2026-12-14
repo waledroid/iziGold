@@ -34,6 +34,7 @@ private:
    string          m_vpEnergyTag;
    string          m_activeRegime;
    string          m_srArmedWall;
+   string          m_fibState;
    datetime        m_lastWinDrawBar;
    datetime        m_lastVpDrawnBar;
    ulong           m_lastVisualMs;
@@ -106,6 +107,7 @@ public:
         m_vpEnergyTag(""),
         m_activeRegime("hybrid_runner"),
         m_srArmedWall(""),
+        m_fibState(""),
         m_lastWinDrawBar(0),
         m_lastVpDrawnBar(0),
         m_lastVisualMs(0)
@@ -135,6 +137,7 @@ public:
    string VpEnergyTag() const                        { return m_vpEnergyTag; }
    string ActiveRegime() const                       { return m_activeRegime; }
    string SrArmedWall() const                        { return m_srArmedWall; }
+   string FibState() const                           { return m_fibState; }
 
    // Subscribed to sibling module events (automatically syncs HUD gate status & regime!)
    virtual void OnEvent(const SModuleEvent &evt) override
@@ -258,6 +261,16 @@ public:
          if(livePx <= 0.0) livePx = iClose(_Symbol, PERIOD_CURRENT, 0);
          m_srBoxes.RefreshLiveState(livePx, atrVal, srArmed);
         }
+
+      // 3c. Stage 8 Fibonacci telemetry summary & optional right-margin chart rails
+      if(m_waveInfo != NULL)
+        {
+         SWaveState wsFib = m_waveInfo.State();
+         m_fibState = m_pipeline.m_stage8.StateSummary(wsFib);
+         m_pipeline.m_stage8.DrawChartOverlay(wsFib, (openCount > 0));
+        }
+      else
+         m_fibState = "";
 
       // 4. Compact institutional top-left HUD
       double spreadPts      = (double)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);

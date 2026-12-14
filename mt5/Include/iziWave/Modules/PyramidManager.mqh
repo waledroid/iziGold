@@ -11,6 +11,7 @@
 #include <iziWave/Core/WaveInfoModule.mqh>
 #include <iziWave/TradeManager.mqh>
 #include <iziWave/Modules/PyramidModule.mqh>
+#include <iziWave/EntryPipeline/EntryPipeline.mqh>
 
 class CPyramidManager : public IIziModule
   {
@@ -19,6 +20,7 @@ private:
    CTradeManager *m_trades;
    CRiskManager  *m_risk;
    CSrZoneSet    *m_srZones;
+   CEntryPipeline *m_pipeline;
    string         m_srTiers;
    double         m_srPyramidRoomAtr;
    bool           m_plAllowAdd1;
@@ -36,6 +38,7 @@ public:
         m_trades(NULL),
         m_risk(NULL),
         m_srZones(NULL),
+        m_pipeline(NULL),
         m_srTiers("H4,H1"),
         m_srPyramidRoomAtr(0.50),
         m_plAllowAdd1(true),
@@ -49,12 +52,13 @@ public:
      {}
 
    void Configure(CTradeManager *trades, CRiskManager *risk, CSrZoneSet *srZones,
-                  string srTiers, double srPyramidRoomAtr)
+                  string srTiers, double srPyramidRoomAtr, CEntryPipeline *pipeline = NULL)
      {
       m_trades           = trades;
       if(m_trades != NULL) m_trades.ConfigureTrade(m_trade);
       m_risk             = risk;
       m_srZones          = srZones;
+      m_pipeline         = pipeline;
       m_srTiers          = srTiers;
       m_srPyramidRoomAtr = (srPyramidRoomAtr > 0.0) ? srPyramidRoomAtr : 0.50;
      }
@@ -116,6 +120,14 @@ public:
       double add2Vol = m_trades.ComputeAdd2Volume(m_vpEnergyLevel == 1);
       double lastEntry = m_trades.LastEntryPrice();
 
+      bool effAllowAdd2 = m_plAllowAdd2;
+      if(effAllowAdd2 && m_pipeline != NULL && m_waveInfo != NULL && m_pipeline.m_stage8.UsePyramidExtGuard())
+        {
+         string fibAddWhy = "";
+         if(!m_pipeline.m_stage8.AllowPyramidAdd2(m_waveInfo.State(), isBuy, currentPx, atrVal, fibAddWhy))
+            effAllowAdd2 = false;
+        }
+
       CPyramidModule::EvaluatePyramidAdds(
          m_trade, m_trades.SinkPtr(), isBuy, currentPx, atrVal, totalAdv,
          oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
@@ -123,7 +135,7 @@ public:
          m_trades.Add1TicketKeyPub(), m_trades.Add1EntryKeyPub(), m_trades.Add1FiredKeyPub(),
          m_trades.Add2TicketKeyPub(), m_trades.Add2EntryKeyPub(), m_trades.Add2FiredKeyPub(),
          m_trades.LastEntryPriceKeyPub(), lastEntry,
-         m_plAllowAdd1, m_plAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr,
+         m_plAllowAdd1, effAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr,
          add2Vol);
       m_trades.SetLastEntryPrice(lastEntry);
 

@@ -144,6 +144,18 @@ struct SWaveState
    double             priorChopBoxHigh; // highest high across the last 3 completed waves
    double             priorChopBoxLow;  // lowest low across the last 3 completed waves
 
+   // 6b. Pure-Facts Fibonacci Anchors (derived from swingStartPrice -> peakPrice & m_history[0])
+   double             fibRet382;             // 38.2% pullback level of current wave
+   double             fibRet500;             // 50.0% pullback level of current wave
+   double             fibRet618;             // 61.8% pullback level of current wave
+   double             fibRet786;             // 78.6% pullback level of current wave
+   double             fibExt1272;            // 127.2% extension of prior completed wave range
+   double             fibExt1618;            // 161.8% extension of prior completed wave range
+   double             fibCurRetracePct;      // live pullback fraction of current wave (0.0 at peak, 0.382..0.618 golden pocket; -1 if n/a)
+   double             fibPriorFlipRetracePct;// fraction of prior wave range retraced at current flip originPrice (-1 if n/a)
+   double             fibCurExtPct;          // current wave advance / prior wave range (e.g. 1.272, 1.618; -1 if n/a)
+   double             fibPriorRange;         // high - low of m_history[0] (0 if n/a)
+
    // 7. Authoritative Phase & Category
    ENUM_WAVE_PHASE    phase;
    ENUM_WAVE_CATEGORY category;
@@ -205,6 +217,16 @@ struct SWaveState
       priorChopDead      = false;
       priorChopBoxHigh   = 0.0;
       priorChopBoxLow    = 0.0;
+      fibRet382          = 0.0;
+      fibRet500          = 0.0;
+      fibRet618          = 0.0;
+      fibRet786          = 0.0;
+      fibExt1272         = 0.0;
+      fibExt1618         = 0.0;
+      fibCurRetracePct   = -1.0;
+      fibPriorFlipRetracePct = -1.0;
+      fibCurExtPct       = -1.0;
+      fibPriorRange      = 0.0;
       phase              = WAVE_PHASE_NONE;
       category           = WAVE_CAT_UNKNOWN;
      }

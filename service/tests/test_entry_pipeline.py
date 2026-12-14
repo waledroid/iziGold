@@ -59,12 +59,14 @@ def test_config_file_matches_default_schema():
 def test_mql5_node_ids_match_python_schema_exact_parity():
     """Every CEntryNode/Gate/Trigger/Path ID declared in EntryPipeline/*.mqh must
     match ALL_NODE_IDS in config/entry_pipeline.json with zero drift."""
-    id_re = re.compile(r'"((?:stage[1-7]_[a-z0-9_]+)(?:\.[a-z0-9_]+)*)"')
+    id_re = re.compile(r'"((?:stage[1-8]_[a-z0-9_]+)(?:\.[a-z0-9_]+)*)"')
     mql_ids = set()
     for mqh in sorted(PIPELINE_DIR.glob("Stage*.mqh")):
         mql_ids.update(id_re.findall(mqh.read_text(encoding="utf-8")))
-    assert len(mql_ids) == 71
+    assert len(mql_ids) == 79
     assert "stage3_primary_flip.stretch_defer" in mql_ids
+    assert "stage8_fibonacci" in mql_ids
+    assert "stage8_fibonacci.pullback_golden_zone" in mql_ids
     assert mql_ids == set(ALL_NODE_IDS), (
         f"MQL5 vs Python pipeline drift: "
         f"only_mql={sorted(mql_ids - set(ALL_NODE_IDS))}, "
@@ -346,3 +348,75 @@ def test_mql5_regime_manager_registered_on_bus():
     assert "class CRegimeManager : public IIziModule" in reg_mqh
     assert 'IIziModule("regime_manager"' in reg_mqh
     assert "g_bus.Register(&g_regimeMgr);" in ea_src
+
+
+def test_stage8_fibonacci_defaults_toggle_and_scorecard(client):
+    hdrs = {"X-Pipeline-Password": "test_secret_pw"}
+    ep = client.get("/api/entry-pipeline", headers=hdrs).json()
+    s8 = ep["pipeline"]["stage8_fibonacci"]
+    assert s8["enabled"] is False
+    assert s8["shadow_log"] is True
+    assert s8["draw_chart"] is False
+    assert "stage8_fibonacci=0" in ep["entry_modules"]
+    assert "stage8_fibonacci.shadow_log=1" in ep["entry_modules"]
+
+    # 1-click hot toggle ON preserves active preset & propagates on heartbeat
+    r_on = client.put("/api/entry-pipeline", json={"id": "stage8_fibonacci", "enabled": True}, headers=hdrs)
+    assert r_on.status_code == 200
+    assert "stage8_fibonacci=1" in r_on.json()["entry_modules"]
+    assert r_on.json()["active_preset"] == "hybrid_runner"
+
+    hb = client.post("/heartbeat", json={
+        "equity": 5000.0, "balance": 5000.0, "floating_pl": 0.0,
+        "symbol": "XAUUSD", "fib_state": "ON ret=38% ext=1.27x",
+    })
+    assert hb.status_code == 200
+    assert "stage8_fibonacci=1" in hb.json()["entry_modules"]
+
+    # Instant revert back to OFF
+    r_off = client.put("/api/entry-pipeline", json={"id": "stage8_fibonacci", "enabled": False}, headers=hdrs)
+    assert r_off.status_code == 200
+    assert "stage8_fibonacci=0" in r_off.json()["entry_modules"]
+
+    # Record baseline (fib_off) & Fib-enabled (fib_on) closed trades and check /api/fib-scorecard
+    sample_closes = [
+        {"event": "close", "strategy_id": "iziGold15", "direction": "BUY", "symbol": "XAUUSD",
+         "lots": 0.03, "price": 4700.0, "profit": 42.5, "reason": "wave retracement",
+         "fib_mode": "off", "fib_retrace_pct": 0.35, "fib_ext_pct": 1.40, "fib_confluent": 0},
+        {"event": "close", "strategy_id": "iziGold15", "direction": "SELL", "symbol": "XAUUSD",
+         "lots": 0.03, "price": 4680.0, "profit": -18.0, "reason": "stop-loss",
+         "fib_mode": "off", "fib_retrace_pct": 0.62, "fib_ext_pct": 0.20, "fib_confluent": 0},
+        {"event": "close", "strategy_id": "iziGold15", "direction": "BUY", "symbol": "XAUUSD",
+         "lots": 0.03, "price": 4750.0, "profit": 55.0, "reason": "Fib 161.8% extension rejection",
+         "fib_mode": "on:PCEAS", "fib_retrace_pct": 0.41, "fib_ext_pct": 1.62, "fib_confluent": 1},
+    ]
+    for ev in sample_closes:
+        resp = client.post("/trade-event", json=ev)
+        assert resp.status_code == 200
+
+    sc = client.get("/api/fib-scorecard").json()
+    assert sc["by_mode"]["fib_off"]["trades"] == 2
+    assert sc["by_mode"]["fib_off"]["net_pnl"] == pytest.approx(24.5)
+    assert sc["by_mode"]["fib_on"]["trades"] == 1
+    assert sc["by_mode"]["fib_on"]["net_pnl"] == pytest.approx(55.0)
+    assert sc["by_mode"]["fib_on"]["win_rate_pct"] == pytest.approx(100.0)
+    assert sc["by_retrace_bucket"]["early_<50"]["trades"] == 2
+    assert sc["by_retrace_bucket"]["mid_50_786"]["trades"] == 1
+
+
+def test_mql5_stage8_fibonacci_wiring():
+    ea_src = (ROOT / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
+    dec_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    exit_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
+    pyr_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
+    vis_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "VisualsModule.mqh").read_text(encoding="utf-8")
+    sink_src = (ROOT / "mt5" / "Include" / "iziWave" / "UiSink.mqh").read_text(encoding="utf-8")
+    assert "EvaluateFlipSizing(" in dec_src
+    assert "EvaluatePullbackGoldenZone(" in dec_src
+    assert "EvaluateExtensionExit(" in exit_src
+    assert "IsSrWallConfluent(" in exit_src
+    assert "AllowPyramidAdd2(" in pyr_src
+    assert "DrawChartOverlay(" in vis_src
+    assert "SetFibContext(" in sink_src
+    assert "g_uiSink.SetFibContext(&g_waveInfo, &g_entryPipeline, &g_srZones);" in ea_src
+    assert "g_entryPipeline.m_stage8.ClearChartOverlay();" in ea_src

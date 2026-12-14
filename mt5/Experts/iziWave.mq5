@@ -666,6 +666,7 @@ int OnInit()
    g_entryPipeline.Init();
    g_entryPipeline.m_stage7.Init(VpLookbackBars, VpBins, VpValueAreaPct);
    g_uiSink.Init(&g_registry, &g_ui, &g_tradeBoxes, &g_recon, &g_news, &g_volumeProfile);
+   g_uiSink.SetFibContext(&g_waveInfo, &g_entryPipeline, &g_srZones);
    g_recon.ReconcileOfflineCloses();
    g_news.Init(NewsGuardEnabled, NewsBlackoutMin);
    g_risk.Init(RiskPerTradePct, MaxDrawdownPct, MaxSpreadPoints, AdxTrendThreshold,
@@ -687,8 +688,8 @@ int OnInit()
                         2.50, SrClearanceMaxChaseAtr, SrRoomAtr, SrTiers, SrEnforceEntry);
    g_exitMgr.Configure(&g_trades, &g_srZones, SrTiers, SrM15ExtMinAtr, SrM15WaveMinAtr,
                        WaveRetraceEmaArmAtr, WaveRetraceEmaRetAtr,
-                       WaveRetraceCapArmAtr, WaveRetraceCapRetAtr);
-   g_pyramidMgr.Configure(&g_trades, &g_risk, &g_srZones, SrTiers, SrPyramidRoomAtr);
+                       WaveRetraceCapArmAtr, WaveRetraceCapRetAtr, &g_entryPipeline);
+   g_pyramidMgr.Configure(&g_trades, &g_risk, &g_srZones, SrTiers, SrPyramidRoomAtr, &g_entryPipeline);
    g_regimeMgr.Configure(&g_trades, &g_entryPipeline);
    g_visuals.Configure(&g_trades, &g_risk, &g_hud, &g_tradeBoxes, &g_volumeProfile, &g_entryPipeline,
                        ShowWindowLines, ShowVolumeProfile, ShowVpRails, MaxSpreadAtrRatio, &g_srBoxes);
@@ -879,7 +880,8 @@ void OnTimer()
                                   g_news.UpcomingJson(), NewsBlackoutMin,
                                   g_waveInfo.PhaseTag(), g_visuals.GateStatus(),
                                   g_visuals.GateBlocked(), g_visuals.VpEnergyTag(),
-                                  g_regimeMgr.ActiveRegime(), g_visuals.SrArmedWall());
+                                  g_regimeMgr.ActiveRegime(), g_visuals.SrArmedWall(),
+                                  g_visuals.FibState());
 
    g_risk.ApplyRuntimeConfig(runtimeRiskPct, runtimeMaxDdPct,
                              runtimeWinStart, runtimeWinEnd, runtimeMaxExpoMin);
@@ -996,6 +998,7 @@ void OnDeinit(const int reason)
    g_srBoxes.Clear();
    g_volumeProfile.Clear();
    g_tradeBoxes.Clear();
+   g_entryPipeline.m_stage8.ClearChartOverlay();
    CStrategy *a = g_registry.Active();
    if(a != NULL) a.ClearPaint();
    g_registry.Clear();
@@ -1050,6 +1053,8 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
      {
       g_trades.RecordExitTime();
       GlobalVariableSet(g_trades.BreakevenLockedKeyPub(), 0.0);
+      GlobalVariableSet(g_trades.FibExtArmedKeyPub(), 0.0);
+      GlobalVariableSet(g_trades.FibExtPeakKeyPub(), 0.0);
      }
    g_uiSink.OnTradeEvent("close", dir, lots, price, 0.0, reason, (long)trans.deal, profit, 0.0,
                          isFinal, g_trades.EntryModeStr());

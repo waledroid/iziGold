@@ -131,6 +131,16 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         "apply_to_reentries": True,
         "draw_chart": False,
     },
+    "stage8_fibonacci": {
+        "enabled": False,
+        "shadow_log": True,
+        "pullback_golden_zone": True,
+        "sr_confluence": True,
+        "ext_exit_161": True,
+        "pyramid_ext_guard": True,
+        "flip_retrace_sizing": True,
+        "draw_chart": False,
+    },
 }
 
 # Back-compat export of default named regimes; live presets are loaded from

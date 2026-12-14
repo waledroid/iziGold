@@ -752,6 +752,58 @@ public:
       if(m_state.srAgree == 1)     conf++;
       m_state.confluenceScore = conf;
 
+      // 6b. Pure-Facts Fibonacci Anchors (current wave pullback + prior wave extensions)
+      m_state.fibRet382 = 0.0; m_state.fibRet500 = 0.0; m_state.fibRet618 = 0.0; m_state.fibRet786 = 0.0;
+      m_state.fibExt1272 = 0.0; m_state.fibExt1618 = 0.0;
+      m_state.fibCurRetracePct = -1.0;
+      m_state.fibPriorFlipRetracePct = -1.0;
+      m_state.fibCurExtPct = -1.0;
+      m_state.fibPriorRange = 0.0;
+
+      if(m_state.swingStartPrice > 0.0 && m_state.peakPrice > 0.0)
+        {
+         double waveSpan = (dir == SIGNAL_BUY)
+                           ? (m_state.peakPrice - m_state.swingStartPrice)
+                           : (m_state.swingStartPrice - m_state.peakPrice);
+         if(waveSpan > 0.25 * effAtr)
+           {
+            double sgn = (dir == SIGNAL_BUY) ? -1.0 : 1.0;
+            m_state.fibRet382 = m_state.peakPrice + sgn * 0.382 * waveSpan;
+            m_state.fibRet500 = m_state.peakPrice + sgn * 0.500 * waveSpan;
+            m_state.fibRet618 = m_state.peakPrice + sgn * 0.618 * waveSpan;
+            m_state.fibRet786 = m_state.peakPrice + sgn * 0.786 * waveSpan;
+            double pbDist = (dir == SIGNAL_BUY) ? (m_state.peakPrice - livePx) : (livePx - m_state.peakPrice);
+            m_state.fibCurRetracePct = MathMax(0.0, pbDist / waveSpan);
+           }
+        }
+      if(m_historyCount >= 1)
+        {
+         double pHi = m_history[0].highPrice;
+         double pLo = m_history[0].lowPrice;
+         double pRng = pHi - pLo;
+         if(pRng > 0.25 * effAtr)
+           {
+            m_state.fibPriorRange = pRng;
+            double anchor = (m_state.swingStartPrice > 0.0) ? m_state.swingStartPrice : ((dir == SIGNAL_BUY) ? pLo : pHi);
+            if(dir == SIGNAL_BUY)
+              {
+               m_state.fibExt1272 = anchor + 1.272 * pRng;
+               m_state.fibExt1618 = anchor + 1.618 * pRng;
+               if(m_state.originPrice > 0.0)
+                  m_state.fibPriorFlipRetracePct = MathMax(0.0, (m_state.originPrice - pLo) / pRng);
+               m_state.fibCurExtPct = (livePx - anchor) / pRng;
+              }
+            else
+              {
+               m_state.fibExt1272 = anchor - 1.272 * pRng;
+               m_state.fibExt1618 = anchor - 1.618 * pRng;
+               if(m_state.originPrice > 0.0)
+                  m_state.fibPriorFlipRetracePct = MathMax(0.0, (pHi - m_state.originPrice) / pRng);
+               m_state.fibCurExtPct = (anchor - livePx) / pRng;
+              }
+           }
+        }
+
       // 7. Category & Structural Phase
       ENUM_WAVE_CATEGORY prevCat = m_state.category;
       m_state.category = ClassifyCategory();

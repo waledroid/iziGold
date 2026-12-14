@@ -11,6 +11,7 @@
 #include <iziWave/Core/WaveInfoModule.mqh>
 #include <iziWave/TradeManager.mqh>
 #include <iziWave/Modules/ExitRideModule.mqh>
+#include <iziWave/EntryPipeline/EntryPipeline.mqh>
 
 class CExitManager : public IIziModule
   {
@@ -18,6 +19,7 @@ private:
    CTrade         m_trade;
    CTradeManager *m_trades;
    CSrZoneSet    *m_srZones;
+   CEntryPipeline *m_pipeline;
    string         m_srTiers;
    bool           m_plExitSrWatcher;
    bool           m_plExitSrAddsOnly;
@@ -44,6 +46,7 @@ public:
       : IIziModule("exit_manager", true),
         m_trades(NULL),
         m_srZones(NULL),
+        m_pipeline(NULL),
         m_srTiers("H4,H1"),
         m_plExitSrWatcher(true),
         m_plExitSrAddsOnly(false),
@@ -69,11 +72,13 @@ public:
    void Configure(CTradeManager *trades, CSrZoneSet *srZones, string srTiers,
                   double srM15ExtMinAtr, double srM15WaveMinAtr,
                   double emaArmAtr, double emaRetAtr,
-                  double capArmAtr, double capRetAtr)
+                  double capArmAtr, double capRetAtr,
+                  CEntryPipeline *pipeline = NULL)
      {
       m_trades          = trades;
       if(m_trades != NULL) m_trades.ConfigureTrade(m_trade);
       m_srZones         = srZones;
+      m_pipeline        = pipeline;
       m_srTiers         = srTiers;
       if(srM15ExtMinAtr  > 0.0) m_srM15ExtMinAtr  = srM15ExtMinAtr;
       if(srM15WaveMinAtr > 0.0) m_srM15WaveMinAtr = srM15WaveMinAtr;
@@ -166,6 +171,19 @@ public:
         {
          string srExitReason = "";
          double effH1MinProfitAtr = m_chopDefense ? 0.50 : 0.75;
+         // Stage 8 Fibonacci: S/R + Fib confluence tightens H1 profit floor to 0.50 ATR (no-op when disabled)
+         if(effH1MinProfitAtr > 0.50 && m_pipeline != NULL && m_waveInfo != NULL &&
+            m_srZones != NULL && m_pipeline.m_stage8.UseSrConfluence())
+           {
+            string wTier = "", fibLvl = "";
+            double wEdge = 0.0, wFar = 0.0;
+            if(m_srZones.VerdictWithEdge(dir, currentPx, 0.30 * atrVal, "H1", wTier, wEdge, wFar) == 0)
+              {
+               double wLo = MathMin(wEdge, wFar), wHi = MathMax(wEdge, wFar);
+               if(m_pipeline.m_stage8.IsSrWallConfluent(wLo, wHi, atrVal, m_waveInfo.State(), fibLvl))
+                  effH1MinProfitAtr = 0.50;
+              }
+           }
          if(CExitRideModule::EvaluateSrWallWatcherExit(
                m_srZones, m_srTiers, isBuy, currentPx, atrVal, basketPnl,
                m_trades.SrWatcherArmedKeyPub(), m_trades.SrWatcherPeakKeyPub(), m_trades.SrWatcherFarKeyPub(),
@@ -190,6 +208,21 @@ public:
                  }
                return true;
               }
+           }
+        }
+
+      // 1c. Stage 8 Fibonacci: 161.8% extension rejection watcher & 38.2% runner giveback (no-op when disabled)
+      if(m_pipeline != NULL && m_waveInfo != NULL && m_pipeline.m_stage8.UseExtExit161())
+        {
+         string fibExitReason = "";
+         if(m_pipeline.m_stage8.EvaluateExtensionExit(
+               isBuy, currentPx, oldestOpenPx, atrVal, basketPnl, m_waveInfo.State(),
+               m_trades.FibExtArmedKeyPub(), m_trades.FibExtPeakKeyPub(), fibExitReason))
+           {
+            m_trades.CloseAll(fibExitReason);
+            if(m_bus != NULL)
+               m_bus.EmitSimple(EVT_EXIT_TRIGGERED, m_id, dir, wid, currentPx, basketPnl, "FIB_161", fibExitReason);
+            return true;
            }
         }
       return false;

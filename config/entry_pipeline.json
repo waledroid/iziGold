@@ -101,5 +101,15 @@
     "no_poc_adds": true,
     "apply_to_reentries": true,
     "draw_chart": false
+  },
+  "stage8_fibonacci": {
+    "enabled": false,
+    "shadow_log": true,
+    "pullback_golden_zone": true,
+    "sr_confluence": true,
+    "ext_exit_161": true,
+    "pyramid_ext_guard": true,
+    "flip_retrace_sizing": true,
+    "draw_chart": false
   }
 }

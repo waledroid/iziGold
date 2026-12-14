@@ -34,8 +34,9 @@ class TradeRepoMixin:
                 "INSERT INTO trades (ts, event, symbol, strategy_id, direction, lots, price,"
                 " sl, reason, ticket, profit, tp, final, entry_mode, htf_agree,"
                 " ema200_agree, news_blackout, rsi_agree, sr_agree, sr_tier,"
-                " slippage_pts, exec_ms, req_price)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " slippage_pts, exec_ms, req_price,"
+                " fib_mode, fib_retrace_pct, fib_ext_pct, fib_confluent)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (int(time.time()), ev["event"], ev.get("symbol", "XAUUSD"), ev.get("strategy_id", "unknown"),
                  ev["direction"], ev["lots"], ev["price"], ev.get("sl", 0.0),
                  ev.get("reason", ""), ev.get("ticket", 0), ev.get("profit", 0.0),
@@ -45,7 +46,11 @@ class TradeRepoMixin:
                  int(ev.get("rsi_agree", -1)),
                  int(ev.get("sr_agree", -1)), str(ev.get("sr_tier", "") or ""),
                  float(ev.get("slippage_pts", 0.0)), int(ev.get("exec_ms", 0)),
-                 float(ev.get("req_price", 0.0))))
+                 float(ev.get("req_price", 0.0)),
+                 str(ev.get("fib_mode", "") or ""),
+                 float(ev.get("fib_retrace_pct", -1.0)),
+                 float(ev.get("fib_ext_pct", -1.0)),
+                 int(ev.get("fib_confluent", -1))))
             self.conn.commit()
             return cur.lastrowid
 
@@ -64,7 +69,8 @@ class TradeRepoMixin:
                 "sl", "reason", "ticket", "screenshot_path", "profit", "render_path",
                 "tp", "final", "entry_mode", "htf_agree", "ema200_agree",
                 "news_blackout", "rsi_agree", "sr_agree", "sr_tier",
-                "slippage_pts", "exec_ms", "req_price"]
+                "slippage_pts", "exec_ms", "req_price",
+                "fib_mode", "fib_retrace_pct", "fib_ext_pct", "fib_confluent"]
         if symbol:
             rows = self.conn.execute(
                 f"SELECT {', '.join(cols)} FROM trades WHERE symbol = ? ORDER BY id DESC LIMIT ?",
@@ -117,3 +123,52 @@ class TradeRepoMixin:
             self.conn.execute(
                 "UPDATE trades SET render_path=? WHERE id=?", (path, trade_id))
             self.conn.commit()
+
+    def fib_scorecard(self) -> dict:
+        """Compare live/shadow trade outcomes across Stage 8 Fib mode (off vs on)
+        and entry retracement buckets (<50%, 50-78.6%, >=78.6%)."""
+        def _agg(rows):
+            out = {}
+            for key, n, wins, pnl, gross_win, gross_loss in rows:
+                n = int(n or 0)
+                wins = int(wins or 0)
+                pnl = round(float(pnl or 0.0), 2)
+                gw = float(gross_win or 0.0)
+                gl = abs(float(gross_loss or 0.0))
+                pf = round(gw / gl, 2) if gl > 0 else (None if gw == 0 else 99.0)
+                out[str(key)] = {
+                    "trades": n,
+                    "wins": wins,
+                    "win_rate_pct": round(100.0 * wins / n, 1) if n else 0.0,
+                    "net_pnl": pnl,
+                    "profit_factor": pf,
+                }
+            return out
+
+        mode_rows = self.conn.execute(
+            "SELECT CASE WHEN fib_mode LIKE 'on%' THEN 'fib_on'"
+            "            WHEN fib_mode != '' THEN 'fib_off'"
+            "            ELSE 'legacy' END AS grp,"
+            " COUNT(*), SUM(CASE WHEN profit > 0 THEN 1 ELSE 0 END),"
+            " SUM(profit),"
+            " SUM(CASE WHEN profit > 0 THEN profit ELSE 0 END),"
+            " SUM(CASE WHEN profit < 0 THEN profit ELSE 0 END)"
+            " FROM trades WHERE event='close' GROUP BY grp"
+        ).fetchall()
+
+        bucket_rows = self.conn.execute(
+            "SELECT CASE WHEN fib_retrace_pct < 0 THEN 'unknown'"
+            "            WHEN fib_retrace_pct < 0.50 THEN 'early_<50'"
+            "            WHEN fib_retrace_pct < 0.786 THEN 'mid_50_786'"
+            "            ELSE 'late_>=786' END AS grp,"
+            " COUNT(*), SUM(CASE WHEN profit > 0 THEN 1 ELSE 0 END),"
+            " SUM(profit),"
+            " SUM(CASE WHEN profit > 0 THEN profit ELSE 0 END),"
+            " SUM(CASE WHEN profit < 0 THEN profit ELSE 0 END)"
+            " FROM trades WHERE event='close' AND fib_retrace_pct >= 0 GROUP BY grp"
+        ).fetchall()
+
+        return {
+            "by_mode": _agg(mode_rows),
+            "by_retrace_bucket": _agg(bucket_rows),
+        }

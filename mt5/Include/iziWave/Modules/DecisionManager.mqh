@@ -141,6 +141,17 @@ private:
       outAllowPyr = chopProbe ? false : vpAllowPyr;
       outScale    = (chopProbe || extraProbe) ? MathMin(vpScale, 0.65) : vpScale;
 
+      if(!isReentry && m_waveInfo != NULL && m_pipeline.m_stage8.UseFlipRetraceSizing())
+        {
+         double fibSc = 1.0; bool fibLockPyr = false; string fibTag = "";
+         m_pipeline.m_stage8.EvaluateFlipSizing(m_waveInfo.State(), fibSc, fibLockPyr, fibTag);
+         if(fibSc < outScale) outScale = fibSc;
+         if(fibLockPyr)       outAllowPyr = false;
+         if(fibTag != "")
+            PrintFormat("DecisionManager: 📐 [Stage8Fib] %s -> scale=%.2fx, pyr=%s",
+                        fibTag, outScale, (outAllowPyr ? "ON" : "LOCKED"));
+        }
+
       if(m_trades != NULL)
          m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
                                         m_pipeline.m_stage7.CurrentPoc(), (int)outEffVpE);
@@ -482,6 +493,15 @@ public:
         {
          outWhy = StringFormat("extreme HVN shelf (%.2fx)", w.vpDensity);
          return false;
+        }
+      if(m_pipeline != NULL && m_pipeline.m_stage8.UsePullbackGolden())
+        {
+         string fibWhy = "";
+         if(!m_pipeline.m_stage8.EvaluatePullbackGoldenZone(w, fibWhy))
+           {
+            outWhy = fibWhy;
+            return false;
+           }
         }
       return true;
      }

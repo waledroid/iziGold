@@ -18,17 +18,18 @@
 #include <iziWave/EntryPipeline/Stage5PyramidAdds.mqh>
 #include <iziWave/EntryPipeline/Stage6ExitRide.mqh>
 #include <iziWave/EntryPipeline/Stage7VolumeProfile.mqh>
+#include <iziWave/EntryPipeline/Stage8Fibonacci.mqh>
 
 class CEntryPipeline
   {
 private:
-   CEntryNode *m_nodes[96];
+   CEntryNode *m_nodes[128];
    int         m_nodeCount;
    string      m_lastCsv;
 
    void Register(CEntryNode *node)
      {
-      if(node == NULL || m_nodeCount >= 96) return;
+      if(node == NULL || m_nodeCount >= 128) return;
       m_nodes[m_nodeCount++] = node;
      }
 
@@ -40,10 +41,11 @@ public:
    CStage5PyramidAdds      m_stage5;
    CStage6ExitRide         m_stage6;
    CStage7VolumeProfile    m_stage7;
+   CStage8Fibonacci        m_stage8;
 
    CEntryPipeline() : m_nodeCount(0), m_lastCsv("")
      {
-      for(int i = 0; i < 96; i++) m_nodes[i] = NULL;
+      for(int i = 0; i < 128; i++) m_nodes[i] = NULL;
      }
 
    void Init()
@@ -55,6 +57,7 @@ public:
       m_stage3.Init();
       m_stage4.Init();
       m_stage7.Init();
+      m_stage8.Init();
 
       // Stage 1
       Register(GetPointer(m_stage1));
@@ -143,6 +146,16 @@ public:
       Register(GetPointer(m_stage7.m_noPocAdds));
       Register(GetPointer(m_stage7.m_applyToReentries));
       Register(GetPointer(m_stage7.m_drawChart));
+
+      // Stage 8: Fibonacci Retracement & Extension Module (default OFF, hot-toggleable via /pipeline)
+      Register(GetPointer(m_stage8));
+      Register(GetPointer(m_stage8.m_shadowLog));
+      Register(GetPointer(m_stage8.m_pullbackGoldenZone));
+      Register(GetPointer(m_stage8.m_srConfluence));
+      Register(GetPointer(m_stage8.m_extExit161));
+      Register(GetPointer(m_stage8.m_pyramidExtGuard));
+      Register(GetPointer(m_stage8.m_flipRetraceSizing));
+      Register(GetPointer(m_stage8.m_drawChart));
      }
 
    CEntryNode *FindNode(string id)

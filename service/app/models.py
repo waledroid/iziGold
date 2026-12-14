@@ -121,6 +121,8 @@ class HeartbeatRequest(BaseModel):
     vp_energy: str = ""
     active_regime: str = ""
     sr_armed_wall: str = ""
+    # Live Stage 8 Fibonacci telemetry (optional; omitted by older EAs)
+    fib_state: str = ""
 
 
 class HeartbeatResponse(BaseModel):
@@ -206,6 +208,11 @@ class TradeEventRequest(BaseModel):
     # tier that judged 0 ("H4"/"H1"/"M15"), "" otherwise.
     sr_agree: int = -1
     sr_tier: str = ""
+    # Stage 8 Fibonacci telemetry (logged in both shadow and active modes for A/B scorecard)
+    fib_mode: str = ""
+    fib_retrace_pct: float = -1.0
+    fib_ext_pct: float = -1.0
+    fib_confluent: int = -1
 
 
 class ProposalResultRequest(BaseModel):
