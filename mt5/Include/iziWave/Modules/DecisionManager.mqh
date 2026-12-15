@@ -453,6 +453,11 @@ public:
          return false;
         }
       bool fibGoldenMode = (m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePullbackGolden());
+      if(fibGoldenMode && (w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50))
+        {
+         outWhy = StringFormat("wave EXHAUSTED (peak=%.2f ATR >= 3.50 ATR) — no late pullback", w.wavePeakTravelAtr);
+         return false;
+        }
       bool isStretchDeferred = (m_stretchDeferWaveId > 0 && w.waveId == m_stretchDeferWaveId);
       if(isStretchDeferred)
         {
@@ -478,7 +483,7 @@ public:
                                m_pullbackMaxWaveAtr, w.wavePeakTravelAtr, w.waveTotalTravelAtr);
          return false;
         }
-      int maxPullbackBars = fibGoldenMode ? 20 : 10;
+      int maxPullbackBars = fibGoldenMode ? 14 : 10;
       if(w.barsAlive > maxPullbackBars)
         {
          outWhy = StringFormat("wave aged (bars=%d > %d)", w.barsAlive, maxPullbackBars);
@@ -724,7 +729,8 @@ public:
             bool coolOk = (!m_pipeline.m_stage4.m_sameWave.m_cooldown.IsEnabled()) ||
                           (effLastExit <= 0) || ((TimeCurrent() - effLastExit) >= barSec);
             string fibTrigReason = "";
-            if(capOk && emaOk && coolOk && wGp.barsAlive >= 1 &&
+            bool vpOk = (!m_pipeline.m_stage7.IsEnabled()) || (wGp.vpEnergy != VP_ENERGY_LOW);
+            if(capOk && emaOk && coolOk && vpOk && wGp.barsAlive >= 2 &&
                (wGp.dir == SIGNAL_BUY || wGp.dir == SIGNAL_SELL) &&
                m_pipeline.m_stage8.HasGoldenPocketProbeTrigger(m_fibEngine.State(), fibTrigReason))
               {

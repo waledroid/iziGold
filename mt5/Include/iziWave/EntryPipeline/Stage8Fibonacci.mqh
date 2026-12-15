@@ -135,6 +135,7 @@ public:
       if(!UsePullbackGolden()) return false;
       if(!f.valid || f.structureBroken || !f.goldenRejected) return false;
       if(f.curExtPct >= 1.618) return false;
+      if(f.curRetracePct < 0.15 || f.curRetracePct > 0.618) return false;
       string cTag = (f.activeClusterScore >= 2 && f.activeClusterTag != "")
                     ? StringFormat(" [Cluster *%d %s]", f.activeClusterScore, f.activeClusterTag)
                     : "";

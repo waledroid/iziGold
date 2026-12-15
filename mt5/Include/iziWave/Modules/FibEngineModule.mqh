@@ -427,11 +427,14 @@ public:
 
       // ---- 4. Real-Time Interaction: Golden Pocket Wick Rejection & Clean Body Breaks ----
       double c1 = iClose(_Symbol, PERIOD_CURRENT, 1);
+      double o1 = iOpen(_Symbol, PERIOD_CURRENT, 1);
       double h1 = iHigh(_Symbol, PERIOD_CURRENT, 1);
       double l1 = iLow(_Symbol, PERIOD_CURRENT, 1);
       double h0 = iHigh(_Symbol, PERIOD_CURRENT, 0);
       double l0 = iLow(_Symbol, PERIOD_CURRENT, 0);
       double o0 = iOpen(_Symbol, PERIOD_CURRENT, 0);
+      datetime bar0T = iTime(_Symbol, PERIOD_CURRENT, 0);
+      datetime bar1T = iTime(_Symbol, PERIOD_CURRENT, 1);
 
       // 4a. Structural breakdown: closed candle broke > 78.6% retracement
       if(m_state.ret786 > 0.0 && c1 > 0.0 && wave.barsAlive >= 1)
@@ -441,7 +444,6 @@ public:
         }
 
       // 4b. Clean closed-bar extension break -> auto-promote target 161.8% -> 200% -> 261.8%
-      datetime bar1T = iTime(_Symbol, PERIOD_CURRENT, 1);
       if((isNewBar || bar1T != m_lastBarScan) && c1 > 0.0 && m_state.ext1618 > 0.0)
         {
          m_lastBarScan = bar1T;
@@ -453,34 +455,41 @@ public:
          else if(cleared161 && m_state.extCleanBreaks < 1) m_state.extCleanBreaks = 1;
         }
 
-      // 4c. Real-Time Golden Pocket (38.2% - 61.8%) Wick Touch & Bounce Rejection
+      // 4c. Real-Time Golden Pocket (38.2% - 61.8%) Pullback Touch & Directional Rejection
+      //     Requires a genuine pullback strictly AFTER the wave peak bar (never an impulse
+      //     bar moving through 38.2%-61.8% or a falling red candle ticking +0.15 ATR).
       m_state.goldenRejected = false;
-      if(m_state.ret382 > 0.0 && m_state.ret618 > 0.0 && !m_state.structureBroken && wave.barsAlive >= 1)
+      if(m_state.curRetracePct >= 0.0 && m_state.curRetracePct < 0.05)
+         m_state.goldenTouched = false;  // Fresh peak resets prior pullback memory
+
+      if(m_state.ret382 > 0.0 && m_state.ret618 > 0.0 && !m_state.structureBroken &&
+         wave.barsAlive >= 2 && wave.peakTime > 0)
         {
-         double gpHi = MathMax(m_state.ret382, m_state.ret618);
-         double gpLo = MathMin(m_state.ret382, m_state.ret618);
-         bool bar0Touched = (l0 <= gpHi && h0 >= gpLo);
-         bool bar1Touched = (l1 <= gpHi && h1 >= gpLo);
-         bool priceInGp   = (m_state.curRetracePct >= 0.35 && m_state.curRetracePct <= 0.65);
-         if(bar0Touched || bar1Touched || priceInGp)
+         bool bar1AfterPeak = (bar1T > wave.peakTime);
+         bool bar0AfterPeak = (bar0T > wave.peakTime);
+         bool bar1HitGp = bar1AfterPeak && (isBuy ? (l1 <= m_state.ret382) : (h1 >= m_state.ret382));
+         bool bar0HitGp = bar0AfterPeak && (isBuy ? (l0 <= m_state.ret382) : (h0 >= m_state.ret382));
+         bool priceInGp = (m_state.curRetracePct >= 0.382 && m_state.curRetracePct <= 0.65);
+
+         if(bar1HitGp || bar0HitGp || priceInGp)
             m_state.goldenTouched = true;
 
-         // Rejection confirmation: wick entered Golden Pocket (without closing past 61.8%),
-         // and live price snapped back above 61.8% with directional candle momentum
          bool closedPast618 = (c1 > 0.0) && (isBuy ? (c1 < m_state.ret618 - 0.10 * atr)
                                                    : (c1 > m_state.ret618 + 0.10 * atr));
-         if(m_state.goldenTouched && !closedPast618)
+         if(m_state.goldenTouched && !closedPast618 &&
+            m_state.curRetracePct >= 0.15 && m_state.curRetracePct <= 0.618)
            {
-            double snapMin = 0.15 * atr;
-            bool snappedBuy  = isBuy && (l0 <= m_state.ret382 || l1 <= m_state.ret382) &&
-                               (livePx > m_state.ret618) &&
-                               ((livePx - MathMin(l0, l1)) >= snapMin) &&
-                               (livePx >= o0 || livePx > m_state.ret500);
-            bool snappedSell = !isBuy && (h0 >= m_state.ret382 || h1 >= m_state.ret382) &&
-                               (livePx < m_state.ret618) &&
-                               ((MathMax(h0, h1) - livePx) >= snapMin) &&
-                               (livePx <= o0 || livePx < m_state.ret500);
-            if(snappedBuy || snappedSell)
+            // Option 1: Confirmed closed directional rejection candle out of Golden Pocket
+            bool closedRejBuy  = isBuy && bar1HitGp && (c1 > o1) && (c1 > m_state.ret618) &&
+                                 ((c1 - l1) >= 0.25 * atr) && (livePx >= c1);
+            bool closedRejSell = !isBuy && bar1HitGp && (c1 < o1) && (c1 < m_state.ret618) &&
+                                 ((h1 - c1) >= 0.25 * atr) && (livePx <= c1);
+            // Option 2: Strong live directional bounce candle (strictly green for BUY / red for SELL!)
+            bool liveRejBuy    = isBuy && bar0HitGp && (livePx > o0) && (livePx > m_state.ret618) &&
+                                 ((livePx - l0) >= 0.30 * atr) && (livePx > m_state.ret500);
+            bool liveRejSell   = !isBuy && bar0HitGp && (livePx < o0) && (livePx < m_state.ret618) &&
+                                 ((h0 - livePx) >= 0.30 * atr) && (livePx < m_state.ret500);
+            if(closedRejBuy || closedRejSell || liveRejBuy || liveRejSell)
                m_state.goldenRejected = true;
            }
         }

@@ -436,7 +436,10 @@ def test_mql5_stage8_fibonacci_wiring():
     assert "HasGoldenPocketProbeTrigger(" in dec_src
     assert "(h4WallProbe || isFibGoldenProbe)" in dec_src
     assert "bool fibGoldenMode =" in dec_src
-    assert "maxPullbackBars = fibGoldenMode ? 20 : 10" in dec_src
+    assert "maxPullbackBars = fibGoldenMode ? 14 : 10" in dec_src
+    assert "w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50" in dec_src
+    assert "wGp.vpEnergy != VP_ENERGY_LOW" in dec_src
+    assert "bar1AfterPeak" in fib_mod
     assert "ShouldLockBeAt127(" in exit_src
     assert "EvaluateExtensionExit(" in exit_src
     assert "IsSrWallConfluent(" in exit_src
