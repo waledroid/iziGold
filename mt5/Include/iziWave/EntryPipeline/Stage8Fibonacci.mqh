@@ -33,7 +33,7 @@ public:
    CEntryNode m_drawChart;
 
    CStage8Fibonacci()
-      : CEntryNode("stage8_fibonacci", false),
+      : CEntryNode("stage8_fibonacci", true),
         m_shadowLog("stage8_fibonacci.shadow_log", true),
         m_pullbackGoldenZone("stage8_fibonacci.pullback_golden_zone", true),
         m_srConfluence("stage8_fibonacci.sr_confluence", true),
@@ -96,7 +96,7 @@ public:
         }
      }
 
-   // 2a. Stage 4.2 Pullback Golden Pocket Gate (30%-61.8% allowed; >61.8% or >78.6% broken rejected)
+   // 2a. Stage 4.2 Pullback Golden Pocket Gate (30%-61.8% allowed; >61.8% / >78.6% broken / >=161.8% climax rejected)
    bool EvaluatePullbackGoldenZone(const SFibState &f, string &outWhy) const
      {
       outWhy = "";
@@ -106,6 +106,11 @@ public:
       if(f.structureBroken)
         {
          outWhy = StringFormat("Fib structural breakdown (>78.6%% @ %.2f)", f.ret786);
+         return false;
+        }
+      if(f.curExtPct >= 1.618)
+        {
+         outWhy = StringFormat("Fib climax exhausted (ext=%.2fx >= 1.618x)", f.curExtPct);
          return false;
         }
       if(f.curRetracePct > 0.618 && !f.goldenRejected)
@@ -129,6 +134,7 @@ public:
       outReason = "";
       if(!UsePullbackGolden()) return false;
       if(!f.valid || f.structureBroken || !f.goldenRejected) return false;
+      if(f.curExtPct >= 1.618) return false;
       string cTag = (f.activeClusterScore >= 2 && f.activeClusterTag != "")
                     ? StringFormat(" [Cluster *%d %s]", f.activeClusterScore, f.activeClusterTag)
                     : "";

@@ -103,7 +103,7 @@
     "draw_chart": false
   },
   "stage8_fibonacci": {
-    "enabled": false,
+    "enabled": true,
     "shadow_log": true,
     "pullback_golden_zone": true,
     "sr_confluence": true,

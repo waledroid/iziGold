@@ -354,13 +354,19 @@ def test_stage8_fibonacci_defaults_toggle_and_scorecard(client):
     hdrs = {"X-Pipeline-Password": "test_secret_pw"}
     ep = client.get("/api/entry-pipeline", headers=hdrs).json()
     s8 = ep["pipeline"]["stage8_fibonacci"]
-    assert s8["enabled"] is False
+    assert s8["enabled"] is True
     assert s8["shadow_log"] is True
     assert s8["draw_chart"] is True
-    assert "stage8_fibonacci=0" in ep["entry_modules"]
+    assert "stage8_fibonacci=1" in ep["entry_modules"]
     assert "stage8_fibonacci.shadow_log=1" in ep["entry_modules"]
 
-    # 1-click hot toggle ON preserves active preset & propagates on heartbeat
+    # 1-click hot toggle OFF preserves active preset & propagates on heartbeat
+    r_off = client.put("/api/entry-pipeline", json={"id": "stage8_fibonacci", "enabled": False}, headers=hdrs)
+    assert r_off.status_code == 200
+    assert "stage8_fibonacci=0" in r_off.json()["entry_modules"]
+    assert r_off.json()["active_preset"] == "hybrid_runner"
+
+    # Toggle back ON
     r_on = client.put("/api/entry-pipeline", json={"id": "stage8_fibonacci", "enabled": True}, headers=hdrs)
     assert r_on.status_code == 200
     assert "stage8_fibonacci=1" in r_on.json()["entry_modules"]
@@ -384,11 +390,6 @@ def test_stage8_fibonacci_defaults_toggle_and_scorecard(client):
     snap = live_snapshot(client.app, "XAUUSD")
     assert snap["fib_levels"]["zone"] == "GOLDEN"
     assert snap["fib_levels"]["golden_rej"] is True
-
-    # Instant revert back to OFF
-    r_off = client.put("/api/entry-pipeline", json={"id": "stage8_fibonacci", "enabled": False}, headers=hdrs)
-    assert r_off.status_code == 200
-    assert "stage8_fibonacci=0" in r_off.json()["entry_modules"]
 
     # Record baseline (fib_off) & Fib-enabled (fib_on) closed trades and check /api/fib-scorecard
     sample_closes = [
@@ -434,6 +435,8 @@ def test_mql5_stage8_fibonacci_wiring():
     assert "EvaluatePullbackGoldenZone(" in dec_src
     assert "HasGoldenPocketProbeTrigger(" in dec_src
     assert "(h4WallProbe || isFibGoldenProbe)" in dec_src
+    assert "bool fibGoldenMode =" in dec_src
+    assert "maxPullbackBars = fibGoldenMode ? 20 : 10" in dec_src
     assert "ShouldLockBeAt127(" in exit_src
     assert "EvaluateExtensionExit(" in exit_src
     assert "IsSrWallConfluent(" in exit_src

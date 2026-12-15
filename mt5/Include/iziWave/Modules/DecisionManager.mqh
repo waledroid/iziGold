@@ -452,6 +452,7 @@ public:
                   : "wave BROKEN / stopped out";
          return false;
         }
+      bool fibGoldenMode = (m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePullbackGolden());
       bool isStretchDeferred = (m_stretchDeferWaveId > 0 && w.waveId == m_stretchDeferWaveId);
       if(isStretchDeferred)
         {
@@ -462,24 +463,25 @@ public:
             outWhy = "waiting next closed bar after stretched flip defer";
             return false;
            }
-         // Anchor the 2.0 ATR max-chase cap to the rejected flip entry point (originPrice)
-         // instead of the previous wave's turning point (swingStartPrice).
-         if(w.peakAdvAtr > m_pullbackMaxWaveAtr || w.currentAdvAtr > m_pullbackMaxWaveAtr)
+         // In fixed-ATR mode anchor the 2.0 ATR max-chase cap to originPrice;
+         // in Fib mode EvaluatePullbackGoldenZone enforces 30%-61.8% & <1.618x climax.
+         if(!fibGoldenMode && (w.peakAdvAtr > m_pullbackMaxWaveAtr || w.currentAdvAtr > m_pullbackMaxWaveAtr))
            {
             outWhy = StringFormat("stretched wave exceeded %.2f ATR past rejected flip %.2f (peak=+%.2f ATR, now=+%.2f ATR)",
                                   m_pullbackMaxWaveAtr, w.originPrice, w.peakAdvAtr, w.currentAdvAtr);
             return false;
            }
         }
-      else if(w.wavePeakTravelAtr > m_pullbackMaxWaveAtr || w.waveTotalTravelAtr > m_pullbackMaxWaveAtr)
+      else if(!fibGoldenMode && (w.wavePeakTravelAtr > m_pullbackMaxWaveAtr || w.waveTotalTravelAtr > m_pullbackMaxWaveAtr))
         {
          outWhy = StringFormat("wave exceeded %.2f ATR since start (peak=%.2f ATR, now=%.2f ATR)",
                                m_pullbackMaxWaveAtr, w.wavePeakTravelAtr, w.waveTotalTravelAtr);
          return false;
         }
-      if(w.barsAlive > 10)
+      int maxPullbackBars = fibGoldenMode ? 20 : 10;
+      if(w.barsAlive > maxPullbackBars)
         {
-         outWhy = StringFormat("wave aged (bars=%d > 10)", w.barsAlive);
+         outWhy = StringFormat("wave aged (bars=%d > %d)", w.barsAlive, maxPullbackBars);
          return false;
         }
       if(w.priorChopProbe)

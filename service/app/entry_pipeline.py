@@ -132,7 +132,7 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         "draw_chart": False,
     },
     "stage8_fibonacci": {
-        "enabled": False,
+        "enabled": True,
         "shadow_log": True,
         "pullback_golden_zone": True,
         "sr_confluence": True,
