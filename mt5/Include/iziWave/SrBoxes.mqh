@@ -125,19 +125,27 @@ private:
          if(startT < spanLimit) startT = spanLimit;
         }
 
-      // Clamp visual box depth anchored to the barrier edge facing current price
-      double boxHi = z.hi;
-      double boxLo = z.lo;
+      // Uniform slim visual height across ALL S/R walls (H4, H1, M15) anchored to the active
+      // barrier edge facing live price (keeps MT5 charts clean alongside live Fib levels).
+      double uniformH = (approxAtr > 0.0) ? (0.15 * approxAtr) : (120.0 * _Point);
       if(m_maxVisualHeightPts > 0.0 && _Point > 0.0)
         {
-         double maxH = m_maxVisualHeightPts * _Point;
-         if(approxAtr > 0.0 && maxH < approxAtr * 0.25)
-            maxH = approxAtr * 0.25; // keep reasonable on high-tick assets like BTCUSD
-         if((boxHi - boxLo) > maxH)
-           {
-            if(z.role == SR_ROLE_RES) boxHi = boxLo + maxH;
-            else                      boxLo = boxHi - maxH;
-           }
+         double capH = m_maxVisualHeightPts * _Point;
+         if(approxAtr <= 0.0 && uniformH > capH) uniformH = capH;
+        }
+      if(uniformH <= 0.0) uniformH = 100.0 * _Point;
+
+      double boxLo = z.lo;
+      double boxHi = z.hi;
+      if(z.role == SR_ROLE_RES)
+        {
+         boxLo = z.lo;
+         boxHi = z.lo + uniformH;
+        }
+      else
+        {
+         boxHi = z.hi;
+         boxLo = z.hi - uniformH;
         }
 
       // Barrier edge facing current price (Resistance floor = z.lo, Support ceiling = z.hi)

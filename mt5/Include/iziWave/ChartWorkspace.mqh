@@ -44,7 +44,7 @@ public:
       ChartSetInteger(0, CHART_SCALE, 4);
       ChartSetInteger(0, CHART_SHIFT, true);
       ChartSetDouble(0, CHART_SHIFT_SIZE, 25.0);
-      ChartSetInteger(0, CHART_AUTOSCROLL, true);
+      ChartSetInteger(0, CHART_AUTOSCROLL, false);
       ChartNavigate(0, CHART_END, 0);
       ChartRedraw(0);
       m_viewApplied = true;
