@@ -265,32 +265,7 @@ use_systemd() {
 cmd_status() {
   local branch mgr="nohup"
   branch="$(git -C "$ROOT" branch --show-current 2>/dev/null || echo unknown)"
-  local use_sys_systemd=0
-  if [[ -f /etc/systemd/system/iziwave-main.service ]] && command -v systemctl >/dev/null 2>&1; then
-    use_sys_systemd=1
-  fi
-
-  if [[ "$use_sys_systemd" -eq 1 ]]; then
-    if [[ "$need_py" -eq 1 ]]; then
-      echo "    Restarting iziwave-main & iziwave-miniapp..."
-      sudo systemctl restart iziwave-main.service iziwave-miniapp.service
-    fi
-    if [[ "$need_relay" -eq 1 ]]; then
-      echo "    Restarting iziwave-relay..."
-      sudo systemctl restart iziwave-relay.service
-    fi
-    if [[ "$need_mt5" -eq 1 ]]; then
-      echo "    Syncing updated EA & gracefully restarting iziwave-mt5..."
-      sudo systemctl restart iziwave-mt5.service
-    fi
-    if [[ "$need_feed" -eq 1 ]]; then
-      echo "    Restarting iziwave-feed..."
-      sudo systemctl restart iziwave-feed.service
-    fi
-    if [[ "$need_py$need_relay$need_feed$need_mt5" == "0000" ]]; then
-      echo "    Static/docs/test changes only -> 0 restarts needed (live immediately)."
-    fi
-  elif use_systemd; then mgr="systemd --user"; fi
+  if use_systemd; then mgr="systemd --user"; fi
   echo "=== iziWave VPS Status (branch: $branch | manager: $mgr) ==="
   local name pid unit_st
   for name in main miniapp relay ngrok mt5 feed; do
@@ -360,32 +335,7 @@ cmd_status() {
 
 cmd_stop() {
   echo "==> Stopping iziWave VPS stack..."
-  local use_sys_systemd=0
-  if [[ -f /etc/systemd/system/iziwave-main.service ]] && command -v systemctl >/dev/null 2>&1; then
-    use_sys_systemd=1
-  fi
-
-  if [[ "$use_sys_systemd" -eq 1 ]]; then
-    if [[ "$need_py" -eq 1 ]]; then
-      echo "    Restarting iziwave-main & iziwave-miniapp..."
-      sudo systemctl restart iziwave-main.service iziwave-miniapp.service
-    fi
-    if [[ "$need_relay" -eq 1 ]]; then
-      echo "    Restarting iziwave-relay..."
-      sudo systemctl restart iziwave-relay.service
-    fi
-    if [[ "$need_mt5" -eq 1 ]]; then
-      echo "    Syncing updated EA & gracefully restarting iziwave-mt5..."
-      sudo systemctl restart iziwave-mt5.service
-    fi
-    if [[ "$need_feed" -eq 1 ]]; then
-      echo "    Restarting iziwave-feed..."
-      sudo systemctl restart iziwave-feed.service
-    fi
-    if [[ "$need_py$need_relay$need_feed$need_mt5" == "0000" ]]; then
-      echo "    Static/docs/test changes only -> 0 restarts needed (live immediately)."
-    fi
-  elif use_systemd; then
+  if use_systemd; then
     for name in feed mt5 ngrok relay miniapp main; do
       if [[ -f "$SYSTEMD_USER_DIR/iziwave-${name}.service" ]]; then
         systemctl --user stop "iziwave-${name}.service" 2>/dev/null || true
@@ -418,32 +368,7 @@ cmd_stop() {
 }
 
 cmd_start() {
-  local use_sys_systemd=0
-  if [[ -f /etc/systemd/system/iziwave-main.service ]] && command -v systemctl >/dev/null 2>&1; then
-    use_sys_systemd=1
-  fi
-
-  if [[ "$use_sys_systemd" -eq 1 ]]; then
-    if [[ "$need_py" -eq 1 ]]; then
-      echo "    Restarting iziwave-main & iziwave-miniapp..."
-      sudo systemctl restart iziwave-main.service iziwave-miniapp.service
-    fi
-    if [[ "$need_relay" -eq 1 ]]; then
-      echo "    Restarting iziwave-relay..."
-      sudo systemctl restart iziwave-relay.service
-    fi
-    if [[ "$need_mt5" -eq 1 ]]; then
-      echo "    Syncing updated EA & gracefully restarting iziwave-mt5..."
-      sudo systemctl restart iziwave-mt5.service
-    fi
-    if [[ "$need_feed" -eq 1 ]]; then
-      echo "    Restarting iziwave-feed..."
-      sudo systemctl restart iziwave-feed.service
-    fi
-    if [[ "$need_py$need_relay$need_feed$need_mt5" == "0000" ]]; then
-      echo "    Static/docs/test changes only -> 0 restarts needed (live immediately)."
-    fi
-  elif use_systemd; then
+  if use_systemd; then
     local units=(iziwave-main.service iziwave-miniapp.service iziwave-relay.service)
     [[ -f "$SYSTEMD_USER_DIR/iziwave-ngrok.service" ]] && units+=(iziwave-ngrok.service)
     if [[ "$SKIP_MT5" -eq 0 ]]; then
@@ -620,32 +545,7 @@ cmd_start() {
 }
 
 cmd_logs() {
-  local use_sys_systemd=0
-  if [[ -f /etc/systemd/system/iziwave-main.service ]] && command -v systemctl >/dev/null 2>&1; then
-    use_sys_systemd=1
-  fi
-
-  if [[ "$use_sys_systemd" -eq 1 ]]; then
-    if [[ "$need_py" -eq 1 ]]; then
-      echo "    Restarting iziwave-main & iziwave-miniapp..."
-      sudo systemctl restart iziwave-main.service iziwave-miniapp.service
-    fi
-    if [[ "$need_relay" -eq 1 ]]; then
-      echo "    Restarting iziwave-relay..."
-      sudo systemctl restart iziwave-relay.service
-    fi
-    if [[ "$need_mt5" -eq 1 ]]; then
-      echo "    Syncing updated EA & gracefully restarting iziwave-mt5..."
-      sudo systemctl restart iziwave-mt5.service
-    fi
-    if [[ "$need_feed" -eq 1 ]]; then
-      echo "    Restarting iziwave-feed..."
-      sudo systemctl restart iziwave-feed.service
-    fi
-    if [[ "$need_py$need_relay$need_feed$need_mt5" == "0000" ]]; then
-      echo "    Static/docs/test changes only -> 0 restarts needed (live immediately)."
-    fi
-  elif use_systemd; then
+  if use_systemd; then
     if [[ -n "$LOG_TARGET" ]]; then
       exec journalctl --user -u "iziwave-${LOG_TARGET}.service" -n 80 -f
     fi
@@ -797,32 +697,7 @@ cmd_rollback_mt5() {
   local tag
   tag="$(basename "$target_dir")"
   echo "==> Rolling back MT5 binaries to snapshot: $tag"
-  local use_sys_systemd=0
-  if [[ -f /etc/systemd/system/iziwave-main.service ]] && command -v systemctl >/dev/null 2>&1; then
-    use_sys_systemd=1
-  fi
-
-  if [[ "$use_sys_systemd" -eq 1 ]]; then
-    if [[ "$need_py" -eq 1 ]]; then
-      echo "    Restarting iziwave-main & iziwave-miniapp..."
-      sudo systemctl restart iziwave-main.service iziwave-miniapp.service
-    fi
-    if [[ "$need_relay" -eq 1 ]]; then
-      echo "    Restarting iziwave-relay..."
-      sudo systemctl restart iziwave-relay.service
-    fi
-    if [[ "$need_mt5" -eq 1 ]]; then
-      echo "    Syncing updated EA & gracefully restarting iziwave-mt5..."
-      sudo systemctl restart iziwave-mt5.service
-    fi
-    if [[ "$need_feed" -eq 1 ]]; then
-      echo "    Restarting iziwave-feed..."
-      sudo systemctl restart iziwave-feed.service
-    fi
-    if [[ "$need_py$need_relay$need_feed$need_mt5" == "0000" ]]; then
-      echo "    Static/docs/test changes only -> 0 restarts needed (live immediately)."
-    fi
-  elif use_systemd; then
+  if use_systemd; then
     systemctl --user stop iziwave-feed.service iziwave-mt5.service 2>/dev/null || true
   else
     stop_by_pidfile feed
@@ -836,32 +711,7 @@ cmd_rollback_mt5() {
   fi
   echo "Restored terminal64.exe from $tag. Restarting MT5 & feed..."
 
-  local use_sys_systemd=0
-  if [[ -f /etc/systemd/system/iziwave-main.service ]] && command -v systemctl >/dev/null 2>&1; then
-    use_sys_systemd=1
-  fi
-
-  if [[ "$use_sys_systemd" -eq 1 ]]; then
-    if [[ "$need_py" -eq 1 ]]; then
-      echo "    Restarting iziwave-main & iziwave-miniapp..."
-      sudo systemctl restart iziwave-main.service iziwave-miniapp.service
-    fi
-    if [[ "$need_relay" -eq 1 ]]; then
-      echo "    Restarting iziwave-relay..."
-      sudo systemctl restart iziwave-relay.service
-    fi
-    if [[ "$need_mt5" -eq 1 ]]; then
-      echo "    Syncing updated EA & gracefully restarting iziwave-mt5..."
-      sudo systemctl restart iziwave-mt5.service
-    fi
-    if [[ "$need_feed" -eq 1 ]]; then
-      echo "    Restarting iziwave-feed..."
-      sudo systemctl restart iziwave-feed.service
-    fi
-    if [[ "$need_py$need_relay$need_feed$need_mt5" == "0000" ]]; then
-      echo "    Static/docs/test changes only -> 0 restarts needed (live immediately)."
-    fi
-  elif use_systemd; then
+  if use_systemd; then
     systemctl --user start iziwave-mt5.service iziwave-feed.service
   else
     cmd_start
