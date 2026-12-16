@@ -576,8 +576,21 @@ cmd_run_mt5() {
   fi
   ensure_clean_wineserver "$wine_bin"
   sync_ea_binary "$mt5_exe"
+  local mt5_ini_path="$ROOT/scripts/mt5-start.ini"
+  if [[ -n "${MT5_LOGIN:-}" && -n "${MT5_PASSWORD:-}" && -n "${MT5_SERVER:-}" ]]; then
+    mkdir -p "$ROOT/.run"
+    mt5_ini_path="$ROOT/.run/mt5-start.runtime.ini"
+    (
+      umask 077
+      {
+        printf '[Common]\nLogin=%s\nPassword=%s\nServer=%s\n\n' "$MT5_LOGIN" "$MT5_PASSWORD" "$MT5_SERVER"
+        cat "$ROOT/scripts/mt5-start.ini"
+      } > "$mt5_ini_path"
+    )
+    chmod 600 "$mt5_ini_path"
+  fi
   local mt5_ini_win
-  mt5_ini_win="Z:$(printf '%s' "$ROOT/scripts/mt5-start.ini" | tr '/' '\\')"
+  mt5_ini_win="Z:$(printf '%s' "$mt5_ini_path" | tr '/' '\\')"
   local mt5_args=(/portable "/config:$mt5_ini_win")
   if [[ "${MT5_SKIP_UPDATE:-1}" != "0" ]]; then
     mt5_args+=(/skipupdate)
