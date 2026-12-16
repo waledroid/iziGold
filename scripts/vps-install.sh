@@ -432,7 +432,8 @@ _setup_wine_mt5() {
     fi
 
     # Initialize prefix cleanly as Windows 11 (required by MT5 build 6380+)
-    run_as_user env DISPLAY="$disp" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
+    # Suppress headless Wine Mono/Gecko GUI popups with WINEDLLOVERRIDES
+    run_as_user env DISPLAY="$disp" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" \
       "$wine_bin" reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win11 /f || true
 
     local installer="$WINEPREFIX/drive_c/mt5setup.exe"
@@ -441,7 +442,7 @@ _setup_wine_mt5() {
     fi
 
     # Launch MT5 web installer silently; wait up to 120s for terminal64.exe to land
-    run_as_user env DISPLAY="$disp" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
+    run_as_user env DISPLAY="$disp" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" \
       "$wine_bin" "$installer" /auto >/dev/null 2>&1 &
     local inst_pid=$!
     local waited=0
@@ -508,14 +509,14 @@ _install_wine_python() {
     if [[ ! -f "$py_inst" ]]; then
       run_as_user curl -fsSL -o "$py_inst" "https://www.python.org/ftp/python/3.12.7/python-3.12.7-amd64.exe"
     fi
-    run_as_user env DISPLAY="$disp" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
+    run_as_user env DISPLAY="$disp" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" \
       "$wine_bin" "$py_inst" /quiet InstallAllUsers=1 PrependPath=1 Include_test=0 \
       'TargetDir=C:\Program Files\Python312'
     wpy="$(detect_wine_python 2>/dev/null || true)"
   fi
 
   if [[ -n "$wpy" ]]; then
-    run_as_user env DISPLAY="$disp" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
+    run_as_user env DISPLAY="$disp" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" \
       "$wine_bin" "$wpy" -m pip install --quiet --upgrade pip MetaTrader5
   fi
 
