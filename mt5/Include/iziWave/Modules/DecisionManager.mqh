@@ -325,8 +325,11 @@ public:
         }
       else if(evt.type == EVT_TRADE_OPENED || evt.type == EVT_TRADE_SL_HIT || evt.type == EVT_WAVE_INVALIDATED)
         {
-         if(m_waitingBreak) ClearWaitInternal();
-         ClearStretchDeferInternal();
+         if(evt.waveId <= 0 || m_waitWaveId <= 0 || evt.waveId == m_waitWaveId)
+           {
+            if(m_waitingBreak) ClearWaitInternal();
+            ClearStretchDeferInternal();
+           }
         }
       else if(evt.type == EVT_REGIME_CHANGED && evt.tag != "")
         {
@@ -372,6 +375,8 @@ public:
             m_waitBreakLevel = breakLvl;
             m_waitReason     = "CHOP_BOX";
             PersistWait();
+            if(m_waveMut != NULL)
+               m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);
             outWhy = StringFormat("BTC dead 3-wave chop box (chopRatio=%.2f < %.2f) — WAITING_BREAK %s %.2f",
                                   w.priorChopRatio, m_waveInfo.BtcDeadChopThresh(),
                                   (sig == SIGNAL_BUY ? ">" : "<"), breakLvl);
@@ -408,7 +413,10 @@ public:
          m_waitBreakLevel = breakLvl;
          m_waitReason     = "H4";
          PersistWait();
-         outWhy = StringFormat("Wave INCEPTION deferred — opposing H4 wall (break > %.2f)", breakLvl);
+         if(m_waveMut != NULL)
+            m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);
+         outWhy = StringFormat("Wave INCEPTION deferred — opposing H4 wall (break %s %.2f)",
+                               (sig == SIGNAL_BUY ? ">" : "<"), breakLvl);
          if(m_bus != NULL)
             m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, breakLvl, "H4", outWhy);
          return false;
@@ -424,8 +432,11 @@ public:
          m_waitBreakLevel = breakLvl;
          m_waitReason     = "HVN";
          PersistWait();
-         outWhy = StringFormat("Wave INCEPTION deferred — extreme HVN shelf (%.2fx >= %.2fx, break %.2f)",
-                               w.vpDensity, m_extremeHvnCap, breakLvl);
+         if(m_waveMut != NULL)
+            m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);
+         outWhy = StringFormat("Wave INCEPTION deferred — extreme HVN shelf (%.2fx >= %.2fx, break %s %.2f)",
+                               w.vpDensity, m_extremeHvnCap,
+                               (sig == SIGNAL_BUY ? ">" : "<"), breakLvl);
          if(m_bus != NULL)
             m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, breakLvl, "HVN", outWhy);
          return false;

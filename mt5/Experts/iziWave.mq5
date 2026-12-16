@@ -347,9 +347,11 @@ void UpdateWaveInfo(double atrVal, bool isNewBar = false)
   {
    CStrategy *active = g_registry.Active();
    long wid = (active != NULL) ? active.WaveId() : 0;
+   ENUM_SIGNAL tDir = (active != NULL) ? active.TrendDirection() : SIGNAL_NONE;
+   bool hasSameDirPos = (g_trades.OpenCount() > 0 && tDir != SIGNAL_NONE && g_trades.BasketDirection() == tDir);
    g_waveInfo.Update(active, &g_srZones, g_entryPipeline.m_stage7,
                      atrVal, g_risk.GetCurrentAdx(),
-                     (g_trades.OpenCount() > 0),
+                     hasSameDirPos,
                      g_trades.IsWaveStopped(wid), isNewBar);
    if(g_regimeMgr.ConsumePipelineDirty())
       SyncPipelineToComponents(false);
@@ -1187,6 +1189,19 @@ void ProcessBar(bool isColdStart = false)
         {
          active.OnEntryRejected(sig);
          refusalReason = "order send failed (check Algo Trading button / broker)";
+        }
+
+      // Stage 6: Close any remaining opposing basket immediately when the new flip was deferred or refused
+      if(g_entryPipeline.m_stage6.UseHtFlipExit() && !opened &&
+         trendDir != SIGNAL_NONE && g_trades.OpenCount() > 0 &&
+         g_trades.BasketDirection() != SIGNAL_NONE && g_trades.BasketDirection() != trendDir)
+        {
+         string oppDirStr = SignalToString(g_trades.BasketDirection());
+         string exitReason = "reversal exit (trend flipped to " + SignalToString(trendDir) +
+                             ", new entry deferred/refused: " + (refusalReason != "" ? refusalReason : "blocked") + ")";
+         PrintFormat("iziWave: 🔄 HalfTrend flipped to %s — closing opposing %s basket immediately (%s)",
+                     SignalToString(trendDir), oppDirStr, exitReason);
+         g_trades.CloseAll(exitReason);
         }
 
       // Bar-close VP LOW LIFO peel + Stage 5/6 open-basket management

@@ -366,3 +366,22 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
     assert "m_maxInceptionStretchAtr" in dec_mgr
     assert "w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
     assert "w.peakAdvAtr > m_pullbackMaxWaveAtr || w.currentAdvAtr > m_pullbackMaxWaveAtr" in dec_mgr
+
+
+def test_waiting_break_not_wiped_by_opposing_basket_on_flip():
+    """Regression guard for the 2026-12-16 BTC 15:15 WAITING_BREAK wipe bug:
+    - UpdateWaveInfo must only set hasOpenPos when the open basket matches the
+      current wave direction (otherwise an opposing pre-flip basket marks the
+      brand-new wave WAVE_PHASE_EXPANSION and wipes WAITING_BREAK).
+    - ProcessBar must close any remaining opposing basket immediately when the
+      new flip is deferred/refused (instead of waiting 10-16s for housekeeping).
+    - DecisionManager must scope SL/invalidation clears to m_waitWaveId and
+      report the proper directional break comparator ('>' vs '<')."""
+    ea = EA_PATH.read_text(encoding="utf-8")
+    dec_mgr = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+
+    assert "bool hasSameDirPos = (g_trades.OpenCount() > 0 && tDir != SIGNAL_NONE && g_trades.BasketDirection() == tDir);" in ea
+    assert "closing opposing %s basket immediately" in ea
+    assert "if(evt.waveId <= 0 || m_waitWaveId <= 0 || evt.waveId == m_waitWaveId)" in dec_mgr
+    assert 'opposing H4 wall (break %s %.2f)' in dec_mgr
+    assert "m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);" in dec_mgr
