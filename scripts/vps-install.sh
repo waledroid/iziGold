@@ -335,14 +335,16 @@ _install_winehq() {
 
   run_root dpkg --add-architecture i386 || true
   run_root mkdir -pm755 /etc/apt/keyrings
-  run_root curl -fsSL -o /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
+  curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor | run_root tee /etc/apt/keyrings/winehq-archive.gpg >/dev/null
+  run_root chmod 644 /etc/apt/keyrings/winehq-archive.gpg
 
   local suite=""
   for cand in "$codename" questing plucky noble jammy bookworm; do
     local url="https://dl.winehq.org/wine-builds/${distro}/dists/${cand}/winehq-${cand}.sources"
     if curl -fsSI --max-time 6 "$url" >/dev/null 2>&1; then
       suite="$cand"
-      run_root curl -fsSL -o "/etc/apt/sources.list.d/winehq-${cand}.sources" "$url"
+      curl -fsSL "$url" | sed 's|Signed-By:.*|Signed-By: /etc/apt/keyrings/winehq-archive.gpg|' \
+        | run_root tee "/etc/apt/sources.list.d/winehq-${cand}.sources" >/dev/null
       break
     fi
   done
