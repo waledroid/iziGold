@@ -34,6 +34,7 @@ private:
    double           m_srRoomAtr;
    string           m_srTiers;
    bool             m_srEnforceEntry;
+   string           m_activeRegime;
 
    // Restart-safe WAITING_BREAK state (owned by DecisionManager, synced to WaveInfo overlay)
    long             m_waitWaveId;
@@ -158,10 +159,36 @@ private:
                         fibTag, outScale, (outAllowPyr ? "ON" : "LOCKED"));
         }
 
+      // Layer B (Fib Trade): distinct 3-regime entry sizing & no-chase policy
+      if(m_fibEngine != NULL && m_pipeline.m_stage8.UseFibTrade())
+        {
+         double ftSc = 1.0; bool ftLockPyr = false; string ftWhy = "";
+         if(!m_pipeline.m_stage8.EvaluateFibTradeRegimeEntry(m_activeRegime, m_fibEngine.State(), ftSc, ftLockPyr, ftWhy))
+           {
+            outVpWhy = ftWhy;
+            return false;
+           }
+         if(ftSc < outScale) outScale = ftSc;
+         if(ftLockPyr)       outAllowPyr = false;
+        }
+
       if(m_trades != NULL)
          m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
                                         m_pipeline.m_stage7.CurrentPoc(), (int)outEffVpE);
       return true;
+     }
+
+   // Computes regime-aware Fib Stop-Loss when Fib Trade SL is ON; otherwise returns baseSl unchanged.
+   double ResolveEntryStop(ENUM_SIGNAL sig, double entryPx, double baseSl, double atrVal) const
+     {
+      if(m_pipeline == NULL || m_fibEngine == NULL || !m_pipeline.m_stage8.UseFibSl())
+         return baseSl;
+      string slTag = "";
+      double fibSl = m_pipeline.m_stage8.ComputeFibStopLoss(
+         (sig == SIGNAL_BUY), entryPx, baseSl, atrVal, m_activeRegime, m_fibEngine.State(), slTag);
+      if(slTag != "")
+         PrintFormat("DecisionManager: 🛡️ [FibTrade SL] %s (base=%.2f)", slTag, baseSl);
+      return fibSl;
      }
 
 public:
@@ -180,6 +207,7 @@ public:
         m_srRoomAtr(0.30),
         m_srTiers("H4,H1"),
         m_srEnforceEntry(true),
+        m_activeRegime("hybrid_runner"),
         m_waitWaveId(0),
         m_waitingBreak(false),
         m_waitBreakLevel(0.0),
@@ -215,6 +243,7 @@ public:
    bool   IsWaitingBreak() const        { return m_waitingBreak; }
    double WaitBreakLevel() const        { return m_waitBreakLevel; }
    string WaitReason() const            { return m_waitReason; }
+   void   SetActiveRegime(string reg)   { if(reg != "") m_activeRegime = reg; }
 
    bool ConsumeReentryRefusal(ENUM_SIGNAL &outSig, string &outKind, long &outWaveId, string &outReason)
      {
@@ -298,6 +327,10 @@ public:
         {
          if(m_waitingBreak) ClearWaitInternal();
          ClearStretchDeferInternal();
+        }
+      else if(evt.type == EVT_REGIME_CHANGED && evt.tag != "")
+        {
+         m_activeRegime = evt.tag;
         }
      }
 
@@ -568,7 +601,8 @@ public:
          return false;
         }
 
-      bool opened = m_trades.OnSignal(flipSig, atrVal, ctx.stopPrice,
+      double effSl = ResolveEntryStop(flipSig, px, ctx.stopPrice, atrVal);
+      bool opened = m_trades.OnSignal(flipSig, atrVal, effSl,
                                       ctx.useFixedLots, fixedLots,
                                       false, entryMode,
                                       active.RiskRatioMultiplier(),
@@ -613,7 +647,7 @@ public:
             double effScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
             if(EvaluateSizingAndVpGuard(wbSig, livePx, adxNow, true, false, effVpE, effScale, effAllowPyr, vpWhy))
               {
-               double slPx = active.StopPrice(wbSig);
+               double slPx = ResolveEntryStop(wbSig, livePx, active.StopPrice(wbSig), atrVal);
                if(m_trades.OnSignal(wbSig, atrVal, slPx, true, fixedLots,
                                     false, entryMode, 1.0, 0.0, wbReason, true, effScale))
                  {
@@ -651,7 +685,8 @@ public:
                m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, sig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
             return false;
            }
-         if(m_trades.OnSignal(sig, atrVal, ctx.stopPrice, true, fixedLots,
+         double clrSl = ResolveEntryStop(sig, vpPx, ctx.stopPrice, atrVal);
+         if(m_trades.OnSignal(sig, atrVal, clrSl, true, fixedLots,
                               false, entryMode, 1.0, 0.0, ctx.entryReason, true, effScale))
            {
             m_trades.SetActiveWave(active.WaveId());
@@ -687,7 +722,8 @@ public:
                   m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, reSig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
                return false;
               }
-            if(m_trades.OnSignal(reSig, atrVal, reSl, true, fixedLots,
+            double brkSl = ResolveEntryStop(reSig, vpPx, reSl, atrVal);
+            if(m_trades.OnSignal(reSig, atrVal, brkSl, true, fixedLots,
                                  false, entryMode, 1.0, 0.0, "S/R breakout re-entry", true, effScale))
               {
                m_trades.SetActiveWave(active.WaveId());
@@ -773,7 +809,8 @@ public:
            }
          if(isStretchDeferredWave)
             ctx.entryReason = "stretch-deferred " + ctx.entryReason;
-         if(m_trades.OnSignal(trendSig, atrVal, ctx.stopPrice, (entryMode == 1), fixedLots,
+         double swSl = ResolveEntryStop(trendSig, vpPx, ctx.stopPrice, atrVal);
+         if(m_trades.OnSignal(trendSig, atrVal, swSl, (entryMode == 1), fixedLots,
                               false, entryMode, 1.0, 0.0, ctx.entryReason, true, reScale))
            {
             if(isFibGoldenProbe)

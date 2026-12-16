@@ -99,7 +99,8 @@
         <span class="label">Trade Regime:</span>
         <span id="presetButtons"></span>
         <button id="autoRegimeBtn" onclick="toggleAutoRegime()" title="When ON, MT5 CRegimeManager automatically switches regimes based on live Wave Info">Auto-Regime: OFF</button>
-        <button id="fibStageBtn" onclick="toggleStage8Fib()" title="Master Stage 8 Fibonacci toggle — OFF reverts 100% to baseline fixed-ATR rules on next 1s heartbeat">Stage 8 Fib: OFF</button>
+        <button id="fibStageBtn" onclick="toggleStage8Fib()" title="Fib Filter ON/OFF — toggles Fib entry sizing, Golden Pocket pullback, S/R confluence &amp; extension watcher">Fib Filter: OFF</button>
+        <button id="fibTradeBtn" onclick="toggleFibTrade()" title="Fib Trade ON/OFF — toggles Fib-driven SL, Pyramids, TP &amp; distinct 3-regime execution (independent of Fib Filter)">Fib Trade: OFF</button>
         <span id="presetBadge" class="badge">regime: —</span>
       </div>
       <div id="edMsg" class="msg"></div>
@@ -153,8 +154,14 @@
       const fibBtn = document.getElementById("fibStageBtn");
       const fibOn = !!(cachedPipeline && cachedPipeline.stage8_fibonacci && cachedPipeline.stage8_fibonacci.enabled);
       if (fibBtn) {
-        fibBtn.textContent = fibOn ? "Stage 8 Fib: ON" : "Stage 8 Fib: OFF";
+        fibBtn.textContent = fibOn ? "Fib Filter: ON" : "Fib Filter: OFF";
         fibBtn.classList.toggle("preset-active", fibOn);
+      }
+      const ftBtn = document.getElementById("fibTradeBtn");
+      const ftOn = !!(cachedPipeline && cachedPipeline.stage8_fibonacci && cachedPipeline.stage8_fibonacci.fib_trade && cachedPipeline.stage8_fibonacci.fib_trade.enabled);
+      if (ftBtn) {
+        ftBtn.textContent = ftOn ? "Fib Trade: ON" : "Fib Trade: OFF";
+        ftBtn.classList.toggle("preset-active", ftOn);
       }
     }
 
@@ -174,12 +181,37 @@
         body: JSON.stringify({ pipeline: updated })
       });
       const data = await res.json();
-      if (!res.ok) { setMsg("edMsg", "Fib toggle failed: " + (data.detail || res.status), "err"); return; }
+      if (!res.ok) { setMsg("edMsg", "Fib Filter toggle failed: " + (data.detail || res.status), "err"); return; }
       cachedPipeline = data.pipeline;
       cachedRegimes = data.regimes_config;
       if (editorMode === "pipeline") syncEditorText();
       renderPresetControls(data.presets, data.active_preset, data.auto_regime);
-      setMsg("edMsg", next ? "Stage 8 Fibonacci ENABLED (live on next 1s heartbeat)." : "Stage 8 Fibonacci DISABLED (reverted 100% to baseline fixed-ATR).", "ok");
+      setMsg("edMsg", next ? "Fib Filter ENABLED (live on next 1s heartbeat)." : "Fib Filter DISABLED.", "ok");
+    }
+
+    async function toggleFibTrade() {
+      if (!cachedPipeline) return;
+      const cur = !!(cachedPipeline.stage8_fibonacci && cachedPipeline.stage8_fibonacci.fib_trade && cachedPipeline.stage8_fibonacci.fib_trade.enabled);
+      const next = !cur;
+      const updated = JSON.parse(JSON.stringify(cachedPipeline));
+      if (!updated.stage8_fibonacci) updated.stage8_fibonacci = {};
+      if (!updated.stage8_fibonacci.fib_trade) updated.stage8_fibonacci.fib_trade = { enabled: next, fib_sl: true, fib_pyramids: true, fib_tp: true };
+      updated.stage8_fibonacci.fib_trade.enabled = next;
+      const res = await fetch("/api/entry-pipeline", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pipeline-Password": pipelinePassword
+        },
+        body: JSON.stringify({ pipeline: updated })
+      });
+      const data = await res.json();
+      if (!res.ok) { setMsg("edMsg", "Fib Trade toggle failed: " + (data.detail || res.status), "err"); return; }
+      cachedPipeline = data.pipeline;
+      cachedRegimes = data.regimes_config;
+      if (editorMode === "pipeline") syncEditorText();
+      renderPresetControls(data.presets, data.active_preset, data.auto_regime);
+      setMsg("edMsg", next ? "Fib Trade (SL/Pyramids/TP + 3 Regimes) ENABLED (live on next 1s heartbeat)." : "Fib Trade DISABLED (reverted SL/Pyramids/TP to fixed-ATR).", "ok");
     }
 
     function syncEditorText() {

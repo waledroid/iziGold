@@ -1,19 +1,24 @@
-// Stage8Fibonacci.mqh — Plug-and-Play Stage 8 Fibonacci Policy & Decision Module.
+// Stage8Fibonacci.mqh — Unified Stage 8 Fibonacci Filter & Fib Trade Policy Module.
 //
-// Consumes real-time SFibState produced by CFibEngineModule (on CModuleBus) and applies
-// 5 independently toggleable, hot-synced decision modifiers:
-//   1. pullback_golden_zone : Stage 4.2 Golden Pocket (38.2%-61.8%) filter + real-time
-//                             wick-rejection probe trigger (enters at 0.65x probe first!)
-//   2. sr_confluence        : Boosts S/R wall priority when Cluster >= 2 (Fib + S/R/VP)
-//   3. ext_exit_161         : Progressive 127.2% confluent BE + 161.8% -> 200% -> 261.8%
-//                             rejection watcher with clean-body-break auto-promotion &
-//                             38.2% proportional runner giveback on >= 3.5 ATR waves
-//   4. pyramid_ext_guard    : Stage 5 blocks Add #2 near active extension ceiling / Cluster >= 2 wall
-//   5. flip_retrace_sizing  : Stage 3 early (<50%) 1.0x vs mid-range (50-78.6%) 0.65x probe
+// Powered by a SINGLE source of truth — CFibEngineModule (SFibState on CModuleBus) —
+// split into TWO independently toggleable layers (hot-synced every 1s via /pipeline):
 //
-// When master `stage8_fibonacci.enabled == false`, EVERY decision method is an instant
-// no-op pass-through (100% identical to baseline fixed-ATR EA), while `shadow_log`
-// records Fib telemetry for /api/fib-scorecard and `draw_chart` renders live per-wave Fibs.
+//   LAYER A: Fib Filter (`stage8_fibonacci.enabled`)
+//     1. pullback_golden_zone : Stage 4.2 Golden Pocket (38.2%-61.8%) filter + real-time probe
+//     2. sr_confluence        : Boosts S/R wall priority when Cluster >= 2 (Fib + S/R/VP)
+//     3. ext_exit_161         : Progressive 127.2% confluent BE + 161.8%->200%->261.8% watcher
+//     4. pyramid_ext_guard    : Stage 5 blocks Add #2 near active extension ceiling
+//     5. flip_retrace_sizing  : Stage 3 early (<50%) 1.0x vs mid-range (50-78.6%) 0.65x probe
+//
+//   LAYER B: Fib Trade (`stage8_fibonacci.fib_trade.enabled` — INDEPENDENT of Fib Filter!)
+//     1. fib_sl       : Regime-aware Fib Stop-Loss (chop=tight 61.8%/78.6% [0.75-1.25 ATR],
+//                       hybrid=balanced 78.6%/A [1.00-1.85 ATR], wave_rider=wide A [1.25-2.25 ATR])
+//     2. fib_pyramids : Replaces fixed +0.75/+1.25 ATR with Add #1 @ 100% breakout &
+//                       Add #2 @ 127.2% breakout (winners only, internal SL behind prior Fib)
+//     3. fib_tp       : Distinct 3-regime Fib Take-Profit & SL Ratchet:
+//                       - chop_defense  : Early BE @ +0.50 ATR / 100%, full exit fast @ 100%/127.2%
+//                       - hybrid_runner : Harvest adds @ 161.8% (or 127.2% Cluster>=2), runner -> 200%/261.8%
+//                       - wave_rider    : No early harvest; structural SL ratchet (127.2->BE, 161.8->127.2, 200->161.8)
 #ifndef XAU_STAGE8_FIBONACCI_MQH
 #define XAU_STAGE8_FIBONACCI_MQH
 
@@ -21,9 +26,15 @@
 #include <iziWave/Core/WaveTypes.mqh>
 #include <iziWave/Core/FibTypes.mqh>
 
+#define FIB_ACTION_NONE         0
+#define FIB_ACTION_TIGHTEN_SL   1
+#define FIB_ACTION_HARVEST_ADDS 2
+#define FIB_ACTION_CLOSE_ALL    3
+
 class CStage8Fibonacci : public CEntryNode
   {
 public:
+   // Layer A: Fib Filter nodes
    CEntryNode m_shadowLog;
    CEntryNode m_pullbackGoldenZone;
    CEntryNode m_srConfluence;
@@ -31,6 +42,12 @@ public:
    CEntryNode m_pyramidExtGuard;
    CEntryNode m_flipRetraceSizing;
    CEntryNode m_drawChart;
+
+   // Layer B: Fib Trade nodes (independent of Layer A master toggle!)
+   CEntryNode m_fibTrade;
+   CEntryNode m_fibSl;
+   CEntryNode m_fibPyramids;
+   CEntryNode m_fibTp;
 
    CStage8Fibonacci()
       : CEntryNode("stage8_fibonacci", true),
@@ -40,11 +57,16 @@ public:
         m_extExit161("stage8_fibonacci.ext_exit_161", true),
         m_pyramidExtGuard("stage8_fibonacci.pyramid_ext_guard", true),
         m_flipRetraceSizing("stage8_fibonacci.flip_retrace_sizing", true),
-        m_drawChart("stage8_fibonacci.draw_chart", true)
+        m_drawChart("stage8_fibonacci.draw_chart", true),
+        m_fibTrade("stage8_fibonacci.fib_trade", true),
+        m_fibSl("stage8_fibonacci.fib_trade.fib_sl", true),
+        m_fibPyramids("stage8_fibonacci.fib_trade.fib_pyramids", true),
+        m_fibTp("stage8_fibonacci.fib_trade.fib_tp", true)
      {}
 
    void Init() {}
 
+   // Layer A (Fib Filter) flags
    bool UseShadowLog()         const { return m_shadowLog.IsEnabled(); }
    bool UsePullbackGolden()    const { return IsEnabled() && m_pullbackGoldenZone.IsEnabled(); }
    bool UseSrConfluence()      const { return IsEnabled() && m_srConfluence.IsEnabled(); }
@@ -53,21 +75,47 @@ public:
    bool UseFlipRetraceSizing() const { return IsEnabled() && m_flipRetraceSizing.IsEnabled(); }
    bool ShouldDrawChart()      const { return m_drawChart.IsEnabled(); }
 
-   // Compact mode tag persisted on trades.fib_mode for /api/fib-scorecard A/B cohort analysis
+   // Layer B (Fib Trade — independently toggleable from Fib Filter!)
+   bool UseFibTrade()          const { return m_fibTrade.IsEnabled(); }
+   bool UseFibSl()             const { return m_fibTrade.IsEnabled() && m_fibSl.IsEnabled(); }
+   bool UseFibPyramids()       const { return m_fibTrade.IsEnabled() && m_fibPyramids.IsEnabled(); }
+   bool UseFibTp()             const { return m_fibTrade.IsEnabled() && m_fibTp.IsEnabled(); }
+
+   // Compact mode tag persisted on trades.fib_mode for /api/fib-scorecard A/B cohorts:
+   //   "on:PCEAS+T:SPT" -> fib_full (both Filter & Trade ON)
+   //   "on:PCEAS"       -> fib_on   (Filter ON, Trade OFF)
+   //   "trade:SPT"      -> fib_trade (Filter OFF, Trade ON)
+   //   "off"            -> fib_off  (both OFF, shadow logging active)
    string ModeTag() const
      {
-      if(!IsEnabled())
-         return m_shadowLog.IsEnabled() ? "off" : "";
-      string tag = "on:";
-      if(m_pullbackGoldenZone.IsEnabled()) tag += "P";
-      if(m_srConfluence.IsEnabled())       tag += "C";
-      if(m_extExit161.IsEnabled())         tag += "E";
-      if(m_pyramidExtGuard.IsEnabled())    tag += "A";
-      if(m_flipRetraceSizing.IsEnabled())  tag += "S";
-      return tag;
+      string fTag = "";
+      if(IsEnabled())
+        {
+         fTag = "on:";
+         if(m_pullbackGoldenZone.IsEnabled()) fTag += "P";
+         if(m_srConfluence.IsEnabled())       fTag += "C";
+         if(m_extExit161.IsEnabled())         fTag += "E";
+         if(m_pyramidExtGuard.IsEnabled())    fTag += "A";
+         if(m_flipRetraceSizing.IsEnabled())  fTag += "S";
+        }
+      string tTag = "";
+      if(m_fibTrade.IsEnabled())
+        {
+         if(m_fibSl.IsEnabled())       tTag += "S";
+         if(m_fibPyramids.IsEnabled()) tTag += "P";
+         if(m_fibTp.IsEnabled())       tTag += "T";
+        }
+      if(fTag != "" && tTag != "") return fTag + "+T:" + tTag;
+      if(fTag != "")               return fTag;
+      if(tTag != "")               return "trade:" + tTag;
+      return m_shadowLog.IsEnabled() ? "off" : "";
      }
 
-   // 1. Stage 3 Flip Retracement Sizing (Phase 0 validated: <50% = 71.4% WR, 50-78.6% = 39-43% WR)
+   // =========================================================================
+   // LAYER A: FIB FILTER (Entries, Confluence, Exhaustion Guards)
+   // =========================================================================
+
+   // 1. Stage 3 Flip Retracement Sizing (<50% = 1.0x, 50-78.6% = 0.65x probe + pyr lock)
    void EvaluateFlipSizing(const SFibState &f, double &outScale, bool &outLockPyr, string &outTag) const
      {
       outScale   = 1.0;
@@ -96,7 +144,7 @@ public:
         }
      }
 
-   // 2a. Stage 4.2 Pullback Golden Pocket Gate (30%-61.8% allowed; >61.8% / >78.6% broken / >=161.8% climax rejected)
+   // 2a. Stage 4.2 Pullback Golden Pocket Gate
    bool EvaluatePullbackGoldenZone(const SFibState &f, string &outWhy) const
      {
       outWhy = "";
@@ -144,7 +192,7 @@ public:
       return true;
      }
 
-   // 3. S/R Wall + Fibonacci Confluence (within 0.25 ATR of any active Fib level)
+   // 3. S/R Wall + Fibonacci Confluence
    bool IsSrWallConfluent(double wallLo, double wallHi, double atrVal, const SFibState &f, string &outLvl) const
      {
       outLvl = "";
@@ -164,14 +212,13 @@ public:
       return false;
      }
 
-   // 4. Stage 5 Pyramid Exhaustion Guard (blocks Add #2 near active extension ceiling or Cluster>=2 wall)
+   // 4. Stage 5 Pyramid Exhaustion Guard (blocks Add #2 near active extension ceiling)
    bool AllowPyramidAdd2(const SFibState &f, bool isBuy, double curPx, double atrVal, string &outWhy) const
      {
       outWhy = "";
       if(!UsePyramidExtGuard()) return true;
       if(!f.valid || atrVal <= 0.0 || curPx <= 0.0) return true;
 
-      // Block if right underneath a Cluster >= 2 confluent 127.2% wall
       if(f.ext1272 > 0.0 && f.ext1272Cluster >= 2)
         {
          double d127 = isBuy ? (f.ext1272 - curPx) : (curPx - f.ext1272);
@@ -182,8 +229,6 @@ public:
             return false;
            }
         }
-
-      // Block if within 0.30 ATR of active primary extension target (161.8% / 200% / 261.8%)
       double tgtPx = f.ActiveExtensionTargetPrice();
       if(tgtPx > 0.0)
         {
@@ -198,7 +243,7 @@ public:
       return true;
      }
 
-   // 5a. Confluent 127.2% Early Breakeven Lock Signal
+   // 5a. Confluent 127.2% Early Breakeven Lock Signal (Layer A)
    bool ShouldLockBeAt127(const SFibState &f, bool isBuy, double currentPx, double atrVal, double basketProfit) const
      {
       if(!UseExtExit161() || !f.valid || f.ext1272 <= 0.0 || atrVal <= 0.0 || basketProfit <= 0.0)
@@ -207,16 +252,14 @@ public:
       return isBuy ? (currentPx >= f.ext1272) : (currentPx <= f.ext1272);
      }
 
-   // 5b. Progressive Stage 6 Extension Rejection Watcher (161.8% -> 200% -> 261.8%) & 38.2% Runner Giveback
-   //     If a closed candle cleanly clears 161.8% + 0.15 ATR, CFibEngineModule increments
-   //     f.extCleanBreaks so ActiveExtensionTargetPrice() auto-promotes to 200% then 261.8%!
+   // 5b. Progressive Stage 6 Extension Rejection Watcher (161.8% -> 200% -> 261.8%) & 38.2% Giveback
    bool EvaluateExtensionExit(bool isBuy, double currentPx, double oldestOpenPx,
                               double atrVal, double basketProfit,
                               const SWaveState &w, const SFibState &f,
                               string fibArmedKey, string fibPeakKey, string &outReason) const
      {
       outReason = "";
-      if(!UseExtExit161()) return false;
+      if(!UseExtExit161() && !UseFibTp()) return false;
       if(!f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0 || basketProfit <= 0.0) return false;
 
       double tgtPx    = f.ActiveExtensionTargetPrice();
@@ -226,7 +269,6 @@ public:
       if(tgtPx > 0.0)
         {
          double armedTier = GlobalVariableGet(fibArmedKey);
-         // If price cleanly promoted to a higher tier (e.g. 161.8% -> 200%), disarm the old tier so runner rides!
          if(armedTier > 0.5 && (int)MathRound(armedTier) < tgtTier)
            {
             GlobalVariableSet(fibArmedKey, 0.0);
@@ -251,7 +293,6 @@ public:
             if(isBuy && currentPx > peakPx)      { peakPx = currentPx; GlobalVariableSet(fibPeakKey, peakPx); }
             else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx)) { peakPx = currentPx; GlobalVariableSet(fibPeakKey, peakPx); }
 
-            // Tighter rejection retrace (0.25 ATR) on Cluster >= 2 wall vs 0.32 ATR on standalone Fib
             double rejAtr = (f.ActiveExtensionTargetCluster() >= 2) ? 0.25 : 0.32;
             double retrace = isBuy ? (peakPx - currentPx) : (currentPx - peakPx);
             if(retrace >= rejAtr * atrVal)
@@ -265,7 +306,6 @@ public:
            }
         }
 
-      // Proportional 38.2% runner giveback guard (only on large >= 3.5 ATR waves)
       if(w.wavePeakTravelAtr >= 3.50 && f.curRetracePct >= 0.382)
         {
          double curAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
@@ -279,6 +319,317 @@ public:
            }
         }
       return false;
+     }
+
+   // =========================================================================
+   // LAYER B: FIB TRADE (SL, Pyramids, TP & Distinct 3-Regime Execution)
+   // Powered by the exact same CFibEngineModule SFibState!
+   // =========================================================================
+
+   // B1. Regime-Differentiated Entry Policy (when Fib Trade is ON)
+   bool EvaluateFibTradeRegimeEntry(string activeRegime, const SFibState &f,
+                                    double &outScale, bool &outLockPyr, string &outBlockWhy) const
+     {
+      outScale    = 1.0;
+      outLockPyr  = false;
+      outBlockWhy = "";
+      if(!UseFibTrade()) return true;
+
+      if(activeRegime == "chop_defense")
+        {
+         // Chop Defense: strict hit-and-run probe sizing, zero pyramiding
+         outScale   = 0.65;
+         outLockPyr = true;
+         return true;
+        }
+      if(activeRegime == "wave_rider")
+        {
+         // Wave-Rider: clean single-leg runner, block late chasing past 127.2% with <25% retrace
+         outLockPyr = true;
+         if(f.valid && f.curExtPct >= 1.272 && f.curRetracePct >= 0.0 && f.curRetracePct < 0.25)
+           {
+            outBlockWhy = StringFormat("Wave-Rider Fib no-chase (ext=%.2fx, ret=%.0f%% < 25%%)",
+                                       f.curExtPct, f.curRetracePct * 100.0);
+            return false;
+           }
+         return true;
+        }
+      // hybrid_runner: full sizing + Fib pyramids active
+      return true;
+     }
+
+   // B2. Regime-Aware Structural Fib Stop-Loss (replaces blind fixed ATR SL when Fib Trade SL is ON)
+   double ComputeFibStopLoss(bool isBuy, double entryPx, double baseSl, double atrVal,
+                             string activeRegime, const SFibState &f, string &outTag) const
+     {
+      outTag = "";
+      if(!UseFibSl() || !f.valid || entryPx <= 0.0 || atrVal <= 0.0)
+         return baseSl;
+
+      double anchor = 0.0;
+      double bufAtr = 0.20, minAtr = 1.00, maxAtr = 1.85;
+      string anchorName = "";
+
+      if(activeRegime == "chop_defense")
+        {
+         // Tight chop stop: F 61.8% (fallback 78.6%), clamped [0.75, 1.25] ATR
+         anchor     = (f.ret618 > 0.0) ? f.ret618 : f.ret786;
+         anchorName = (f.ret618 > 0.0) ? "F61.8" : "F78.6";
+         bufAtr     = 0.15;
+         minAtr     = 0.75;
+         maxAtr     = 1.25;
+        }
+      else if(activeRegime == "wave_rider")
+        {
+         // Wide structural runner stop: Swing A + 0.25 ATR cushion, clamped [1.25, 2.25] ATR
+         anchor     = (f.retAnchorA > 0.0) ? f.retAnchorA : f.ret786;
+         anchorName = (f.retAnchorA > 0.0) ? "SwingA" : "F78.6";
+         bufAtr     = 0.25;
+         minAtr     = 1.25;
+         maxAtr     = 2.25;
+        }
+      else
+        {
+         // Hybrid Runner balanced stop: F 78.6% (fallback Swing A) + 0.20 ATR, clamped [1.00, 1.85] ATR
+         anchor     = (f.ret786 > 0.0) ? f.ret786 : f.retAnchorA;
+         anchorName = (f.ret786 > 0.0) ? "F78.6" : "SwingA";
+         bufAtr     = 0.20;
+         minAtr     = 1.00;
+         maxAtr     = 1.85;
+        }
+
+      if(anchor <= 0.0) return baseSl;
+
+      double rawSl = isBuy ? (anchor - bufAtr * atrVal) : (anchor + bufAtr * atrVal);
+      double dist  = isBuy ? (entryPx - rawSl) : (rawSl - entryPx);
+      if(dist <= 0.0)
+        {
+         // Anchor is ahead of entry (e.g. early flip before pullback): clamp at minAtr floor
+         dist = minAtr * atrVal;
+        }
+      double clampedDist = MathMin(MathMax(dist, minAtr * atrVal), maxAtr * atrVal);
+      double finalSl     = NormalizeDouble(isBuy ? (entryPx - clampedDist) : (entryPx + clampedDist), _Digits);
+
+      if((isBuy && finalSl >= entryPx) || (!isBuy && finalSl <= entryPx))
+         return baseSl;
+
+      outTag = StringFormat("FibSL[%s/%s]=%.2f (%.2f ATR)",
+                            activeRegime, anchorName, finalSl, clampedDist / atrVal);
+      return finalSl;
+     }
+
+   // B3. Fib-Driven Pyramid Trigger (replaces fixed +0.75/+1.25 ATR with 100% & 127.2% breakouts!)
+   //     Strictly winners-only: requires totalAdv >= 0.40 ATR before any add can fire.
+   bool EvaluateFibPyramidTrigger(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
+                                  double totalAdv, bool add1Fired, bool add2Fired,
+                                  double add1EntryPx, bool allowAdd1, bool allowAdd2,
+                                  const SFibState &f,
+                                  int &outSlot, double &outInternalSl, string &outTag) const
+     {
+      outSlot       = 0;
+      outInternalSl = 0.0;
+      outTag        = "";
+      if(!UseFibPyramids() || !f.valid || atrVal <= 0.0 || totalAdv < 0.40 * atrVal)
+         return false;
+
+      // Never add if already at or past primary 161.8% harvest target
+      if(f.ext1618 > 0.0)
+        {
+         bool past161 = isBuy ? (currentPx >= f.ext1618 - 0.15 * atrVal)
+                              : (currentPx <= f.ext1618 + 0.15 * atrVal);
+         if(past161) return false;
+        }
+
+      // Add #1: clears 100% structural swing equality (fallback +0.75 ATR if ext1000 already behind entry)
+      if(allowAdd1 && !add1Fired)
+        {
+         bool useExt100 = (f.ext1000 > 0.0) &&
+                          (isBuy ? (f.ext1000 > oldestOpenPx + 0.30 * atrVal)
+                                 : (f.ext1000 < oldestOpenPx - 0.30 * atrVal));
+         bool hitAdd1 = useExt100
+                        ? (isBuy ? (currentPx >= f.ext1000) : (currentPx <= f.ext1000))
+                        : (totalAdv >= 0.75 * atrVal);
+         if(hitAdd1)
+           {
+            outSlot = 1;
+            // Tuck Add #1 internal SL behind F61.8 or E0 + 0.20 ATR (strictly protecting E0)
+            double minLock = isBuy ? (oldestOpenPx + 0.20 * atrVal) : (oldestOpenPx - 0.20 * atrVal);
+            double fibSl   = minLock;
+            if(f.ret618 > 0.0)
+              {
+               if(isBuy && f.ret618 > minLock && f.ret618 < currentPx - 0.25 * atrVal) fibSl = f.ret618;
+               if(!isBuy && f.ret618 < minLock && f.ret618 > currentPx + 0.25 * atrVal) fibSl = f.ret618;
+              }
+            outInternalSl = fibSl;
+            outTag = useExt100 ? StringFormat("Fib 100%% breakout (%.2f)", f.ext1000)
+                               : "Fib Add#1 (+0.75 ATR winner)";
+            return true;
+           }
+        }
+
+      // Add #2: clears 127.2% extension with >= 0.30 ATR clear runway to 161.8%
+      if(allowAdd2 && add1Fired && !add2Fired && add1EntryPx > 0.0)
+        {
+         bool pastAdd1 = isBuy ? (currentPx > add1EntryPx + 0.20 * atrVal)
+                               : (currentPx < add1EntryPx - 0.20 * atrVal);
+         bool useExt127 = (f.ext1272 > 0.0) &&
+                          (isBuy ? (f.ext1272 > add1EntryPx + 0.20 * atrVal)
+                                 : (f.ext1272 < add1EntryPx - 0.20 * atrVal));
+         bool hitAdd2 = pastAdd1 && (useExt127
+                        ? (isBuy ? (currentPx >= f.ext1272) : (currentPx <= f.ext1272))
+                        : (totalAdv >= 1.25 * atrVal));
+         if(hitAdd2)
+           {
+            // Enforce clear room to 161.8% ceiling
+            if(f.ext1618 > 0.0)
+              {
+               double room161 = isBuy ? (f.ext1618 - currentPx) : (currentPx - f.ext1618);
+               if(room161 < 0.30 * atrVal) return false;
+              }
+            outSlot       = 2;
+            outInternalSl = add1EntryPx; // Protect basket net positive at Add #1 entry
+            outTag        = useExt127 ? StringFormat("Fib 127.2%% breakout (%.2f)", f.ext1272)
+                                      : "Fib Add#2 (+1.25 ATR winner)";
+            return true;
+           }
+        }
+      return false;
+     }
+
+   // B4. Distinct 3-Regime Fib Take-Profit, Banker Harvest & Structural SL Ratchet
+   int EvaluateFibTradeExit(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
+                            double totalAdv, double basketProfit, int openCount, bool bankerDone,
+                            string activeRegime, const SWaveState &w, const SFibState &f,
+                            string fibArmedKey, string fibPeakKey,
+                            double &outTargetSl, string &outReason) const
+     {
+      outTargetSl = 0.0;
+      outReason   = "";
+      if(!UseFibTp() || !f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0 || basketProfit <= 0.0)
+         return FIB_ACTION_NONE;
+
+      // --- REGIME 1: CHOP_DEFENSE (Fast hit-and-run: BE @ +0.50 ATR, FULL TP @ 100% / 127.2%) ---
+      if(activeRegime == "chop_defense")
+        {
+         // Full TP at 127.2% (if >= 0.45 ATR profit) or 100% (if >= 0.65 ATR profit)
+         if(f.ext1272 > 0.0 && totalAdv >= 0.45 * atrVal)
+           {
+            bool hit127 = isBuy ? (currentPx >= f.ext1272 - 0.05 * atrVal)
+                                : (currentPx <= f.ext1272 + 0.05 * atrVal);
+            if(hit127)
+              {
+               outReason = StringFormat("Fib Trade [chop_defense] TP1 @ 127.2%% (%.2f, +%.2f ATR)",
+                                        f.ext1272, totalAdv / atrVal);
+               return FIB_ACTION_CLOSE_ALL;
+              }
+           }
+         if(f.ext1000 > 0.0 && totalAdv >= 0.65 * atrVal)
+           {
+            bool hit100 = isBuy ? (currentPx >= f.ext1000 - 0.05 * atrVal)
+                                : (currentPx <= f.ext1000 + 0.05 * atrVal);
+            if(hit100)
+              {
+               outReason = StringFormat("Fib Trade [chop_defense] TP1 @ 100%% (%.2f, +%.2f ATR)",
+                                        f.ext1000, totalAdv / atrVal);
+               return FIB_ACTION_CLOSE_ALL;
+              }
+           }
+         // Fast BE lock at +0.50 ATR in chop
+         if(totalAdv >= 0.50 * atrVal)
+           {
+            outTargetSl = oldestOpenPx;
+            outReason   = "Fib Trade [chop_defense] early BE lock (+0.50 ATR)";
+            return FIB_ACTION_TIGHTEN_SL;
+           }
+         return FIB_ACTION_NONE;
+        }
+
+      // --- REGIME 2: WAVE_RIDER (Pure Trend Runner: NEVER exits early at 100%/127.2%,
+      //     ratchets structural SL behind 127.2% -> 161.8%, holds for 161.8%/200%/261.8%!) ---
+      if(activeRegime == "wave_rider")
+        {
+         // Progressive structural SL ratchet on clean extension progress
+         if(f.ext2000 > 0.0 && f.ext1618 > 0.0 &&
+            (isBuy ? (currentPx >= f.ext2000 + 0.15 * atrVal) : (currentPx <= f.ext2000 - 0.15 * atrVal)))
+           {
+            outTargetSl = f.ext1618;
+            outReason   = StringFormat("Fib Trade [wave_rider] ratchet SL -> 161.8%% (%.2f)", f.ext1618);
+            return FIB_ACTION_TIGHTEN_SL;
+           }
+         if(f.ext1618 > 0.0 && f.ext1272 > 0.0 &&
+            (isBuy ? (currentPx >= f.ext1618 + 0.15 * atrVal) : (currentPx <= f.ext1618 - 0.15 * atrVal)))
+           {
+            outTargetSl = f.ext1272;
+            outReason   = StringFormat("Fib Trade [wave_rider] ratchet SL -> 127.2%% (%.2f)", f.ext1272);
+            return FIB_ACTION_TIGHTEN_SL;
+           }
+         if(f.ext1272 > 0.0 &&
+            (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal) : (currentPx <= f.ext1272 - 0.15 * atrVal)))
+           {
+            outTargetSl = oldestOpenPx;
+            outReason   = "Fib Trade [wave_rider] cleared 127.2% -> lock BE";
+            return FIB_ACTION_TIGHTEN_SL;
+           }
+         // Exit only on 161.8% -> 200% -> 261.8% rejection or 38.2% runner giveback
+         string wrReason = "";
+         if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
+                                  fibArmedKey, fibPeakKey, wrReason))
+           {
+            outReason = "[wave_rider] " + wrReason;
+            return FIB_ACTION_CLOSE_ALL;
+           }
+         return FIB_ACTION_NONE;
+        }
+
+      // --- REGIME 3: HYBRID_RUNNER (Scale up + Fib Banker Harvest @ 161.8% [or 127.2% Cluster>=2],
+      //     lock runner BE / 127.2% and ride runner to 200% / 261.8%!) ---
+      if(!bankerDone && openCount > 1 && totalAdv >= 0.75 * atrVal)
+        {
+         bool harvest127Cluster = (f.ext1272 > 0.0 && f.ext1272Cluster >= 2) &&
+                                  (isBuy ? (currentPx >= f.ext1272) : (currentPx <= f.ext1272));
+         bool harvest161        = (f.ext1618 > 0.0) &&
+                                  (isBuy ? (currentPx >= f.ext1618 - 0.10 * atrVal)
+                                         : (currentPx <= f.ext1618 + 0.10 * atrVal));
+         bool fallbackHarvest   = (f.ext1618 <= 0.0 && totalAdv >= 1.75 * atrVal);
+         if(harvest127Cluster || harvest161 || fallbackHarvest)
+           {
+            outTargetSl = oldestOpenPx;
+            if(harvest127Cluster)
+               outReason = StringFormat("Fib Trade [hybrid_runner] Banker Harvest adds @ 127.2%% Cluster *%d (%.2f)",
+                                        f.ext1272Cluster, f.ext1272);
+            else if(harvest161)
+               outReason = StringFormat("Fib Trade [hybrid_runner] Banker Harvest adds @ 161.8%% (%.2f)", f.ext1618);
+            else
+               outReason = "Fib Trade [hybrid_runner] Banker Harvest adds (+1.75 ATR fallback)";
+            return FIB_ACTION_HARVEST_ADDS;
+           }
+        }
+
+      // Post-harvest runner SL ratchet (cleared 161.8% -> lock 127.2%, cleared 200% -> lock 161.8%)
+      if(f.ext2000 > 0.0 && f.ext1618 > 0.0 &&
+         (isBuy ? (currentPx >= f.ext2000 + 0.15 * atrVal) : (currentPx <= f.ext2000 - 0.15 * atrVal)))
+        {
+         outTargetSl = f.ext1618;
+         outReason   = StringFormat("Fib Trade [hybrid_runner] runner SL -> 161.8%% (%.2f)", f.ext1618);
+         return FIB_ACTION_TIGHTEN_SL;
+        }
+      if(f.ext1618 > 0.0 && f.ext1272 > 0.0 &&
+         (isBuy ? (currentPx >= f.ext1618 + 0.15 * atrVal) : (currentPx <= f.ext1618 - 0.15 * atrVal)))
+        {
+         outTargetSl = f.ext1272;
+         outReason   = StringFormat("Fib Trade [hybrid_runner] runner SL -> 127.2%% (%.2f)", f.ext1272);
+         return FIB_ACTION_TIGHTEN_SL;
+        }
+
+      // Full runner exit on 161.8% -> 200% -> 261.8% rejection or 38.2% giveback
+      string hyReason = "";
+      if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
+                               fibArmedKey, fibPeakKey, hyReason))
+        {
+         outReason = "[hybrid_runner] " + hyReason;
+         return FIB_ACTION_CLOSE_ALL;
+        }
+      return FIB_ACTION_NONE;
      }
   };
 

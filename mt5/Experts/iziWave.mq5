@@ -431,6 +431,7 @@ void SyncPipelineToComponents(bool renderVisuals)
       g_entryPipeline.m_stage5.RequireEma55(),
       g_entryPipeline.m_stage5.UseSrGuard(),
       g_entryPipeline.m_stage5.UseInternalSl());
+   g_decision.SetActiveRegime(g_regimeMgr.ActiveRegime());
    g_exitMgr.SetPipelineFlags(
       g_entryPipeline.m_stage6.UseSrWallWatcher(),
       g_entryPipeline.m_stage6.UseBankerHarvest(),
@@ -444,7 +445,8 @@ void SyncPipelineToComponents(bool renderVisuals)
       g_entryPipeline.m_stage6.UseWaveAtrCap(),
       g_entryPipeline.m_stage6.SrWallM15Extended(),
       g_entryPipeline.m_stage5.AllowAdd2(),
-      (g_regimeMgr.ActiveRegime() == "chop_defense"));
+      (g_regimeMgr.ActiveRegime() == "chop_defense"),
+      g_regimeMgr.ActiveRegime());
    SyncLiveVpState(g_trades.BasketDirection());
    g_uiSink.SetVolumeProfileDraw(ShowVolumeProfile);
    if(renderVisuals) RenderVisuals(false);

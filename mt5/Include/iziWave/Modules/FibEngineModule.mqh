@@ -202,9 +202,10 @@ public:
 
    const SFibState State() const { return m_state; }
 
-   string StateSummary(bool stage8Enabled) const
+   string StateSummary(bool fibFilterOn, bool fibTradeOn = false) const
      {
-      string mode = stage8Enabled ? "ON" : "OFF";
+      string mode = (fibFilterOn && fibTradeOn) ? "ON+T"
+                  : (fibFilterOn ? "ON" : (fibTradeOn ? "TRADE" : "OFF"));
       if(!m_state.valid) return mode;
       string zt = m_state.ZoneTag();
       string out = mode;
@@ -220,7 +221,7 @@ public:
 
    // Compact JSON streamed on /heartbeat so Webapp (:9000) & Mini-App (:9101) draw the exact
    // live wave Fib levels in real time (zero client-side recomputation drift!).
-   string BuildFibJson(bool stage8Enabled, bool drawChart) const
+   string BuildFibJson(bool fibFilterOn, bool drawChart, bool fibTradeOn = false) const
      {
       if(!m_state.valid) return "";
       int dg = _Digits;
@@ -228,7 +229,8 @@ public:
       string j = "{";
       j += "\"wave_id\":" + (string)m_state.waveId;
       j += ",\"dir\":\"" + SignalToString(m_state.dir) + "\"";
-      j += ",\"enabled\":" + (stage8Enabled ? "true" : "false");
+      j += ",\"enabled\":" + (fibFilterOn ? "true" : "false");
+      j += ",\"fib_trade\":" + (fibTradeOn ? "true" : "false");
       j += ",\"draw\":" + (drawChart ? "true" : "false");
       j += ",\"t_a\":" + (string)(long)m_state.retAnchorATime;
       j += ",\"a\":" + DoubleToString(m_state.retAnchorA, dg);

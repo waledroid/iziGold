@@ -147,7 +147,7 @@ public:
       Register(GetPointer(m_stage7.m_applyToReentries));
       Register(GetPointer(m_stage7.m_drawChart));
 
-      // Stage 8: Fibonacci Retracement & Extension Module (default OFF, hot-toggleable via /pipeline)
+      // Stage 8: Fibonacci Filter & Fib Trade Module (hot-toggleable independently via /pipeline)
       Register(GetPointer(m_stage8));
       Register(GetPointer(m_stage8.m_shadowLog));
       Register(GetPointer(m_stage8.m_pullbackGoldenZone));
@@ -156,6 +156,10 @@ public:
       Register(GetPointer(m_stage8.m_pyramidExtGuard));
       Register(GetPointer(m_stage8.m_flipRetraceSizing));
       Register(GetPointer(m_stage8.m_drawChart));
+      Register(GetPointer(m_stage8.m_fibTrade));
+      Register(GetPointer(m_stage8.m_fibSl));
+      Register(GetPointer(m_stage8.m_fibPyramids));
+      Register(GetPointer(m_stage8.m_fibTp));
      }
 
    CEntryNode *FindNode(string id)

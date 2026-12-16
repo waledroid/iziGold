@@ -38,6 +38,7 @@ private:
    bool           m_plExitWaveAtrCap;
    bool           m_plAllowAdd2;
    bool           m_chopDefense;
+   string         m_activeRegime;
    double         m_waveEmaArmAtr;
    double         m_waveEmaRetAtr;
    double         m_waveCapArmAtr;
@@ -66,6 +67,7 @@ public:
         m_plExitWaveAtrCap(true),
         m_plAllowAdd2(true),
         m_chopDefense(false),
+        m_activeRegime("hybrid_runner"),
         m_waveEmaArmAtr(3.0),
         m_waveEmaRetAtr(1.0),
         m_waveCapArmAtr(5.0),
@@ -97,7 +99,7 @@ public:
                          bool trailBarClose, bool trailWide15,
                          bool waveEma21, bool waveAtrCap,
                          bool srM15Ext, bool allowAdd2,
-                         bool chopDefense = false)
+                         bool chopDefense = false, string activeRegime = "")
      {
       m_plExitSrWatcher     = srWatcher;
       m_plExitSrAddsOnly    = srAddsOnly;
@@ -112,6 +114,16 @@ public:
       m_plExitWaveAtrCap    = waveAtrCap;
       m_plAllowAdd2         = allowAdd2;
       m_chopDefense         = chopDefense;
+      if(activeRegime != "") m_activeRegime = activeRegime;
+     }
+
+   void SetActiveRegime(string reg) { if(reg != "") { m_activeRegime = reg; m_chopDefense = (reg == "chop_defense"); } }
+
+   virtual void OnEvent(const SModuleEvent &evt) override
+     {
+      if(!m_enabled) return;
+      if(evt.type == EVT_REGIME_CHANGED && evt.tag != "")
+         SetActiveRegime(evt.tag);
      }
 
    void   SetSrM15WaveMinAtr(double v) { if(v > 0.0) m_srM15WaveMinAtr = v; }
@@ -215,27 +227,68 @@ public:
            }
         }
 
-      // 1c. Stage 8 Fibonacci: Confluent 127.2% BE lock + progressive 161.8%->200%->261.8%
-      //     rejection watcher & 38.2% runner giveback (no-op when stage8_fibonacci is disabled)
-      if(m_pipeline != NULL && m_waveInfo != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UseExtExit161())
+      // 1c. Stage 8 Fib Trade (3-Regime Fib TP / Banker Harvest / Structural SL Ratchet)
+      //     OR Layer A Fib Filter Extension Watcher when Fib Trade TP is OFF.
+      if(m_pipeline != NULL && m_waveInfo != NULL && m_fibEngine != NULL)
         {
          SFibState fs = m_fibEngine.State();
-         if(GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) < 0.5 &&
-            m_pipeline.m_stage8.ShouldLockBeAt127(fs, isBuy, currentPx, atrVal, basketPnl))
+         if(m_pipeline.m_stage8.UseFibTp())
            {
-            m_trades.LockRunnerAtBreakeven();
-            PrintFormat("ExitManager: 🛡️ [Stage8Fib] Confluent 127.2%% Cluster *%d reached — runner SL locked at BE",
-                        fs.ext1272Cluster);
+            double totalAdv   = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
+            bool   bankerDone = (GlobalVariableGet(m_trades.BankerHarvestedKeyPub()) >= 0.5);
+            double targetSl   = 0.0;
+            string ftReason   = "";
+            int action = m_pipeline.m_stage8.EvaluateFibTradeExit(
+               isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, basketPnl, openCount, bankerDone,
+               m_activeRegime, m_waveInfo.State(), fs,
+               m_trades.FibExtArmedKeyPub(), m_trades.FibExtPeakKeyPub(), targetSl, ftReason);
+
+            if(action == FIB_ACTION_CLOSE_ALL)
+              {
+               m_trades.CloseAll(ftReason);
+               if(m_bus != NULL)
+                  m_bus.EmitSimple(EVT_EXIT_TRIGGERED, m_id, dir, wid, currentPx, basketPnl, "FIB_TP", ftReason);
+               return true;
+              }
+            else if(action == FIB_ACTION_HARVEST_ADDS)
+              {
+               int closedAdds = m_trades.CloseAddsOnly(oldestTk, ftReason);
+               m_trades.LockRunnerAtBreakeven();
+               GlobalVariableSet(m_trades.BankerHarvestedKeyPub(), 1.0);
+               PrintFormat("ExitManager: 💰 %s (closed %d add legs, runner locked BE)", ftReason, closedAdds);
+               if(m_bus != NULL)
+                  m_bus.EmitSimple(EVT_EXIT_TRIGGERED, m_id, dir, wid, currentPx, basketPnl, "FIB_HARVEST", ftReason);
+              }
+            else if(action == FIB_ACTION_TIGHTEN_SL && targetSl > 0.0)
+              {
+               string slDet = "";
+               if(m_trades.TightenStopsToPrice(targetSl, slDet))
+                 {
+                  if(MathAbs(targetSl - oldestOpenPx) <= 0.10 * atrVal)
+                     GlobalVariableSet(m_trades.BreakevenLockedKeyPub(), 1.0);
+                  PrintFormat("ExitManager: 🛡️ %s (%s)", ftReason, slDet);
+                 }
+              }
            }
-         string fibExitReason = "";
-         if(m_pipeline.m_stage8.EvaluateExtensionExit(
-               isBuy, currentPx, oldestOpenPx, atrVal, basketPnl, m_waveInfo.State(), fs,
-               m_trades.FibExtArmedKeyPub(), m_trades.FibExtPeakKeyPub(), fibExitReason))
+         else if(m_pipeline.m_stage8.UseExtExit161())
            {
-            m_trades.CloseAll(fibExitReason);
-            if(m_bus != NULL)
-               m_bus.EmitSimple(EVT_EXIT_TRIGGERED, m_id, dir, wid, currentPx, basketPnl, "FIB_EXT", fibExitReason);
-            return true;
+            if(GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) < 0.5 &&
+               m_pipeline.m_stage8.ShouldLockBeAt127(fs, isBuy, currentPx, atrVal, basketPnl))
+              {
+               m_trades.LockRunnerAtBreakeven();
+               PrintFormat("ExitManager: 🛡️ [Stage8Fib] Confluent 127.2%% Cluster *%d reached — runner SL locked at BE",
+                           fs.ext1272Cluster);
+              }
+            string fibExitReason = "";
+            if(m_pipeline.m_stage8.EvaluateExtensionExit(
+                  isBuy, currentPx, oldestOpenPx, atrVal, basketPnl, m_waveInfo.State(), fs,
+                  m_trades.FibExtArmedKeyPub(), m_trades.FibExtPeakKeyPub(), fibExitReason))
+              {
+               m_trades.CloseAll(fibExitReason);
+               if(m_bus != NULL)
+                  m_bus.EmitSimple(EVT_EXIT_TRIGGERED, m_id, dir, wid, currentPx, basketPnl, "FIB_EXT", fibExitReason);
+               return true;
+              }
            }
         }
       return false;
@@ -246,6 +299,9 @@ public:
                               ulong oldestTk, double oldestOpenPx, bool &bankerDone)
      {
       if(!m_enabled || m_trades == NULL || atrVal <= 0.0) return;
+      // When Fib Trade TP is ON, Fib Banker Harvest (161.8% / 127.2% Cluster) replaces fixed +1.75 ATR
+      if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UseFibTp() && m_fibEngine.State().valid)
+         return;
       if(!m_plExitHalfHarvest && !m_plExitHalfBe) return;
       CExitRideModule::CheckPyramidHarvestAtHalfAtr(
          m_trade, m_trades.SinkPtr(), m_trades.Magic(),

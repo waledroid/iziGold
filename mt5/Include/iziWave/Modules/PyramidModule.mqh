@@ -132,10 +132,14 @@ public:
                                    bool allowAdd1 = true, bool allowAdd2 = true,
                                    bool requireEma55Gate = true, bool useSrGuard = true,
                                    double harvestAtr = 1.75,
-                                   double add2Lots = 0.0)
+                                   double add2Lots = 0.0,
+                                   int forceSlot = 0, double forceInternalSl = 0.0,
+                                   string forceReasonTag = "")
      {
       double capAtr = (harvestAtr > 0.0) ? harvestAtr : (allowAdd2 ? 1.75 : 1.50);
-      if(bankerDone || (requireEma55Gate && !emaConfirmed) || atr_value <= 0.0 || totalAdv >= capAtr * atr_value)
+      if(bankerDone || (requireEma55Gate && !emaConfirmed) || atr_value <= 0.0)
+         return;
+      if(forceSlot <= 0 && totalAdv >= capAtr * atr_value)
          return;
 
       bool add1Fired = (GlobalVariableGet(add1FiredKey) >= 0.5);
@@ -144,13 +148,26 @@ public:
       double triggerAtr = 0.0;
       double internalSl = 0.0;
 
-      if(allowAdd1 && !add1Fired && totalAdv >= 0.75 * atr_value)
+      if(forceSlot == 1 && allowAdd1 && !add1Fired)
+        {
+         wantSlot   = 1;
+         triggerAtr = totalAdv / atr_value;
+         internalSl = (forceInternalSl > 0.0) ? forceInternalSl
+                                              : (isBuy ? (oldestOpenPx + 0.25 * atr_value) : (oldestOpenPx - 0.25 * atr_value));
+        }
+      else if(forceSlot == 2 && allowAdd2 && add1Fired && !add2Fired && (ulong)(long)GlobalVariableGet(add1TkKey) > 0)
+        {
+         wantSlot   = 2;
+         triggerAtr = totalAdv / atr_value;
+         internalSl = (forceInternalSl > 0.0) ? forceInternalSl : GlobalVariableGet(add1PxKey);
+        }
+      else if(forceSlot <= 0 && allowAdd1 && !add1Fired && totalAdv >= 0.75 * atr_value)
         {
          wantSlot   = 1;
          triggerAtr = 0.75;
          internalSl = isBuy ? (oldestOpenPx + 0.25 * atr_value) : (oldestOpenPx - 0.25 * atr_value);
         }
-      else if(allowAdd2 && add1Fired && !add2Fired && (ulong)(long)GlobalVariableGet(add1TkKey) > 0 &&
+      else if(forceSlot <= 0 && allowAdd2 && add1Fired && !add2Fired && (ulong)(long)GlobalVariableGet(add1TkKey) > 0 &&
               totalAdv >= 1.25 * atr_value)
         {
          double e1 = GlobalVariableGet(add1PxKey);
@@ -226,12 +243,16 @@ public:
             GlobalVariableSet(add2PxKey, fillPx);
             GlobalVariableSet(add2FiredKey, 1.0);
            }
-         PrintFormat("TradeManager: [Module 3: Pyramid] 🧱 Pyramid Add #%d (%.2f lots) opened at %.2f (adv=%.2f ATR >= %.2f ATR) | Internal SL=%.2f | EMA50 confirmed",
-                     wantSlot, slotLots, fillPx, totalAdv / atr_value, triggerAtr, internalSl);
+         PrintFormat("TradeManager: [Module 3: Pyramid] 🧱 Pyramid Add #%d (%.2f lots) opened at %.2f (adv=%.2f ATR%s) | Internal SL=%.2f | EMA50 confirmed",
+                     wantSlot, slotLots, fillPx, totalAdv / atr_value,
+                     (forceReasonTag != "" ? (" | " + forceReasonTag) : StringFormat(" >= %.2f ATR", triggerAtr)),
+                     internalSl);
          if(sink != NULL)
            {
+            string addReason = (forceReasonTag != "") ? StringFormat("pyramid add #%d (%s)", wantSlot, forceReasonTag)
+                                                      : StringFormat("pyramid add #%d", wantSlot);
             sink.OnTradeEvent("add", isBuy ? "BUY" : "SELL", slotLots, fillPx, internalSl,
-                              StringFormat("pyramid add #%d", wantSlot),
+                              addReason,
                               (long)newTk, 0.0, 0.0, true, "fixed");
            }
         }

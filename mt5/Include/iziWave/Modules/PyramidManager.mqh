@@ -133,16 +133,46 @@ public:
             effAllowAdd2 = false;
         }
 
-      CPyramidModule::EvaluatePyramidAdds(
-         m_trade, m_trades.SinkPtr(), isBuy, currentPx, atrVal, totalAdv,
-         oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
-         m_srZones, m_srPyramidRoomAtr, m_srTiers, add1Vol,
-         m_trades.Add1TicketKeyPub(), m_trades.Add1EntryKeyPub(), m_trades.Add1FiredKeyPub(),
-         m_trades.Add2TicketKeyPub(), m_trades.Add2EntryKeyPub(), m_trades.Add2FiredKeyPub(),
-         m_trades.LastEntryPriceKeyPub(), lastEntry,
-         m_plAllowAdd1, effAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr,
-         add2Vol);
-      m_trades.SetLastEntryPrice(lastEntry);
+      // Layer B (Fib Trade): when Fib Pyramids is ON, trigger Add #1 @ 100% & Add #2 @ 127.2%
+      // instead of fixed +0.75 / +1.25 ATR (strictly winners-only, same margin/S/R/EMA50 rails).
+      if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UseFibPyramids())
+        {
+         bool add1Fired   = (GlobalVariableGet(m_trades.Add1FiredKeyPub()) >= 0.5);
+         bool add2Fired   = (GlobalVariableGet(m_trades.Add2FiredKeyPub()) >= 0.5);
+         double add1Px    = GlobalVariableGet(m_trades.Add1EntryKeyPub());
+         int fibSlot      = 0;
+         double fibIntSl  = 0.0;
+         string fibAddTag = "";
+         if(m_pipeline.m_stage8.EvaluateFibPyramidTrigger(
+               isBuy, currentPx, oldestOpenPx, atrVal, totalAdv,
+               add1Fired, add2Fired, add1Px, m_plAllowAdd1, effAllowAdd2,
+               m_fibEngine.State(), fibSlot, fibIntSl, fibAddTag))
+           {
+            CPyramidModule::EvaluatePyramidAdds(
+               m_trade, m_trades.SinkPtr(), isBuy, currentPx, atrVal, totalAdv,
+               oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
+               m_srZones, m_srPyramidRoomAtr, m_srTiers, add1Vol,
+               m_trades.Add1TicketKeyPub(), m_trades.Add1EntryKeyPub(), m_trades.Add1FiredKeyPub(),
+               m_trades.Add2TicketKeyPub(), m_trades.Add2EntryKeyPub(), m_trades.Add2FiredKeyPub(),
+               m_trades.LastEntryPriceKeyPub(), lastEntry,
+               m_plAllowAdd1, effAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr,
+               add2Vol, fibSlot, fibIntSl, fibAddTag);
+            m_trades.SetLastEntryPrice(lastEntry);
+           }
+        }
+      else
+        {
+         CPyramidModule::EvaluatePyramidAdds(
+            m_trade, m_trades.SinkPtr(), isBuy, currentPx, atrVal, totalAdv,
+            oldestOpenPx, oldestSl, bankerDone, emaConfirmed,
+            m_srZones, m_srPyramidRoomAtr, m_srTiers, add1Vol,
+            m_trades.Add1TicketKeyPub(), m_trades.Add1EntryKeyPub(), m_trades.Add1FiredKeyPub(),
+            m_trades.Add2TicketKeyPub(), m_trades.Add2EntryKeyPub(), m_trades.Add2FiredKeyPub(),
+            m_trades.LastEntryPriceKeyPub(), lastEntry,
+            m_plAllowAdd1, effAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr,
+            add2Vol);
+         m_trades.SetLastEntryPrice(lastEntry);
+        }
 
       if(m_trades.OpenCount() > beforeCount && m_bus != NULL)
         {

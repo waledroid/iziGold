@@ -454,6 +454,41 @@ public:
       return false;
      }
 
+   // Profit-direction-only stop tightener for progressive Fib SL ratchets (never widens an existing SL).
+   bool TightenStopsToPrice(double targetSl, string &detail)
+     {
+      long ptype = OwnType();
+      if(ptype < 0 || targetSl <= 0.0) { detail = "nothing open"; return false; }
+
+      bool isBuy = (ptype == POSITION_TYPE_BUY);
+      double minPts = MathMax((double)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL), 10.0);
+      double px = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_BID)
+                        : SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+      double newSl = NormalizeDouble(targetSl, _Digits);
+      if(isBuy && newSl >= px - minPts * _Point) return false;
+      if(!isBuy && newSl <= px + minPts * _Point) return false;
+
+      int moved = 0;
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+        {
+         ulong tk = PositionGetTicket(i);
+         if(tk == 0 || PositionGetInteger(POSITION_MAGIC) != m_magic ||
+            PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         double curSl = PositionGetDouble(POSITION_SL);
+         bool improves = isBuy ? (newSl > curSl + _Point * 1.5)
+                               : (curSl <= 0.0 || newSl < curSl - _Point * 1.5);
+         if(!improves) continue;
+         if(m_trade.PositionModify(tk, newSl, PositionGetDouble(POSITION_TP)))
+            moved++;
+        }
+      if(moved > 0)
+        {
+         detail = StringFormat("Fib SL tightened -> %s (%d legs)", DoubleToString(newSl, _Digits), moved);
+         return true;
+        }
+      return false;
+     }
+
    bool CloseHalf(string &detail)
      {
       int count = CountOwn();

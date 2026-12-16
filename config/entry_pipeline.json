@@ -110,6 +110,12 @@
     "ext_exit_161": true,
     "pyramid_ext_guard": true,
     "flip_retrace_sizing": true,
-    "draw_chart": true
+    "draw_chart": true,
+    "fib_trade": {
+      "enabled": true,
+      "fib_sl": true,
+      "fib_pyramids": true,
+      "fib_tp": true
+    }
   }
 }

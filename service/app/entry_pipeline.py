@@ -140,6 +140,12 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         "pyramid_ext_guard": True,
         "flip_retrace_sizing": True,
         "draw_chart": True,
+        "fib_trade": {
+            "enabled": True,
+            "fib_sl": True,
+            "fib_pyramids": True,
+            "fib_tp": True,
+        },
     },
 }
 

@@ -159,7 +159,7 @@ public:
       string fibMode = "";
       double fibRetracePct = -1.0, fibExtPct = -1.0;
       int    fibConfluent  = -1;
-      if(m_pipeline != NULL && (m_pipeline.m_stage8.IsEnabled() || m_pipeline.m_stage8.UseShadowLog()) && m_fibEngine != NULL)
+      if(m_pipeline != NULL && (m_pipeline.m_stage8.IsEnabled() || m_pipeline.m_stage8.UseFibTrade() || m_pipeline.m_stage8.UseShadowLog()) && m_fibEngine != NULL)
         {
          SFibState fs = m_fibEngine.State();
          fibMode   = m_pipeline.m_stage8.ModeTag();

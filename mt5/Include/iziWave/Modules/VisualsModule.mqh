@@ -273,10 +273,11 @@ public:
       // 3c. Stage 8 Real-Time Per-Wave Fibonacci telemetry + chart visuals
       if(m_fibEngine != NULL)
         {
-         bool fibOn   = m_pipeline.m_stage8.IsEnabled();
-         bool drawFib = m_pipeline.m_stage8.ShouldDrawChart();
-         m_fibState = m_fibEngine.StateSummary(fibOn);
-         m_fibJson  = m_fibEngine.BuildFibJson(fibOn, drawFib);
+         bool fibFilterOn = m_pipeline.m_stage8.IsEnabled();
+         bool fibTradeOn  = m_pipeline.m_stage8.UseFibTrade();
+         bool drawFib     = m_pipeline.m_stage8.ShouldDrawChart();
+         m_fibState = m_fibEngine.StateSummary(fibFilterOn, fibTradeOn);
+         m_fibJson  = m_fibEngine.BuildFibJson(fibFilterOn, drawFib, fibTradeOn);
          m_fibEngine.DrawChartOverlay(drawFib, (openCount > 0));
         }
       else

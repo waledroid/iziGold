@@ -146,7 +146,9 @@ class TradeRepoMixin:
             return out
 
         mode_rows = self.conn.execute(
-            "SELECT CASE WHEN fib_mode LIKE 'on%' THEN 'fib_on'"
+            "SELECT CASE WHEN fib_mode LIKE '%+T:%' THEN 'fib_full'"
+            "            WHEN fib_mode LIKE 'trade:%' THEN 'fib_trade'"
+            "            WHEN fib_mode LIKE 'on%' THEN 'fib_on'"
             "            WHEN fib_mode != '' THEN 'fib_off'"
             "            ELSE 'legacy' END AS grp,"
             " COUNT(*), SUM(CASE WHEN profit > 0 THEN 1 ELSE 0 END),"
