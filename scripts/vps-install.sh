@@ -553,7 +553,7 @@ _sync_ea_and_snapshot() {
   run_as_user cp -f "$ROOT/mt5/Experts/iziWave.ex5" "$mt5_dir/MQL5/Experts/"
   run_as_user cp -f "$ROOT/mt5/Experts/iziWave.mq5" "$mt5_dir/MQL5/Experts/"
   run_as_user cp -rf "$ROOT/mt5/Include/iziWave" "$mt5_dir/MQL5/Include/"
-  run_as_user cp -f "$ROOT/mt5/Scripts/XauMaintenance.mq5" "$mt5_dir/MQL5/Scripts/"
+  run_as_user cp -f "$ROOT/mt5/Scripts/iziWaveMaintenance.mq5" "$mt5_dir/MQL5/Scripts/"
   if [[ -f "$ROOT/mt5/Templates/iziWave.tpl" ]]; then
     for tdir in "$mt5_dir/MQL5/Profiles/Templates" "$mt5_dir/Profiles/Templates"; do
       if [[ -d "$tdir" ]]; then
