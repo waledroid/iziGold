@@ -457,7 +457,7 @@ def test_mql5_stage8_fibonacci_wiring():
     assert "EvaluateFlipSizing(" in dec_src
     assert "EvaluatePullbackGoldenZone(" in dec_src
     assert "HasGoldenPocketProbeTrigger(" in dec_src
-    assert "(h4WallProbe || isFibGoldenProbe)" in dec_src
+    assert "(h4WallProbe || isFibGoldenProbe || isStretchDeferredWave)" in dec_src
     assert "bool fibGoldenMode =" in dec_src
     assert "maxPullbackBars = fibGoldenMode ? 14 : 10" in dec_src
     assert "w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50" in dec_src

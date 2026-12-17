@@ -145,7 +145,7 @@ public:
      }
 
    // 2a. Stage 4.2 Pullback Golden Pocket Gate
-   bool EvaluatePullbackGoldenZone(const SFibState &f, string &outWhy) const
+   bool EvaluatePullbackGoldenZone(const SFibState &f, string &outWhy, bool isDeferredWave = false) const
      {
       outWhy = "";
       if(!UsePullbackGolden()) return true;
@@ -156,7 +156,7 @@ public:
          outWhy = StringFormat("Fib structural breakdown (>78.6%% @ %.2f)", f.ret786);
          return false;
         }
-      if(f.curExtPct >= 1.618)
+      if(!isDeferredWave && f.curExtPct >= 1.618)
         {
          outWhy = StringFormat("Fib climax exhausted (ext=%.2fx >= 1.618x)", f.curExtPct);
          return false;
@@ -344,13 +344,18 @@ public:
         }
       if(activeRegime == "wave_rider")
         {
-         // Wave-Rider: clean single-leg runner, block late chasing past 127.2% with <25% retrace
+         // Wave-Rider: clean single-leg runner; probe first (0.65x) in 127.2%-161.8%,
+         // only hard-block chasing past 161.8% climax with <25% retrace
          outLockPyr = true;
-         if(f.valid && f.curExtPct >= 1.272 && f.curRetracePct >= 0.0 && f.curRetracePct < 0.25)
+         if(f.valid && f.curExtPct >= 1.618 && f.curRetracePct >= 0.0 && f.curRetracePct < 0.25)
            {
-            outBlockWhy = StringFormat("Wave-Rider Fib no-chase (ext=%.2fx, ret=%.0f%% < 25%%)",
+            outBlockWhy = StringFormat("Wave-Rider Fib climax no-chase (ext=%.2fx >= 1.618x, ret=%.0f%% < 25%%)",
                                        f.curExtPct, f.curRetracePct * 100.0);
             return false;
+           }
+         if(f.valid && f.curExtPct >= 1.272 && f.curRetracePct >= 0.0 && f.curRetracePct < 0.25)
+           {
+            outScale = 0.65;
            }
          return true;
         }

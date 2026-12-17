@@ -409,3 +409,24 @@ def test_stage43_breakout_reentry_three_level_escalation():
     assert "double reqBufAtr   = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);" in dec_mgr
     assert "double reqBodyRat  = waveExtended ? 0.45 : 0.0;" in dec_mgr
     assert "S/R breakout re-entry [extended probe: %s]" in dec_mgr
+
+
+def test_stage3_fib_stretch_probe_first_and_pullback_deadlock_fix():
+    """Verify Stage 3 stretch handling uses Fib extension (<100% normal,
+    100-161.8% 0.65x probe first, >=161.8% defer to Golden Pocket pullback probe)
+    when Fib Filter is ON, falls back to ATR (2.50-3.50 probe, >=3.50 defer)
+    when OFF, and exempts deferred climax waves from the EXHAUSTED >= 3.50 ATR
+    and curExtPct >= 1.618 pullback deadlock."""
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    dec_mgr = (inc / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    st8 = (inc / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
+
+    assert "bool fibStretchMode = (m_pipeline != NULL && m_fibEngine != NULL &&" in dec_mgr
+    assert "if(extPct >= 1.618)" in dec_mgr
+    assert "else if(extPct >= 1.00)" in dec_mgr
+    assert "outStretchProbe = true;" in dec_mgr
+    assert "[fib stretch probe]" in dec_mgr
+    assert "if(fibGoldenMode && !isStretchDeferred && (w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50))" in dec_mgr
+    assert "EvaluatePullbackGoldenZone(m_fibEngine.State(), fibWhy, isStretchDeferred)" in dec_mgr
+    assert "if(!isDeferredWave && f.curExtPct >= 1.618)" in st8
+    assert "Wave-Rider Fib climax no-chase" in st8

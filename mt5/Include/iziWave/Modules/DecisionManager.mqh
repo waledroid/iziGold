@@ -337,11 +337,12 @@ public:
         }
      }
 
-   // Evaluates a fresh Stage 3 Primary Flip against Wave Info facts
+   // Evaluates a fresh Stage 3 Primary Flip against Wave Info + Fib facts
    bool EvaluateInceptionEntry(ENUM_SIGNAL sig, double entryPx, double atrVal,
                                bool enforceH4Wall, bool enforceExtremeHvn,
-                               bool enforceStretchDefer, string &outWhy)
+                               bool enforceStretchDefer, bool &outStretchProbe, string &outWhy)
      {
+      outStretchProbe = false;
       outWhy = "";
       if(!m_enabled || m_waveInfo == NULL) return true;
       if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return false;
@@ -390,16 +391,54 @@ public:
          outWhy = StringFormat("stale wave flip (%d bars old) — requires Pullback confirmation", w.barsAlive);
          return false;
         }
-      if(enforceStretchDefer && w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+      if(enforceStretchDefer)
         {
-         m_stretchDeferWaveId = w.waveId;
-         PersistStretchDefer();
-         outWhy = StringFormat("Wave INCEPTION deferred — stretched %.2f ATR >= %.2f ATR from swing %.2f (waiting Stage 4.2 pullback, max +%.2f ATR from %.2f)",
-                               w.waveTotalTravelAtr, m_maxInceptionStretchAtr, w.swingStartPrice,
-                               m_pullbackMaxWaveAtr, w.originPrice);
-         if(m_bus != NULL)
-            m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, w.waveTotalTravelAtr, "STRETCH", outWhy);
-         return false;
+         bool fibStretchMode = (m_pipeline != NULL && m_fibEngine != NULL &&
+                                m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid);
+         if(fibStretchMode)
+           {
+            double extPct = m_fibEngine.State().curExtPct;
+            if(extPct >= 1.618)
+              {
+               // Zone 3 (Climax >= 161.8%): defer flip -> wait for Golden Pocket (38.2-61.8%) pullback probe
+               m_stretchDeferWaveId = w.waveId;
+               PersistStretchDefer();
+               outWhy = StringFormat("Wave INCEPTION deferred — Fib climax %.0f%% >= 161.8%% (waiting Golden Pocket 38.2-61.8%% pullback probe)",
+                                     extPct * 100.0);
+               if(m_bus != NULL)
+                  m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, extPct, "STRETCH_FIB", outWhy);
+               return false;
+              }
+            else if(extPct >= 1.00)
+              {
+               // Zone 2 (Extended 100%-161.8%): Probe First (0.65x, pyramids locked) instead of skipping
+               outStretchProbe = true;
+               PrintFormat("DecisionManager: 📐 [Stage8Fib] Extended flip (Fib %.0f%% in 100-161.8%%) -> 0.65x PROBE first",
+                           extPct * 100.0);
+              }
+           }
+         else
+           {
+            // Fib Filter OFF: ATR fallback (2.50-3.50 ATR -> 0.65x probe, >= 3.50 ATR -> defer to pullback)
+            double deferAtr = MathMax(m_maxInceptionStretchAtr, 3.50);
+            if(w.waveTotalTravelAtr >= deferAtr && w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+              {
+               m_stretchDeferWaveId = w.waveId;
+               PersistStretchDefer();
+               outWhy = StringFormat("Wave INCEPTION deferred — stretched %.2f ATR >= %.2f ATR from swing %.2f (waiting Stage 4.2 pullback, max +%.2f ATR from %.2f)",
+                                     w.waveTotalTravelAtr, deferAtr, w.swingStartPrice,
+                                     m_pullbackMaxWaveAtr, w.originPrice);
+               if(m_bus != NULL)
+                  m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, w.waveTotalTravelAtr, "STRETCH", outWhy);
+               return false;
+              }
+            else if(w.waveTotalTravelAtr >= 2.50)
+              {
+               outStretchProbe = true;
+               PrintFormat("DecisionManager: 🌊 Stretched flip (%.2f ATR in 2.50-%.2f ATR) -> 0.65x PROBE first",
+                           w.waveTotalTravelAtr, deferAtr);
+              }
+           }
         }
       if(enforceH4Wall && w.h4WallAhead)
         {
@@ -497,12 +536,14 @@ public:
          return false;
         }
       bool fibGoldenMode = (m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePullbackGolden());
-      if(fibGoldenMode && (w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50))
+      bool isStretchDeferred = (m_stretchDeferWaveId > 0 && w.waveId == m_stretchDeferWaveId);
+      // Exempt a stretch/climax-deferred wave (no entry taken yet) so its promised
+      // Golden Pocket (38.2%-61.8%) pullback probe can actually fire without deadlocking.
+      if(fibGoldenMode && !isStretchDeferred && (w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50))
         {
          outWhy = StringFormat("wave EXHAUSTED (peak=%.2f ATR >= 3.50 ATR) — no late pullback", w.wavePeakTravelAtr);
          return false;
         }
-      bool isStretchDeferred = (m_stretchDeferWaveId > 0 && w.waveId == m_stretchDeferWaveId);
       if(isStretchDeferred)
         {
          // Require at least one closed bar after the deferred flip bar so Stage 4.2
@@ -558,7 +599,7 @@ public:
       if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePullbackGolden())
         {
          string fibWhy = "";
-         if(!m_pipeline.m_stage8.EvaluatePullbackGoldenZone(m_fibEngine.State(), fibWhy))
+         if(!m_pipeline.m_stage8.EvaluatePullbackGoldenZone(m_fibEngine.State(), fibWhy, isStretchDeferred))
            {
             outWhy = fibWhy;
             return false;
@@ -589,8 +630,9 @@ public:
       bool enforceHvn     = m_pipeline.m_stage7.UseSkipHvn();
       bool enforceStretch = m_pipeline.m_stage3.m_stretchDefer.IsEnabled();
 
+      bool stretchProbe = false;
       string waveWhy = "";
-      if(!EvaluateInceptionEntry(flipSig, px, atrVal, enforceH4, enforceHvn, enforceStretch, waveWhy))
+      if(!EvaluateInceptionEntry(flipSig, px, atrVal, enforceH4, enforceHvn, enforceStretch, stretchProbe, waveWhy))
         {
          outRefusal = waveWhy;
          PrintFormat("iziWave: 🌊 [DecisionManager] Primary %s deferred/skipped: %s",
@@ -602,7 +644,7 @@ public:
       ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
       double effScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
       double adxNow = (m_risk != NULL) ? m_risk.GetCurrentAdx() : 0.0;
-      if(!EvaluateSizingAndVpGuard(flipSig, px, adxNow, false, srWallProbe, effVpE, effScale, effAllowPyr, vpWhy))
+      if(!EvaluateSizingAndVpGuard(flipSig, px, adxNow, false, (srWallProbe || stretchProbe), effVpE, effScale, effAllowPyr, vpWhy))
         {
          active.MarkVpDeferred(flipSig);
          outRefusal = vpWhy;
@@ -610,6 +652,14 @@ public:
          if(m_bus != NULL)
             m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, flipSig, active.WaveId(), px, 0.0, "VP", vpWhy);
          return false;
+        }
+      if(stretchProbe)
+        {
+         effScale = MathMin(effScale, 0.65);
+         effAllowPyr = false;
+         m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
+                                        m_pipeline.m_stage7.CurrentPoc(), (int)VP_ENERGY_LOW);
+         ctx.entryReason = ctx.entryReason + " [fib stretch probe]";
         }
 
       double effSl = ResolveEntryStop(flipSig, px, ctx.stopPrice, atrVal);
@@ -865,7 +915,7 @@ public:
            }
          ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
          double reScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
-         if(!EvaluateSizingAndVpGuard(trendSig, vpPx, adxNow, true, (h4WallProbe || isFibGoldenProbe), effVpE, reScale, effAllowPyr, vpWhy))
+         if(!EvaluateSizingAndVpGuard(trendSig, vpPx, adxNow, true, (h4WallProbe || isFibGoldenProbe || isStretchDeferredWave), effVpE, reScale, effAllowPyr, vpWhy))
            {
             string blkMsg = "Stage 7 VP (" + vpWhy + ")";
             RecordReentryRefusal(trendSig, "reentry_pullback", active.WaveId(), blkMsg);
