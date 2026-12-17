@@ -478,3 +478,69 @@ def test_mql5_stage8_fibonacci_wiring():
     assert "class IziFibOverlay" in shared_js
     assert 'id="fibCanvas"' in dash_html and 'id="fibBtn"' in dash_html
     assert 'id="fibCanvas"' in mini_html and 'id="btnFib"' in mini_html
+
+
+def test_fib_engine_daily_ops_hardening_and_tg_command(client):
+    """Verify all 5 Fib engine daily-ops upgrades:
+    1. Watcher-before-ratchet in wave_rider & hybrid_runner + unified ComputeFibShelfStop
+    2. Per-wave locked structural ruler (m_rulerLocked + wave.atrAtStart)
+    3. Cached confluence scoring + flicker-free in-place ObjectMove chart rendering
+    4. Restart-proof closed-bar backfill (BackfillWaveHistoryFromBars)
+    5. F 100% chart ray (MT5 + chart_shared.js), Reports Fib Scorecard, and Telegram /fib
+    """
+    from types import SimpleNamespace
+    from app.main import app
+    from app.telegram import handle_command
+
+    stage8 = (ROOT / "mt5" / "Include" / "iziWave" / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
+    fib_mod = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "FibEngineModule.mqh").read_text(encoding="utf-8")
+    exit_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
+    shared_js = (ROOT / "service" / "app" / "static" / "chart_shared.js").read_text(encoding="utf-8")
+    reports_html = (ROOT / "service" / "app" / "static" / "reports.html").read_text(encoding="utf-8")
+
+    # 1. Watcher runs BEFORE SL shelf ratchet in both wave_rider and hybrid_runner
+    exit_fn = stage8.split("int EvaluateFibTradeExit(", 1)[1]
+    wr_block = exit_fn.split('if(activeRegime == "wave_rider")', 1)[1].split("// --- REGIME 3:", 1)[0]
+    assert wr_block.index("EvaluateExtensionExit(") < wr_block.index("ComputeFibShelfStop(")
+    hy_block = exit_fn.split("// --- REGIME 3:", 1)[1]
+    assert hy_block.index("EvaluateExtensionExit(") < hy_block.index("ComputeFibShelfStop(")
+    assert "ComputeFibShelfStop(" in exit_src
+
+    # 2. Per-wave ruler lock
+    assert "m_rulerLocked" in fib_mod and "wave.atrAtStart" in fib_mod
+
+    # 3. Confluence cache + flicker-free ObjectMove upsert (no delete-all per tick inside DrawChartOverlay)
+    assert "m_confCacheValid" in fib_mod and "m_confTags[7]" in fib_mod
+    assert "ObjectMove(0, ln, 0, tLeft, price);" in fib_mod
+    draw_block = fib_mod.split("void DrawChartOverlay(", 1)[1].split("void ClearChartOverlay(", 1)[0]
+    assert draw_block.count("ObjectsDeleteAll(0, XAU_FIB_OBJ_PREFIX);") == 1  # only when disabling overlay
+
+    # 4. Restart-proof historical bar backfill
+    assert "void BackfillWaveHistoryFromBars(" in fib_mod
+    assert "BackfillWaveHistoryFromBars(wave, isBuy, atr);" in fib_mod
+
+    # 5. F 100% chart ray + Reports scorecard + Telegram /fib command
+    assert 'DrawRay("e1000"' in fib_mod and '"F 100%"' in fib_mod
+    assert 'drawLevel(e1000, "F 100%"' in shared_js
+    assert 'id="fibScorecard"' in reports_html and "/api/fib-scorecard" in reports_html
+
+    # Seed trade + live heartbeat and verify Telegram /fib (normal & redacted)
+    client.post("/trade-event", json={
+        "event": "close", "strategy_id": "iziGold15", "direction": "BUY", "symbol": "XAUUSD",
+        "lots": 0.03, "price": 4760.0, "profit": 42.5, "reason": "Fib Trade TP",
+        "fib_mode": "on:PCEAS+T:SPT", "fib_retrace_pct": 0.35, "fib_ext_pct": 1.62, "fib_confluent": 1,
+    })
+    import time
+    app.state.latest_heartbeats = {
+        "XAUUSD": (time.time(), SimpleNamespace(active_regime="hybrid_runner", fib_state="ON+T EXT127 ext=1.35x")),
+        "BTCUSD": (time.time(), SimpleNamespace(active_regime="wave_rider", fib_state="ON+T EXT161 ext=1.72x")),
+    }
+    reply = handle_command("/fib", app, redacted=False)
+    assert isinstance(reply, str)
+    assert "Fib Engine Status & Scorecard" in reply
+    assert "ON+T EXT127" in reply and "ON+T EXT161" in reply
+    assert "Fib Full" in reply and "+$42.50" in reply
+
+    redacted_reply = handle_command("fib", app, redacted=True)
+    assert isinstance(redacted_reply, str)
+    assert "$42.50" not in redacted_reply and "Fib Full" in redacted_reply

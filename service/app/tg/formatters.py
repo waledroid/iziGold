@@ -430,6 +430,74 @@ def _format_stats(app) -> str:
     return f"{head}\n\n{table}\n{footer}"
 
 
+def _format_fib(app, redacted: bool = False) -> str:
+    """Fast daily Fib Engine snapshot: live XAU/BTC Fib state + A/B scorecard."""
+    sections = ["📐 Fib Engine Status & Scorecard"]
+
+    # 1. Live per-symbol Fib telemetry from latest heartbeats
+    latest_hbs = getattr(app.state, "latest_heartbeats", {}) or {}
+    live_rows = []
+    now = time.time()
+    for sym in ("XAUUSD", "BTCUSD"):
+        pair = latest_hbs.get(sym)
+        if not pair:
+            continue
+        ts, hb = pair
+        age_s = max(0, int(now - ts))
+        regime = getattr(hb, "active_regime", "") or "—"
+        fib_st = getattr(hb, "fib_state", "") or "—"
+        tag = "🥇 XAU" if sym == "XAUUSD" else "₿ BTC"
+        live_rows.append([tag, regime, fib_st, f"{age_s}s"])
+    if live_rows:
+        sections.append(format_grid_table(["Asset", "Regime", "Live Fib", "Age"], live_rows))
+    else:
+        sections.append("Live Fib: waiting for EA heartbeat")
+
+    # 2. A/B Fib Scorecard from SQLite trades
+    db = getattr(app.state, "db", None)
+    sc = db.fib_scorecard() if (db is not None and hasattr(db, "fib_scorecard")) else {}
+    by_mode = sc.get("by_mode") or {}
+    mode_labels = (
+        ("fib_full", "Fib Full"),
+        ("fib_on", "Fib Filter"),
+        ("fib_trade", "Fib Trade"),
+        ("fib_off", "Fib OFF"),
+        ("legacy", "Legacy"),
+    )
+    sc_rows = []
+    for key, label in mode_labels:
+        m = by_mode.get(key)
+        if not m or int(m.get("trades", 0)) <= 0:
+            continue
+        pf = m.get("profit_factor")
+        pf_str = f"{pf:.2f}" if pf is not None else "—"
+        pnl_str = REDACTED if redacted else _fmt_money(float(m.get("net_pnl", 0.0)))
+        sc_rows.append([
+            label,
+            f"{m['trades']} ({m['wins']}W)",
+            f"{m['win_rate_pct']:.1f}%",
+            pf_str,
+            pnl_str,
+        ])
+    if sc_rows:
+        sections.append(format_grid_table(["Mode", "Trades", "Win %", "PF", "Net P/L"], sc_rows))
+    else:
+        sections.append("Scorecard: no closed trades recorded yet")
+
+    # 3. Entry retracement buckets
+    by_ret = sc.get("by_retrace_bucket") or {}
+    ret_parts = []
+    for key, lbl in (("early_<50", "<50%"), ("mid_50_786", "50-78.6%"), ("late_>=786", ">=78.6%")):
+        b = by_ret.get(key)
+        if b and int(b.get("trades", 0)) > 0:
+            pnl_s = "" if redacted else f" {_fmt_money(float(b.get('net_pnl', 0.0)))}"
+            ret_parts.append(f"{lbl}: {b['win_rate_pct']:.0f}% ({b['trades']}){pnl_s}")
+    if ret_parts:
+        sections.append("Entry Buckets: " + " | ".join(ret_parts))
+
+    return "\n\n".join(sections)
+
+
 def _format_report(app) -> tuple:
     """Single-source Daily, Weekly, and Monthly multi-asset performance report."""
     from app.reports import build_periodic_summary

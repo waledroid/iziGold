@@ -501,7 +501,87 @@ public:
       return false;
      }
 
-   // B4. Distinct 3-Regime Fib Take-Profit, Banker Harvest & Structural SL Ratchet
+   // B4a. Single Source of Truth: Regime-Aware Structural Fib Shelf Stop
+   //      - chop_defense  : +0.50 ATR / 100% -> BE (fast hit-and-run)
+   //      - hybrid_runner : 100% -> BE, 127.2% -> 100%, 161.8% -> 127.2%, 200% -> 161.8%
+   //      - wave_rider    : 127.2% -> BE, 161.8% -> 127.2%, 200% -> 161.8% (never chokes at 100%)
+   bool ComputeFibShelfStop(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
+                            double totalAdv, string activeRegime, const SFibState &f,
+                            double &outTargetSl, string &outReason) const
+     {
+      outTargetSl = 0.0;
+      outReason   = "";
+      if(!UseFibTp() || !f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0)
+         return false;
+
+      if(activeRegime == "chop_defense")
+        {
+         bool cleared100 = (f.ext1000 > 0.0) &&
+                           (isBuy ? (currentPx >= f.ext1000 + 0.15 * atrVal)
+                                  : (currentPx <= f.ext1000 - 0.15 * atrVal));
+         if(totalAdv >= 0.50 * atrVal || cleared100)
+           {
+            outTargetSl = oldestOpenPx;
+            outReason   = "Fib Trade [chop_defense] early BE lock (+0.50 ATR / 100%)";
+            return true;
+           }
+         return false;
+        }
+
+      // Shared top shelves for both wave_rider & hybrid_runner
+      if(f.ext2000 > 0.0 && f.ext1618 > 0.0 &&
+         (isBuy ? (currentPx >= f.ext2000 + 0.15 * atrVal) : (currentPx <= f.ext2000 - 0.15 * atrVal)))
+        {
+         outTargetSl = f.ext1618;
+         outReason   = StringFormat("Fib Trade [%s] shelf SL -> 161.8%% (%.2f)", activeRegime, f.ext1618);
+         return true;
+        }
+      if(f.ext1618 > 0.0 && f.ext1272 > 0.0 &&
+         (isBuy ? (currentPx >= f.ext1618 + 0.15 * atrVal) : (currentPx <= f.ext1618 - 0.15 * atrVal)))
+        {
+         outTargetSl = f.ext1272;
+         outReason   = StringFormat("Fib Trade [%s] shelf SL -> 127.2%% (%.2f)", activeRegime, f.ext1272);
+         return true;
+        }
+
+      if(activeRegime == "wave_rider")
+        {
+         // Wave-Rider intentionally waits for 127.2% before locking BE (never choked at 100%)
+         if(f.ext1272 > 0.0 &&
+            (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal) : (currentPx <= f.ext1272 - 0.15 * atrVal)))
+           {
+            outTargetSl = oldestOpenPx;
+            outReason   = "Fib Trade [wave_rider] cleared 127.2% -> lock BE";
+            return true;
+           }
+         return false;
+        }
+
+      // hybrid_runner: 127.2% -> lock 100% (if ahead of BE), 100% -> lock BE
+      if(f.ext1272 > 0.0 &&
+         (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal) : (currentPx <= f.ext1272 - 0.15 * atrVal)))
+        {
+         bool ext100InProfit = (f.ext1000 > 0.0) &&
+                               (isBuy ? (f.ext1000 > oldestOpenPx) : (f.ext1000 < oldestOpenPx));
+         outTargetSl = ext100InProfit ? f.ext1000 : oldestOpenPx;
+         outReason   = ext100InProfit
+                       ? StringFormat("Fib Trade [hybrid_runner] shelf SL -> 100%% (%.2f)", f.ext1000)
+                       : "Fib Trade [hybrid_runner] cleared 127.2% -> lock BE";
+         return true;
+        }
+      if(f.ext1000 > 0.0 &&
+         (isBuy ? (currentPx >= f.ext1000 + 0.15 * atrVal) : (currentPx <= f.ext1000 - 0.15 * atrVal)))
+        {
+         outTargetSl = oldestOpenPx;
+         outReason   = "Fib Trade [hybrid_runner] cleared 100% -> lock BE";
+         return true;
+        }
+      return false;
+     }
+
+   // B4b. Distinct 3-Regime Fib Take-Profit, Banker Harvest & Structural SL Ratchet
+   //      Extension peak watcher ALWAYS evaluates before SL ratchet return so
+   //      161.8% -> 200% -> 261.8% peak tracking is never starved above 161.8%!
    int EvaluateFibTradeExit(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
                             double totalAdv, double basketProfit, int openCount, bool bankerDone,
                             string activeRegime, const SWaveState &w, const SFibState &f,
@@ -513,10 +593,9 @@ public:
       if(!UseFibTp() || !f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0 || basketProfit <= 0.0)
          return FIB_ACTION_NONE;
 
-      // --- REGIME 1: CHOP_DEFENSE (Fast hit-and-run: BE @ +0.50 ATR, FULL TP @ 100% / 127.2%) ---
+      // --- REGIME 1: CHOP_DEFENSE (Fast hit-and-run: FULL TP @ 127.2%/100%, BE @ +0.50 ATR) ---
       if(activeRegime == "chop_defense")
         {
-         // Full TP at 127.2% (if >= 0.45 ATR profit) or 100% (if >= 0.65 ATR profit)
          if(f.ext1272 > 0.0 && totalAdv >= 0.45 * atrVal)
            {
             bool hit127 = isBuy ? (currentPx >= f.ext1272 - 0.05 * atrVal)
@@ -539,43 +618,15 @@ public:
                return FIB_ACTION_CLOSE_ALL;
               }
            }
-         // Fast BE lock at +0.50 ATR in chop
-         if(totalAdv >= 0.50 * atrVal)
-           {
-            outTargetSl = oldestOpenPx;
-            outReason   = "Fib Trade [chop_defense] early BE lock (+0.50 ATR)";
+         if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f, outTargetSl, outReason))
             return FIB_ACTION_TIGHTEN_SL;
-           }
          return FIB_ACTION_NONE;
         }
 
-      // --- REGIME 2: WAVE_RIDER (Pure Trend Runner: NEVER exits early at 100%/127.2%,
-      //     ratchets structural SL behind 127.2% -> 161.8%, holds for 161.8%/200%/261.8%!) ---
+      // --- REGIME 2: WAVE_RIDER (Pure Trend Runner: watcher ALWAYS runs first, then shelf SL) ---
       if(activeRegime == "wave_rider")
         {
-         // Progressive structural SL ratchet on clean extension progress
-         if(f.ext2000 > 0.0 && f.ext1618 > 0.0 &&
-            (isBuy ? (currentPx >= f.ext2000 + 0.15 * atrVal) : (currentPx <= f.ext2000 - 0.15 * atrVal)))
-           {
-            outTargetSl = f.ext1618;
-            outReason   = StringFormat("Fib Trade [wave_rider] ratchet SL -> 161.8%% (%.2f)", f.ext1618);
-            return FIB_ACTION_TIGHTEN_SL;
-           }
-         if(f.ext1618 > 0.0 && f.ext1272 > 0.0 &&
-            (isBuy ? (currentPx >= f.ext1618 + 0.15 * atrVal) : (currentPx <= f.ext1618 - 0.15 * atrVal)))
-           {
-            outTargetSl = f.ext1272;
-            outReason   = StringFormat("Fib Trade [wave_rider] ratchet SL -> 127.2%% (%.2f)", f.ext1272);
-            return FIB_ACTION_TIGHTEN_SL;
-           }
-         if(f.ext1272 > 0.0 &&
-            (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal) : (currentPx <= f.ext1272 - 0.15 * atrVal)))
-           {
-            outTargetSl = oldestOpenPx;
-            outReason   = "Fib Trade [wave_rider] cleared 127.2% -> lock BE";
-            return FIB_ACTION_TIGHTEN_SL;
-           }
-         // Exit only on 161.8% -> 200% -> 261.8% rejection or 38.2% runner giveback
+         // Always evaluate 161.8% -> 200% -> 261.8% peak watcher FIRST so ratchet never starves it!
          string wrReason = "";
          if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
                                   fibArmedKey, fibPeakKey, wrReason))
@@ -583,11 +634,12 @@ public:
             outReason = "[wave_rider] " + wrReason;
             return FIB_ACTION_CLOSE_ALL;
            }
+         if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f, outTargetSl, outReason))
+            return FIB_ACTION_TIGHTEN_SL;
          return FIB_ACTION_NONE;
         }
 
-      // --- REGIME 3: HYBRID_RUNNER (Scale up + Fib Banker Harvest @ 161.8% [or 127.2% Cluster>=2],
-      //     lock runner BE / 127.2% and ride runner to 200% / 261.8%!) ---
+      // --- REGIME 3: HYBRID_RUNNER (Banker Harvest adds -> Extension Watcher -> Shelf SL) ---
       if(!bankerDone && openCount > 1 && totalAdv >= 0.75 * atrVal)
         {
          bool harvest127Cluster = (f.ext1272 > 0.0 && f.ext1272Cluster >= 2) &&
@@ -610,23 +662,7 @@ public:
            }
         }
 
-      // Post-harvest runner SL ratchet (cleared 161.8% -> lock 127.2%, cleared 200% -> lock 161.8%)
-      if(f.ext2000 > 0.0 && f.ext1618 > 0.0 &&
-         (isBuy ? (currentPx >= f.ext2000 + 0.15 * atrVal) : (currentPx <= f.ext2000 - 0.15 * atrVal)))
-        {
-         outTargetSl = f.ext1618;
-         outReason   = StringFormat("Fib Trade [hybrid_runner] runner SL -> 161.8%% (%.2f)", f.ext1618);
-         return FIB_ACTION_TIGHTEN_SL;
-        }
-      if(f.ext1618 > 0.0 && f.ext1272 > 0.0 &&
-         (isBuy ? (currentPx >= f.ext1618 + 0.15 * atrVal) : (currentPx <= f.ext1618 - 0.15 * atrVal)))
-        {
-         outTargetSl = f.ext1272;
-         outReason   = StringFormat("Fib Trade [hybrid_runner] runner SL -> 127.2%% (%.2f)", f.ext1272);
-         return FIB_ACTION_TIGHTEN_SL;
-        }
-
-      // Full runner exit on 161.8% -> 200% -> 261.8% rejection or 38.2% giveback
+      // Always evaluate 161.8% -> 200% -> 261.8% peak watcher BEFORE shelf SL ratchet return!
       string hyReason = "";
       if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
                                fibArmedKey, fibPeakKey, hyReason))
@@ -634,6 +670,8 @@ public:
          outReason = "[hybrid_runner] " + hyReason;
          return FIB_ACTION_CLOSE_ALL;
         }
+      if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f, outTargetSl, outReason))
+         return FIB_ACTION_TIGHTEN_SL;
       return FIB_ACTION_NONE;
      }
   };

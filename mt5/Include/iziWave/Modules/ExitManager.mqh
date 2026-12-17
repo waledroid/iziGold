@@ -391,31 +391,24 @@ public:
 
       if(m_plExitTrendTrail)
         {
-         // Upgrade #5: When Fib Trade TP is ON, trail structurally behind cleared Fib shelves
-         // (100% -> BE, 127.2% -> 100%, 161.8% -> 127.2%, 200% -> 161.8%) instead of fixed 1.0/1.5 ATR
+         // Unified single-source regime-aware Fib Shelf Trail (replaces fixed 1.0/1.5 ATR when Fib Trade TP is ON)
          bool fibShelfTrailOn = (m_pipeline != NULL && m_fibEngine != NULL &&
                                  m_pipeline.m_stage8.UseFibTp() && m_fibEngine.State().valid);
          if(fibShelfTrailOn)
            {
-            SFibState ft = m_fibEngine.State();
+            double totalAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
             double shelfSl = 0.0; string shelfLbl = "";
-            if(ft.ext2000 > 0.0 && ft.ext1618 > 0.0 &&
-               (isBuy ? (currentPx >= ft.ext2000 + 0.15 * atrVal) : (currentPx <= ft.ext2000 - 0.15 * atrVal)))
-              { shelfSl = ft.ext1618; shelfLbl = "Fib shelf 161.8%"; }
-            else if(ft.ext1618 > 0.0 && ft.ext1272 > 0.0 &&
-                    (isBuy ? (currentPx >= ft.ext1618 + 0.15 * atrVal) : (currentPx <= ft.ext1618 - 0.15 * atrVal)))
-              { shelfSl = ft.ext1272; shelfLbl = "Fib shelf 127.2%"; }
-            else if(ft.ext1272 > 0.0 && ft.ext1000 > 0.0 &&
-                    (isBuy ? (currentPx >= ft.ext1272 + 0.15 * atrVal) : (currentPx <= ft.ext1272 - 0.15 * atrVal)))
-              { shelfSl = ft.ext1000; shelfLbl = "Fib shelf 100%"; }
-            else if(ft.ext1000 > 0.0 &&
-                    (isBuy ? (currentPx >= ft.ext1000 + 0.15 * atrVal) : (currentPx <= ft.ext1000 - 0.15 * atrVal)))
-              { shelfSl = oldestOpenPx; shelfLbl = "Fib shelf BE (cleared 100%)"; }
-            if(shelfSl > 0.0)
+            if(m_pipeline.m_stage8.ComputeFibShelfStop(
+                  isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, m_activeRegime, m_fibEngine.State(),
+                  shelfSl, shelfLbl) && shelfSl > 0.0)
               {
                string shDet = "";
                if(m_trades.TightenStopsToPrice(shelfSl, shDet))
+                 {
+                  if(MathAbs(shelfSl - oldestOpenPx) <= 0.10 * atrVal)
+                     GlobalVariableSet(m_trades.BreakevenLockedKeyPub(), 1.0);
                   PrintFormat("ExitManager: 🛡️ [FibShelfTrail] %s -> %.2f (%s)", shelfLbl, shelfSl, shDet);
+                 }
               }
            }
          else

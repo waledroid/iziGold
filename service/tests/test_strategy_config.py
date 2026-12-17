@@ -494,10 +494,13 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "effH1MinProfitPx = (hasH1Conf ? 0.60 : 0.85) * initRH1;" in exit_mgr
     assert "effH1MinProfitPx = (hasH1Conf ? 0.40 : 0.65) * initRH1;" in exit_mgr
 
-    # 5. Fib Shelf Trail deferring legacy ATR trail
+    # 5. Unified single-source Fib Shelf Trail deferring legacy ATR trail
     assert "[FibShelfTrail]" in exit_mgr
-    assert "Fib shelf 161.8%" in exit_mgr
-    assert "Fib shelf BE (cleared 100%)" in exit_mgr
+    assert "ComputeFibShelfStop(" in exit_mgr
+    stage8_src = (inc / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
+    assert "bool ComputeFibShelfStop(" in stage8_src
+    assert "shelf SL -> 161.8%%" in stage8_src
+    assert "cleared 100% -> lock BE" in stage8_src
 
     # Safety rails remain strictly non-Fib
     assert "CFibEngineModule" not in risk_src

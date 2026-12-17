@@ -533,6 +533,7 @@ body {
     <div id="repStatus">Loading…</div>
     <table class="rep" id="repTable" style="display:none"><thead></thead><tbody></tbody></table>
     <div id="repFoot" style="display:none"></div>
+    <div id="fibScorecard" style="display:none;margin-top:12px;padding:10px 12px;background:rgba(16,22,34,0.85);border:1px solid rgba(168,85,247,0.28);border-radius:8px;font-size:11px;"></div>
   </div>
 </div>
 
@@ -2241,11 +2242,74 @@ body {
         if (repState.token !== token) return;   // stale: view moved on
         repState.data = (body && typeof body === "object") ? body : {};
         renderReport();
+        loadFibScorecard();
       })
       .catch(function () {
         if (repState.token !== token) return;
         setRepStatus("Report unavailable — try again.");
       });
+  }
+
+  function loadFibScorecard() {
+    var box = document.getElementById("fibScorecard");
+    if (!box) return;
+    fetch("/api/fib-scorecard")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (sc) {
+        if (!sc || typeof sc !== "object") { box.style.display = "none"; return; }
+        var byMode = sc.by_mode || {};
+        var byRet = sc.by_retrace_bucket || {};
+        var modeOrder = [
+          ["fib_full", "Fib Full (Filter+Trade)"],
+          ["fib_on", "Fib Filter Only"],
+          ["fib_trade", "Fib Trade Only"],
+          ["fib_off", "Fib OFF"],
+          ["legacy", "Legacy"]
+        ];
+        var modeRows = modeOrder.filter(function (pair) {
+          return byMode[pair[0]] && Number(byMode[pair[0]].trades || 0) > 0;
+        });
+        if (!modeRows.length) { box.style.display = "none"; return; }
+        box.innerHTML = "";
+        var title = el("div", null, "📐 Fib Engine A/B Scorecard");
+        title.style.cssText = "font-weight:700;color:#c084fc;margin-bottom:6px;letter-spacing:0.03em;";
+        box.appendChild(title);
+
+        var tbl = el("table", "rep");
+        tbl.style.marginBottom = "8px";
+        var th = el("thead"), hr = el("tr");
+        ["Mode", "Trades", "Win %", "PF", "Net P/L"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+        th.appendChild(hr); tbl.appendChild(th);
+        var tb = el("tbody");
+        modeRows.forEach(function (pair) {
+          var m = byMode[pair[0]];
+          var tr = el("tr");
+          tr.appendChild(el("td", null, pair[1]));
+          tr.appendChild(el("td", null, String(m.trades) + " (" + m.wins + "W)"));
+          tr.appendChild(el("td", null, Number(m.win_rate_pct || 0).toFixed(1) + "%"));
+          tr.appendChild(el("td", null, m.profit_factor != null ? Number(m.profit_factor).toFixed(2) : "–"));
+          tr.appendChild(el("td", plClass(m.net_pnl), fmtMoney(m.net_pnl)));
+          tb.appendChild(tr);
+        });
+        tbl.appendChild(tb);
+        box.appendChild(tbl);
+
+        var retOrder = [["early_<50", "Early <50%"], ["mid_50_786", "Mid 50–78.6%"], ["late_>=786", "Late ≥78.6%"]];
+        var retParts = [];
+        retOrder.forEach(function (pair) {
+          var b = byRet[pair[0]];
+          if (b && Number(b.trades || 0) > 0) {
+            retParts.push(pair[1] + ": " + Number(b.win_rate_pct || 0).toFixed(0) + "% (" + b.trades + ", " + fmtMoney(b.net_pnl) + ")");
+          }
+        });
+        if (retParts.length) {
+          var sub = el("div", "muted", "Entry Fib Buckets: " + retParts.join("  ·  "));
+          sub.style.fontSize = "10px";
+          box.appendChild(sub);
+        }
+        box.style.display = "block";
+      })
+      .catch(function () {});
   }
 
   function openMonth(key) {

@@ -41,12 +41,46 @@ private:
    datetime    m_lastBarScan;
    string      m_lastDrawKey;
 
+   // Upgrade #2: Per-wave locked structural extension ruler (prevents mid-wave ATR-spike jumps)
+   bool        m_rulerLocked;
+   double      m_lockedExtBaseRange;
+   double      m_lockedExtAnchorC;
+   double      m_lockedPriorFlipRet;
+
+   // Upgrade #3a: Cached confluence scores & tags (zero wasted S/R x VP scans between bar/peak moves)
+   bool        m_confCacheValid;
+   datetime    m_confCacheBar;
+   double      m_confCacheB;
+   double      m_confCachePoc;
+   string      m_confTags[7];
+
+   // Upgrade #4: One-time restart-proof closed-bar backfill per wave attach
+   bool        m_backfilledWave;
+
    static string JsonEsc(string s)
      {
       string out = s;
       StringReplace(out, "\\", "\\\\");
       StringReplace(out, "\"", "\\\"");
       return out;
+     }
+
+   void ResetPerWaveCaches()
+     {
+      m_lastZone           = FIB_ZONE_NONE;
+      m_emittedGoldenTouch = false;
+      m_emittedBroken      = false;
+      m_lastEmittedExtTier = 0;
+      m_rulerLocked        = false;
+      m_lockedExtBaseRange = 0.0;
+      m_lockedExtAnchorC   = 0.0;
+      m_lockedPriorFlipRet = -1.0;
+      m_confCacheValid     = false;
+      m_confCacheBar       = 0;
+      m_confCacheB         = 0.0;
+      m_confCachePoc       = 0.0;
+      for(int i = 0; i < 7; i++) m_confTags[i] = "";
+      m_backfilledWave     = false;
      }
 
    // Scores Fib x S/R x VP confluence (1 = Fib only, 2 = Fib+SR or Fib+VP, 3 = Fib+SR+VP)
@@ -104,7 +138,7 @@ private:
       return 1;
      }
 
-   void CheckClosestActiveLevel(double livePx, double atrVal, const SWaveState &w)
+   void CheckClosestActiveLevel(double livePx, double atrVal)
      {
       m_state.activeLevelLabel   = "";
       m_state.activeLevelPrice   = 0.0;
@@ -135,41 +169,123 @@ private:
          m_state.activeLevelLabel   = labels[bestIdx];
          m_state.activeLevelPrice   = prices[bestIdx];
          m_state.activeClusterScore = clusters[bestIdx];
-         string cTag = "";
-         ScoreLevelConfluence(prices[bestIdx], atrVal, w, cTag);
-         m_state.activeClusterTag = cTag;
+         m_state.activeClusterTag   = m_confTags[bestIdx];
         }
      }
 
-   // Draws one clean horizontal ray + right-edge label
+   // Upgrade #3b: Zero-flicker in-place horizontal ray + right-edge label upsert
    void DrawRay(string suffix, double price, datetime tLeft, datetime tRight,
                 color clr, ENUM_LINE_STYLE style, int width, string label)
      {
-      if(price <= 0.0) return;
       string ln = XAU_FIB_OBJ_PREFIX + suffix + "_ln";
-      ObjectDelete(0, ln);
-      if(ObjectCreate(0, ln, OBJ_TREND, 0, tLeft, price, tRight, price))
+      string lb = XAU_FIB_OBJ_PREFIX + suffix + "_lb";
+      if(price <= 0.0)
+        {
+         if(ObjectFind(0, ln) >= 0) ObjectDelete(0, ln);
+         if(ObjectFind(0, lb) >= 0) ObjectDelete(0, lb);
+         return;
+        }
+      if(ObjectFind(0, ln) < 0)
+        {
+         if(ObjectCreate(0, ln, OBJ_TREND, 0, tLeft, price, tRight, price))
+           {
+            ObjectSetInteger(0, ln, OBJPROP_RAY_RIGHT, false);
+            ObjectSetInteger(0, ln, OBJPROP_BACK, true);
+            ObjectSetInteger(0, ln, OBJPROP_SELECTABLE, false);
+            ObjectSetInteger(0, ln, OBJPROP_HIDDEN, true);
+           }
+        }
+      else
+        {
+         ObjectMove(0, ln, 0, tLeft, price);
+         ObjectMove(0, ln, 1, tRight, price);
+        }
+      if(ObjectFind(0, ln) >= 0)
         {
          ObjectSetInteger(0, ln, OBJPROP_COLOR, clr);
          ObjectSetInteger(0, ln, OBJPROP_STYLE, style);
          ObjectSetInteger(0, ln, OBJPROP_WIDTH, width);
-         ObjectSetInteger(0, ln, OBJPROP_RAY_RIGHT, false);
-         ObjectSetInteger(0, ln, OBJPROP_BACK, true);
-         ObjectSetInteger(0, ln, OBJPROP_SELECTABLE, false);
-         ObjectSetInteger(0, ln, OBJPROP_HIDDEN, true);
         }
-      string lb = XAU_FIB_OBJ_PREFIX + suffix + "_lb";
-      ObjectDelete(0, lb);
-      if(ObjectCreate(0, lb, OBJ_TEXT, 0, tRight, price))
+
+      if(ObjectFind(0, lb) < 0)
+        {
+         if(ObjectCreate(0, lb, OBJ_TEXT, 0, tRight, price))
+           {
+            ObjectSetInteger(0, lb, OBJPROP_FONTSIZE, 7);
+            ObjectSetString(0, lb, OBJPROP_FONT, "Consolas");
+            ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_LEFT);
+            ObjectSetInteger(0, lb, OBJPROP_SELECTABLE, false);
+            ObjectSetInteger(0, lb, OBJPROP_HIDDEN, true);
+            ObjectSetInteger(0, lb, OBJPROP_BACK, false);
+           }
+        }
+      else
+        {
+         ObjectMove(0, lb, 0, tRight, price);
+        }
+      if(ObjectFind(0, lb) >= 0)
         {
          ObjectSetString(0, lb, OBJPROP_TEXT, " " + label);
          ObjectSetInteger(0, lb, OBJPROP_COLOR, clr);
-         ObjectSetInteger(0, lb, OBJPROP_FONTSIZE, 7);
-         ObjectSetString(0, lb, OBJPROP_FONT, "Consolas");
-         ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_LEFT);
-         ObjectSetInteger(0, lb, OBJPROP_SELECTABLE, false);
-         ObjectSetInteger(0, lb, OBJPROP_HIDDEN, true);
-         ObjectSetInteger(0, lb, OBJPROP_BACK, false);
+        }
+     }
+
+   void RemoveRay(string suffix)
+     {
+      string ln = XAU_FIB_OBJ_PREFIX + suffix + "_ln";
+      string lb = XAU_FIB_OBJ_PREFIX + suffix + "_lb";
+      if(ObjectFind(0, ln) >= 0) ObjectDelete(0, ln);
+      if(ObjectFind(0, lb) >= 0) ObjectDelete(0, lb);
+     }
+
+   // Upgrade #4: Fast 1-time closed-bar backfill on wave attach / MT5 restart
+   void BackfillWaveHistoryFromBars(const SWaveState &wave, bool isBuy, double atr)
+     {
+      if(m_backfilledWave) return;
+      m_backfilledWave = true;
+      if(!m_state.valid || wave.startTime <= 0 || wave.barsAlive < 2 || atr <= 0.0) return;
+
+      int startShift = iBarShift(_Symbol, PERIOD_CURRENT, wave.startTime, false);
+      if(startShift < 1) return;
+      int maxScan = MathMin(startShift, 120);
+      double clearBuf = 0.15 * atr;
+
+      for(int idx = maxScan; idx >= 1; idx--)
+        {
+         datetime bt = iTime(_Symbol, PERIOD_CURRENT, idx);
+         if(bt < wave.startTime) continue;
+         double bc = iClose(_Symbol, PERIOD_CURRENT, idx);
+         double bh = iHigh(_Symbol, PERIOD_CURRENT, idx);
+         double bl = iLow(_Symbol, PERIOD_CURRENT, idx);
+         if(bc <= 0.0) continue;
+
+         // Restore structural breakdown (>78.6% closed break)
+         if(m_state.ret786 > 0.0 && !m_state.structureBroken)
+           {
+            bool broke786 = isBuy ? (bc < m_state.ret786) : (bc > m_state.ret786);
+            if(broke786)
+              {
+               m_state.structureBroken = true;
+               m_emittedBroken = true;
+              }
+           }
+
+         // Restore clean extension breaks (161.8% -> 200% -> 261.8%)
+         if(m_state.ext1618 > 0.0)
+           {
+            bool cleared200 = (m_state.ext2000 > 0.0) &&
+                              (isBuy ? (bc >= m_state.ext2000 + clearBuf) : (bc <= m_state.ext2000 - clearBuf));
+            bool cleared161 = isBuy ? (bc >= m_state.ext1618 + clearBuf) : (bc <= m_state.ext1618 - clearBuf);
+            if(cleared200 && m_state.extCleanBreaks < 2)      m_state.extCleanBreaks = 2;
+            else if(cleared161 && m_state.extCleanBreaks < 1) m_state.extCleanBreaks = 1;
+           }
+
+         // Restore Golden Pocket wick touch strictly after wave peak bar
+         if(wave.peakTime > 0 && bt > wave.peakTime && m_state.ret382 > 0.0 && !m_state.goldenTouched)
+           {
+            bool hitGp = isBuy ? (bl <= m_state.ret382) : (bh >= m_state.ret382);
+            if(hitGp) m_state.goldenTouched = true;
+           }
         }
      }
 
@@ -190,9 +306,19 @@ public:
         m_emittedBroken(false),
         m_lastEmittedExtTier(0),
         m_lastBarScan(0),
-        m_lastDrawKey("")
+        m_lastDrawKey(""),
+        m_rulerLocked(false),
+        m_lockedExtBaseRange(0.0),
+        m_lockedExtAnchorC(0.0),
+        m_lockedPriorFlipRet(-1.0),
+        m_confCacheValid(false),
+        m_confCacheBar(0),
+        m_confCacheB(0.0),
+        m_confCachePoc(0.0),
+        m_backfilledWave(false)
      {
       m_state.Reset();
+      ResetPerWaveCaches();
      }
 
    void Configure(CSrZoneSet *srZones)
@@ -272,15 +398,12 @@ public:
       if(!m_enabled) return;
       if(evt.type == EVT_WAVE_BORN)
         {
-         m_lastWaveId         = evt.waveId;
-         m_lastZone           = FIB_ZONE_NONE;
-         m_emittedGoldenTouch = false;
-         m_emittedBroken      = false;
-         m_lastEmittedExtTier = 0;
-         m_state.goldenTouched  = false;
-         m_state.goldenRejected = false;
+         m_lastWaveId = evt.waveId;
+         ResetPerWaveCaches();
+         m_state.goldenTouched   = false;
+         m_state.goldenRejected  = false;
          m_state.structureBroken = false;
-         m_state.extCleanBreaks = 0;
+         m_state.extCleanBreaks  = 0;
         }
      }
 
@@ -291,17 +414,15 @@ public:
       if(wave.waveId <= 0 || (wave.dir != SIGNAL_BUY && wave.dir != SIGNAL_SELL) || wave.atrLive <= 0.0)
         {
          m_state.Reset();
+         ResetPerWaveCaches();
          return;
         }
 
       // Detect wave transition even if EVT_WAVE_BORN fired before attach
       if(wave.waveId != m_lastWaveId)
         {
-         m_lastWaveId         = wave.waveId;
-         m_lastZone           = FIB_ZONE_NONE;
-         m_emittedGoldenTouch = false;
-         m_emittedBroken      = false;
-         m_lastEmittedExtTier = 0;
+         m_lastWaveId = wave.waveId;
+         ResetPerWaveCaches();
          m_state.Reset();
         }
 
@@ -345,65 +466,80 @@ public:
          m_state.ret618 = 0.0; m_state.ret786 = 0.0; m_state.curRetracePct = -1.0;
         }
 
-      // ---- 2. Structural Extension Leg (ABC from nearest qualifying >= 1.5 ATR swing) ----
-      // Walks wave history [0..4] to find a genuine structural swing so tiny 0.4 ATR
-      // counter-ripples NEVER produce fake 161.8% walls or ext=4.4x readouts.
-      double qualRange = 0.0;
-      double qualLo = 0.0, qualHi = 0.0;
-      double bestFallbackRange = 0.0, fbLo = 0.0, fbHi = 0.0;
-      if(m_waveInfo != NULL)
+      // ---- 2. Structural Extension Leg (ABC locked once per waveId — zero mid-wave ATR jumps!) ----
+      // Walks wave history [0..4] ONCE on wave birth/attach using atrAtStart (fallback live ATR)
+      // so fast London/NY volatility spikes NEVER switch the structural ruler mid-trade.
+      if(!m_rulerLocked)
         {
-         int hCnt = m_waveInfo.HistoryCount();
-         for(int i = 0; i < hCnt; i++)
+         double refAtr = (wave.atrAtStart > 0.0) ? wave.atrAtStart : atr;
+         double qualRange = 0.0;
+         double qualLo = 0.0, qualHi = 0.0;
+         double bestFallbackRange = 0.0, fbLo = 0.0, fbHi = 0.0;
+         if(m_waveInfo != NULL)
            {
-            SWaveRecord rec;
-            if(!m_waveInfo.GetHistory(i, rec)) continue;
-            double r = rec.highPrice - rec.lowPrice;
-            if(r > bestFallbackRange)
+            int hCnt = m_waveInfo.HistoryCount();
+            for(int i = 0; i < hCnt; i++)
               {
-               bestFallbackRange = r;
-               fbLo = rec.lowPrice;
-               fbHi = rec.highPrice;
-              }
-            if(r >= 1.50 * atr)
-              {
-               qualRange = r;
-               qualLo    = rec.lowPrice;
-               qualHi    = rec.highPrice;
-               break;
+               SWaveRecord rec;
+               if(!m_waveInfo.GetHistory(i, rec)) continue;
+               double r = rec.highPrice - rec.lowPrice;
+               if(r > bestFallbackRange)
+                 {
+                  bestFallbackRange = r;
+                  fbLo = rec.lowPrice;
+                  fbHi = rec.highPrice;
+                 }
+               if(r >= 1.50 * refAtr)
+                 {
+                  qualRange = r;
+                  qualLo    = rec.lowPrice;
+                  qualHi    = rec.highPrice;
+                  break;
+                 }
               }
            }
-        }
-      if(qualRange <= 0.0 && bestFallbackRange >= 0.75 * atr)
-        {
-         qualRange = bestFallbackRange;
-         qualLo    = fbLo;
-         qualHi    = fbHi;
-        }
-      // Floor structural range at 1.50 ATR so extensions are always macro-meaningful
-      if(qualRange > 0.0 && qualRange < 1.50 * atr)
-         qualRange = 1.50 * atr;
+         if(qualRange <= 0.0 && bestFallbackRange >= 0.75 * refAtr)
+           {
+            qualRange = bestFallbackRange;
+            qualLo    = fbLo;
+            qualHi    = fbHi;
+           }
+         // Floor structural range at 1.50 ATR so extensions are always macro-meaningful
+         if(qualRange > 0.0 && qualRange < 1.50 * refAtr)
+            qualRange = 1.50 * refAtr;
 
-      m_state.extBaseRange = qualRange;
-      m_state.extAnchorC   = (aPx > 0.0) ? aPx : (isBuy ? qualLo : qualHi);
+         double anchorC = (aPx > 0.0) ? aPx : (isBuy ? qualLo : qualHi);
+         if(qualRange > 0.0 && anchorC > 0.0)
+           {
+            m_lockedExtBaseRange = qualRange;
+            m_lockedExtAnchorC   = anchorC;
+            if(wave.originPrice > 0.0 && qualHi > qualLo)
+              {
+               double pSpan = qualHi - qualLo;
+               m_lockedPriorFlipRet = isBuy
+                                      ? MathMax(0.0, (wave.originPrice - qualLo) / pSpan)
+                                      : MathMax(0.0, (qualHi - wave.originPrice) / pSpan);
+              }
+            else
+               m_lockedPriorFlipRet = wave.fibPriorFlipRetracePct;
+            m_rulerLocked = true;
+           }
+        }
 
-      if(qualRange > 0.0 && m_state.extAnchorC > 0.0)
+      m_state.extBaseRange = m_rulerLocked ? m_lockedExtBaseRange : 0.0;
+      m_state.extAnchorC   = m_rulerLocked ? m_lockedExtAnchorC   : 0.0;
+
+      if(m_rulerLocked && m_state.extBaseRange > 0.0 && m_state.extAnchorC > 0.0)
         {
          double esgn = isBuy ? 1.0 : -1.0;
-         m_state.ext1000 = m_state.extAnchorC + esgn * 1.000 * qualRange;
-         m_state.ext1272 = m_state.extAnchorC + esgn * 1.272 * qualRange;
-         m_state.ext1618 = m_state.extAnchorC + esgn * 1.618 * qualRange;
-         m_state.ext2000 = m_state.extAnchorC + esgn * 2.000 * qualRange;
-         m_state.ext2618 = m_state.extAnchorC + esgn * 2.618 * qualRange;
-         m_state.curExtPct = isBuy ? ((livePx - m_state.extAnchorC) / qualRange)
-                                   : ((m_state.extAnchorC - livePx) / qualRange);
-         if(wave.originPrice > 0.0 && qualHi > qualLo)
-           {
-            double pSpan = qualHi - qualLo;
-            m_state.priorFlipRetracePct = isBuy
-                                          ? MathMax(0.0, (wave.originPrice - qualLo) / pSpan)
-                                          : MathMax(0.0, (qualHi - wave.originPrice) / pSpan);
-           }
+         m_state.ext1000 = m_state.extAnchorC + esgn * 1.000 * m_state.extBaseRange;
+         m_state.ext1272 = m_state.extAnchorC + esgn * 1.272 * m_state.extBaseRange;
+         m_state.ext1618 = m_state.extAnchorC + esgn * 1.618 * m_state.extBaseRange;
+         m_state.ext2000 = m_state.extAnchorC + esgn * 2.000 * m_state.extBaseRange;
+         m_state.ext2618 = m_state.extAnchorC + esgn * 2.618 * m_state.extBaseRange;
+         m_state.curExtPct = isBuy ? ((livePx - m_state.extAnchorC) / m_state.extBaseRange)
+                                   : ((m_state.extAnchorC - livePx) / m_state.extBaseRange);
+         m_state.priorFlipRetracePct = m_lockedPriorFlipRet;
         }
       else
         {
@@ -416,16 +552,32 @@ public:
       m_state.valid = (m_state.ret382 > 0.0 || m_state.ext1272 > 0.0);
       if(!m_state.valid) return;
 
-      // ---- 3. Real-Time Confluence Cluster Scoring (Fib x S/R x VP) ----
-      string dummy = "";
-      m_state.ret382Cluster  = ScoreLevelConfluence(m_state.ret382,  atr, wave, dummy);
-      m_state.ret500Cluster  = ScoreLevelConfluence(m_state.ret500,  atr, wave, dummy);
-      m_state.ret618Cluster  = ScoreLevelConfluence(m_state.ret618,  atr, wave, dummy);
-      m_state.ext1272Cluster = ScoreLevelConfluence(m_state.ext1272, atr, wave, dummy);
-      m_state.ext1618Cluster = ScoreLevelConfluence(m_state.ext1618, atr, wave, dummy);
-      m_state.ext2000Cluster = ScoreLevelConfluence(m_state.ext2000, atr, wave, dummy);
-      m_state.ext2618Cluster = ScoreLevelConfluence(m_state.ext2618, atr, wave, dummy);
-      CheckClosestActiveLevel(livePx, atr, wave);
+      datetime bar0T = iTime(_Symbol, PERIOD_CURRENT, 0);
+      datetime bar1T = iTime(_Symbol, PERIOD_CURRENT, 1);
+
+      // ---- 3. Cached Confluence Cluster Scoring (Fib x S/R x VP) ----
+      // Recomputes ONLY on new wave, new bar, or >= 0.05 ATR move in wave peak / VP POC!
+      bool needConf = (!m_confCacheValid || isNewBar || bar0T != m_confCacheBar ||
+                       MathAbs(m_state.retAnchorB - m_confCacheB) >= 0.05 * atr ||
+                       MathAbs(wave.vpPoc - m_confCachePoc) >= 0.05 * atr);
+      if(needConf)
+        {
+         m_state.ret382Cluster  = ScoreLevelConfluence(m_state.ret382,  atr, wave, m_confTags[0]);
+         m_state.ret500Cluster  = ScoreLevelConfluence(m_state.ret500,  atr, wave, m_confTags[1]);
+         m_state.ret618Cluster  = ScoreLevelConfluence(m_state.ret618,  atr, wave, m_confTags[2]);
+         m_state.ext1272Cluster = ScoreLevelConfluence(m_state.ext1272, atr, wave, m_confTags[3]);
+         m_state.ext1618Cluster = ScoreLevelConfluence(m_state.ext1618, atr, wave, m_confTags[4]);
+         m_state.ext2000Cluster = ScoreLevelConfluence(m_state.ext2000, atr, wave, m_confTags[5]);
+         m_state.ext2618Cluster = ScoreLevelConfluence(m_state.ext2618, atr, wave, m_confTags[6]);
+         m_confCacheValid = true;
+         m_confCacheBar   = bar0T;
+         m_confCacheB     = m_state.retAnchorB;
+         m_confCachePoc   = wave.vpPoc;
+        }
+      CheckClosestActiveLevel(livePx, atr);
+
+      // ---- 3b. Restart-Proof 1-Time Historical Bar Backfill on Wave Attach ----
+      BackfillWaveHistoryFromBars(wave, isBuy, atr);
 
       // ---- 4. Real-Time Interaction: Golden Pocket Wick Rejection & Clean Body Breaks ----
       double c1 = iClose(_Symbol, PERIOD_CURRENT, 1);
@@ -435,8 +587,6 @@ public:
       double h0 = iHigh(_Symbol, PERIOD_CURRENT, 0);
       double l0 = iLow(_Symbol, PERIOD_CURRENT, 0);
       double o0 = iOpen(_Symbol, PERIOD_CURRENT, 0);
-      datetime bar0T = iTime(_Symbol, PERIOD_CURRENT, 0);
-      datetime bar1T = iTime(_Symbol, PERIOD_CURRENT, 1);
 
       // 4a. Structural breakdown: closed candle broke > 78.6% retracement
       if(m_state.ret786 > 0.0 && c1 > 0.0 && wave.barsAlive >= 1)
@@ -561,7 +711,7 @@ public:
       m_lastZone = newZone;
      }
 
-   // ---- 7. Real-Time MT5 Per-Wave Fib Visuals (Shaded Golden Pocket + Extension Ladder) ----
+   // ---- 7. Real-Time MT5 Per-Wave Fib Visuals (Zero-Flicker In-Place Upsert + F 100%) ----
    void DrawChartOverlay(bool shouldDraw, bool hasOpenPos)
      {
       if(!shouldDraw || !m_state.valid || m_state.waveId <= 0)
@@ -579,34 +729,48 @@ public:
       int barSecs = PeriodSeconds(_Period);
       if(barSecs <= 0) barSecs = 900;
 
-      string key = StringFormat("%I64d|%d|%d|%d|%d|%d|%.1f|%.1f|%.1f|%s",
+      // Quantize price keys by 0.05 ATR so tiny BTC/XAU ticks don't churn chart objects
+      double qStep = MathMax(_Point * 10.0, 0.05 * m_state.atrLive);
+      long q382 = (long)MathRound(m_state.ret382 / qStep);
+      long q618 = (long)MathRound(m_state.ret618 / qStep);
+      long q100 = (long)MathRound(m_state.ext1000 / qStep);
+      long q161 = (long)MathRound(m_state.ext1618 / qStep);
+
+      string key = StringFormat("%I64d|%d|%d|%d|%d|%d|%I64d|%I64d|%I64d|%I64d|%s",
                                 m_state.waveId, (int)hasOpenPos, (int)now,
                                 (int)m_state.zone, (int)m_state.goldenRejected, m_state.extCleanBreaks,
-                                m_state.ret382, m_state.ret618, m_state.ext1618, m_state.activeLevelLabel);
+                                q382, q618, q100, q161, m_state.activeLevelLabel);
       if(key == m_lastDrawKey) return;
       m_lastDrawKey = key;
-
-      ObjectsDeleteAll(0, XAU_FIB_OBJ_PREFIX);
 
       datetime tLeft  = (m_state.retAnchorATime > 0 && m_state.retAnchorATime < now)
                         ? MathMax(m_state.retAnchorATime, now - 40 * barSecs)
                         : (now - 16 * barSecs);
       datetime tRight = now + 4 * barSecs;
 
-      // Shaded Golden Pocket (38.2% - 61.8%) rectangle — glows brighter when price tests/rejects it
+      // Shaded Golden Pocket (38.2% - 61.8%) rectangle — updated in-place (zero flicker)
+      string gpBox = XAU_FIB_OBJ_PREFIX + "gp_box";
       if(m_state.ret382 > 0.0 && m_state.ret618 > 0.0)
         {
          bool gpActive = (m_state.zone == FIB_ZONE_GOLDEN || m_state.goldenRejected);
-         string gpBox = XAU_FIB_OBJ_PREFIX + "gp_box";
-         if(ObjectCreate(0, gpBox, OBJ_RECTANGLE, 0, tLeft, m_state.ret382, tRight, m_state.ret618))
+         if(ObjectFind(0, gpBox) < 0)
            {
-            ObjectSetInteger(0, gpBox, OBJPROP_COLOR, gpActive ? C'58,28,74' : C'32,26,48');
-            ObjectSetInteger(0, gpBox, OBJPROP_FILL, true);
-            ObjectSetInteger(0, gpBox, OBJPROP_BACK, true);
-            ObjectSetInteger(0, gpBox, OBJPROP_WIDTH, 1);
-            ObjectSetInteger(0, gpBox, OBJPROP_SELECTABLE, false);
-            ObjectSetInteger(0, gpBox, OBJPROP_HIDDEN, true);
+            if(ObjectCreate(0, gpBox, OBJ_RECTANGLE, 0, tLeft, m_state.ret382, tRight, m_state.ret618))
+              {
+               ObjectSetInteger(0, gpBox, OBJPROP_FILL, true);
+               ObjectSetInteger(0, gpBox, OBJPROP_BACK, true);
+               ObjectSetInteger(0, gpBox, OBJPROP_WIDTH, 1);
+               ObjectSetInteger(0, gpBox, OBJPROP_SELECTABLE, false);
+               ObjectSetInteger(0, gpBox, OBJPROP_HIDDEN, true);
+              }
            }
+         else
+           {
+            ObjectMove(0, gpBox, 0, tLeft, m_state.ret382);
+            ObjectMove(0, gpBox, 1, tRight, m_state.ret618);
+           }
+         if(ObjectFind(0, gpBox) >= 0)
+            ObjectSetInteger(0, gpBox, OBJPROP_COLOR, gpActive ? C'58,28,74' : C'32,26,48');
 
          color c382 = (m_state.activeLevelLabel == "38.2%") ? C'245,158,11' : C'167,139,250';
          color c500 = (m_state.activeLevelLabel == "50.0%") ? C'245,158,11' : C'192,132,252';
@@ -620,15 +784,32 @@ public:
                  (m_state.goldenRejected ? "F 61.8% REJ" : "F 61.8%") + ClusterBadge(m_state.ret618Cluster));
          if(m_state.ret786 > 0.0)
             DrawRay("r786", m_state.ret786, tLeft, tRight, C'120,130,150', STYLE_DOT, 1, "F 78.6%");
+         else
+            RemoveRay("r786");
+        }
+      else
+        {
+         if(ObjectFind(0, gpBox) >= 0) ObjectDelete(0, gpBox);
+         RemoveRay("r382"); RemoveRay("r500"); RemoveRay("r618"); RemoveRay("r786");
         }
 
-      // Live Structural Extension Ladder (127.2% / 161.8% / 200.0% / 261.8%)
+      // Live Structural Extension Ladder (100% / 127.2% / 161.8% / 200.0% / 261.8%)
+      if(m_state.ext1000 > 0.0)
+        {
+         bool hit100 = (m_state.zone == FIB_ZONE_EXT_100);
+         DrawRay("e1000", m_state.ext1000, tLeft, tRight, hit100 ? C'45,212,191' : C'71,130,138',
+                 STYLE_DOT, 1, "F 100%");
+        }
+      else RemoveRay("e1000");
+
       if(m_state.ext1272 > 0.0)
         {
          color c127 = (m_state.activeLevelLabel == "127.2%") ? C'56,189,248' : C'71,126,162';
          DrawRay("e1272", m_state.ext1272, tLeft, tRight, c127, STYLE_DOT, 1,
                  "Ext 127.2%" + ClusterBadge(m_state.ext1272Cluster));
         }
+      else RemoveRay("e1272");
+
       if(m_state.ext1618 > 0.0)
         {
          bool hit161 = (m_state.activeExtTier == 2 || m_state.activeLevelLabel == "161.8%");
@@ -636,18 +817,23 @@ public:
          DrawRay("e1618", m_state.ext1618, tLeft, tRight, c161, STYLE_SOLID, hit161 ? 2 : 1,
                  (hit161 ? "Ext 161.8% !" : "Ext 161.8%") + ClusterBadge(m_state.ext1618Cluster));
         }
+      else RemoveRay("e1618");
+
       if(m_state.ext2000 > 0.0 && (m_state.extCleanBreaks >= 1 || m_state.curExtPct >= 1.45 || hasOpenPos))
         {
          bool hit200 = (m_state.activeExtTier == 3 || m_state.activeLevelLabel == "200.0%");
          DrawRay("e2000", m_state.ext2000, tLeft, tRight, hit200 ? C'255,87,34' : C'245,158,11',
                  STYLE_DASH, hit200 ? 2 : 1, "Ext 200%" + ClusterBadge(m_state.ext2000Cluster));
         }
+      else RemoveRay("e2000");
+
       if(m_state.ext2618 > 0.0 && (m_state.extCleanBreaks >= 2 || m_state.curExtPct >= 1.90))
         {
          bool hit261 = (m_state.activeExtTier == 4 || m_state.activeLevelLabel == "261.8%");
          DrawRay("e2618", m_state.ext2618, tLeft, tRight, C'239,68,68', STYLE_SOLID, hit261 ? 2 : 1,
                  "Ext 261.8%" + ClusterBadge(m_state.ext2618Cluster));
         }
+      else RemoveRay("e2618");
      }
 
    void ClearChartOverlay()

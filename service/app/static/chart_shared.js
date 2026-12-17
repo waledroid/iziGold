@@ -642,11 +642,16 @@
         drawLevel(r786, "F 78.6%", "rgba(148, 163, 184, 0.60)", 1, [2, 3], false);
       }
 
-      // Structural Extension Ladder (127.2 / 161.8 / 200.0 / 261.8)
+      // Structural Extension Ladder (100.0 / 127.2 / 161.8 / 200.0 / 261.8)
+      const e1000 = Number(fib.e1000 || 0);
       const e1272 = Number(fib.e1272 || 0);
       const e1618 = Number(fib.e1618 || 0);
       const e2000 = Number(fib.e2000 || 0);
       const e2618 = Number(fib.e2618 || 0);
+      if (e1000 > 0) {
+        const hit = zone === "EXT100";
+        drawLevel(e1000, "F 100%", hit ? "#2dd4bf" : "rgba(45, 212, 191, 0.58)", hit ? 1.6 : 1, [2, 3], hit);
+      }
       if (e1272 > 0) {
         const hit = activeLvl === "127.2%";
         drawLevel(e1272, "127.2%" + clusterBadge(fib.c1272), hit ? "#38bdf8" : "rgba(56, 189, 248, 0.65)", hit ? 1.8 : 1, [3, 3], hit);

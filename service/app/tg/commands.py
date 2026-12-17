@@ -14,6 +14,7 @@ from app.tg.formatters import (
     _format_balance,
     _format_channel,
     _format_config,
+    _format_fib,
     _format_history,
     _format_mode,
     _format_report,
@@ -144,6 +145,10 @@ def _cmd_config(app, parts, redacted):
 
 def _cmd_stats(app, parts, redacted):
     return _format_stats(app)
+
+
+def _cmd_fib(app, parts, redacted):
+    return _format_fib(app, redacted=redacted)
 
 
 def _cmd_report(app, parts, redacted):
@@ -476,6 +481,7 @@ COMMANDS: dict[str, CommandSpec] = {
     "/pipeline": CommandSpec(_cmd_pipeline, "password-gated entry_pipeline.json view/edit"),
     "/news": CommandSpec(_cmd_news, "upcoming high-impact USD events (blackout windows)"),
     "/report": CommandSpec(_cmd_report, "daily, weekly & monthly P/L breakdown (Gold & Bitcoin)"),
+    "/fib": CommandSpec(_cmd_fib, "live Fib engine status & A/B scorecard"),
     "/stats": CommandSpec(_cmd_stats, "per-strategy signal hit-rates"),
     "/history": CommandSpec(_cmd_history, "last 10 trade events"),
     "/channel": CommandSpec(_cmd_channel, "link/unlink the broadcast channel"),
@@ -535,6 +541,8 @@ BUTTON_COMMAND_MAP: dict[str, str] = {
     "reports": "/report",
     "📈 stats": "/stats",
     "stats": "/stats",
+    "📐 fib": "/fib",
+    "fib": "/fib",
     "📰 news & calendar": "/news",
     "📰 news": "/news",
     "news": "/news",
