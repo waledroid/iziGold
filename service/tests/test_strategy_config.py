@@ -457,3 +457,48 @@ def test_fib_guided_three_regime_m15_wall_arming():
     assert "IsSrWallConfluent(mLo, mHi, atrVal, fm, fibConfTag)" in exit_mgr
     assert "bool   shouldArm      = useFibArm ? fibArmedOk : (waveArmedOk || entryArmedOk);" in exit_ride
     assert "bool fibRetTrigger = (useFibArm && minFibRetrace > 0.0 && fibRetracePct >= minFibRetrace);" in exit_ride
+
+
+def test_full_five_subsystem_fib_upgrade_wiring():
+    """Verify all 5 Fib-driven subsystems (1: Auto-Regime, 2: Invalidation &
+    WAITING_BREAK expiry, 3: Wave Retracement Exit, 4: 3-Regime InitialR H1 Wall,
+    5: Fib Shelf Trail) are wired cleanly with ATR fallback when Fib is OFF and
+    non-Fib account safety rails preserved."""
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    ea_src = EA_PATH.read_text(encoding="utf-8")
+    reg_mgr = (inc / "Modules" / "RegimeManager.mqh").read_text(encoding="utf-8")
+    dec_mgr = (inc / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    exit_mgr = (inc / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
+    exit_ride = (inc / "Modules" / "ExitRideModule.mqh").read_text(encoding="utf-8")
+    risk_src = (inc / "RiskManager.mqh").read_text(encoding="utf-8")
+
+    # 1. Fib Auto-Regime
+    assert "g_regimeMgr.Configure(&g_trades, &g_entryPipeline, &g_fibEngine);" in ea_src
+    assert "if(fibRegimeOn)" in reg_mgr
+    assert "if(fibExt >= 1.618)" in reg_mgr
+    assert "if(fibExt >= 0.786)" in reg_mgr
+    assert "EVT_FIB_ZONE_CHANGED || evt.type == EVT_FIB_EXT_REACHED" in reg_mgr
+
+    # 2. Fib Invalidation & WAITING_BREAK expiry
+    assert "EVT_FIB_STRUCTURE_BROKEN" in dec_mgr
+    assert "WAITING_BREAK invalidated on wave #%I64d — Fib structure broken" in dec_mgr
+    assert "bool fibBroken = (m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled()" in dec_mgr
+
+    # 3. Fib Wave Retracement Exit
+    assert "double peakFibExt = (isBuy ? (barPeak - fibExtAnchorA) : (fibExtAnchorA - barPeak)) / fibExtRefRange;" in exit_ride
+    assert "peakFibExt >= 2.00 && fibRetracePct >= 0.382" in exit_ride
+    assert "peakFibExt >= 1.272 && fibRetracePct >= 0.382" in exit_ride
+
+    # 4. 3-Regime InitialR + H1xFib Wall Exit
+    assert "double h1MinProfitPrice = 0.0" in exit_ride
+    assert "effH1MinProfitPx = (hasH1Conf ? 0.60 : 0.85) * initRH1;" in exit_mgr
+    assert "effH1MinProfitPx = (hasH1Conf ? 0.40 : 0.65) * initRH1;" in exit_mgr
+
+    # 5. Fib Shelf Trail deferring legacy ATR trail
+    assert "[FibShelfTrail]" in exit_mgr
+    assert "Fib shelf 161.8%" in exit_mgr
+    assert "Fib shelf BE (cleared 100%)" in exit_mgr
+
+    # Safety rails remain strictly non-Fib
+    assert "CFibEngineModule" not in risk_src
+    assert "SFibState" not in risk_src

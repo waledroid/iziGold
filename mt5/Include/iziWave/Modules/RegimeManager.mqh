@@ -11,6 +11,7 @@
 #define IZIWAVE_MODULE_REGIME_MANAGER_MQH
 
 #include <iziWave/Core/WaveInfoModule.mqh>
+#include <iziWave/Modules/FibEngineModule.mqh>
 #include <iziWave/TradeManager.mqh>
 #include <iziWave/EntryPipeline/EntryPipeline.mqh>
 
@@ -31,8 +32,9 @@ struct SRegimeProfile
 class CRegimeManager : public IIziModule
   {
 private:
-   CTradeManager  *m_trades;
-   CEntryPipeline *m_pipeline;
+   CTradeManager    *m_trades;
+   CEntryPipeline   *m_pipeline;
+   CFibEngineModule *m_fibEngine;
 
    SRegimeProfile  m_profiles[IZI_MAX_REGIMES];
    int             m_profileCount;
@@ -200,10 +202,34 @@ private:
       // breaks out of the prior 3-wave chop box and should not stay choked in chop_defense.
       bool strongBreakout = (wave.vpEnergy == VP_ENERGY_HIGH && wave.vpOutsideVa &&
                              wave.adxVal >= 25.0 && wave.ema55Aligned && wave.ema200Agree == 1);
-      if(wave.priorChopProbe && !strongBreakout && m_rulePriorChopProbe != "")
+      bool fibRegimeOn = (m_pipeline != NULL && m_fibEngine != NULL &&
+                          m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid &&
+                          m_fibEngine.State().curExtPct >= 0.0);
+      double fibExt = fibRegimeOn ? m_fibEngine.State().curExtPct : -1.0;
+      bool fibBreakout = (fibRegimeOn && fibExt >= 1.00 && wave.ema55Aligned && wave.adxVal >= 22.0);
+      if(wave.priorChopProbe && !strongBreakout && !fibBreakout && m_rulePriorChopProbe != "")
         {
          whyOut = "prior-3-wave chop probe";
          return m_rulePriorChopProbe;
+        }
+      // Upgrade #1: Fib-driven auto-regime when Stage 8 Fib Filter is ON:
+      //   < 78.6% inside prior swing -> chop_defense
+      //   78.6% - 161.8% active breakout -> hybrid_runner
+      //   >= 161.8% true extension -> wave_rider
+      if(fibRegimeOn)
+        {
+         if(fibExt >= 1.618)
+           {
+            whyOut = StringFormat("Fib %.0f%% >= 161.8%% extension", fibExt * 100.0);
+            return m_ruleExhausted;
+           }
+         if(fibExt >= 0.786)
+           {
+            whyOut = StringFormat("Fib %.0f%% active breakout", fibExt * 100.0);
+            return (wave.barsAlive <= 5) ? m_ruleImpulse : m_ruleTrend;
+           }
+         whyOut = StringFormat("Fib %.0f%% < 78.6%% range", fibExt * 100.0);
+         return m_ruleChop;
         }
       switch(wave.category)
         {
@@ -276,6 +302,7 @@ public:
       : IIziModule("regime_manager", true),
         m_trades(NULL),
         m_pipeline(NULL),
+        m_fibEngine(NULL),
         m_profileCount(0),
         m_autoRegime(false),
         m_switchOnlyWhenFlat(true),
@@ -296,10 +323,11 @@ public:
       for(int i = 0; i < IZI_MAX_REGIMES; i++) m_profiles[i].Reset();
      }
 
-   void Configure(CTradeManager *trades, CEntryPipeline *pipeline)
+   void Configure(CTradeManager *trades, CEntryPipeline *pipeline, CFibEngineModule *fibEngine = NULL)
      {
-      m_trades   = trades;
-      m_pipeline = pipeline;
+      m_trades    = trades;
+      m_pipeline  = pipeline;
+      m_fibEngine = fibEngine;
       SeedDefaultProfiles();
      }
 
@@ -408,6 +436,8 @@ public:
          EvaluateAutoRegime(m_waveInfo.State(), "wave-born");
       else if(evt.type == EVT_WAVE_CATEGORY_CHANGED)
          EvaluateAutoRegime(m_waveInfo.State(), "category-changed");
+      else if(evt.type == EVT_FIB_ZONE_CHANGED || evt.type == EVT_FIB_EXT_REACHED)
+         EvaluateAutoRegime(m_waveInfo.State(), "fib-zone-changed");
       else if(evt.type == EVT_TRADE_CLOSED)
          EvaluateAutoRegime(m_waveInfo.State(), "basket-closed");
      }

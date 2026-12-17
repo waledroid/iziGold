@@ -42,7 +42,8 @@ public:
                                          string srExitPriceKey, string srReentryArmedKey, string srReentryDirKey,
                                          string &outExitReason,
                                          bool h4Only = false, bool addsOnly = false,
-                                         double oldestOpenPx = 0.0, double h1MinProfitAtr = 0.75)
+                                         double oldestOpenPx = 0.0, double h1MinProfitAtr = 0.75,
+                                         double h1MinProfitPrice = 0.0)
      {
       outExitReason = "";
       if(srZones == NULL || atr_value <= 0.0) return false;
@@ -111,11 +112,12 @@ public:
             string exitTier = (wallTier != "") ? wallTier : DecodeWallTier(armedCode);
             bool isH4Wall = (exitTier == "H4");
             bool profitGateOk = (basketProfit > 0.0);
-            if(!isH4Wall && !addsOnly && h1MinProfitAtr > 0.0 && oldestOpenPx > 0.0)
+            if(!isH4Wall && !addsOnly && (h1MinProfitPrice > 0.0 || h1MinProfitAtr > 0.0) && oldestOpenPx > 0.0)
               {
                double peakAdv = isBuy ? (peakPx - oldestOpenPx) : (oldestOpenPx - peakPx);
                double curAdv  = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
-               profitGateOk = profitGateOk && (peakAdv >= h1MinProfitAtr * atr_value) && (curAdv > 0.0);
+               double reqH1Px = (h1MinProfitPrice > 0.0) ? h1MinProfitPrice : (h1MinProfitAtr * atr_value);
+               profitGateOk = profitGateOk && (peakAdv >= reqH1Px) && (curAdv > 0.0);
               }
 
             if(triggerReversal && profitGateOk)
@@ -461,7 +463,11 @@ public:
                                            bool useEma21, bool useAtrCap,
                                            double emaArmAtr, double emaRetAtr,
                                            double capArmAtr, double capRetAtr,
-                                           string &outReason)
+                                           string &outReason,
+                                           bool   useFibRet = false,
+                                           double fibExtAnchorA = 0.0,
+                                           double fibExtRefRange = 0.0,
+                                           double fibRetracePct = -1.0)
      {
       outReason = "";
       if((!useEma21 && !useAtrCap) || atr_value <= 0.0) return false;
@@ -500,7 +506,31 @@ public:
       // Profit-gated: proven mandatory on 2-year XAUUSD/BTCUSD backtest
       if(curAdv <= 0.0 || basketProfit <= 0.0) return false;
 
-      // Tier 2: Parabolic snap-back cap (fires even when lagging EMA21 hasn't caught up)
+      // Upgrade #3: Fib-driven Wave Retracement Exit (replaces fixed +3.0/+5.0 ATR when Fib is ON)
+      if(useFibRet && fibExtRefRange > 0.0 && fibExtAnchorA > 0.0 && fibRetracePct >= 0.0)
+        {
+         double peakFibExt = (isBuy ? (barPeak - fibExtAnchorA) : (fibExtAnchorA - barPeak)) / fibExtRefRange;
+         // Tier 2 (Fib >= 200% parabolic runner giveback >= 38.2%)
+         if(useAtrCap && peakFibExt >= 2.00 && fibRetracePct >= 0.382)
+           {
+            outReason = StringFormat("Fib wave retracement cap (peakFib=%.0f%% >= 200%%, retrace=%.1f%% >= 38.2%%)",
+                                     peakFibExt * 100.0, fibRetracePct * 100.0);
+            PrintFormat("TradeManager: [Module 4: ExitRide] 🌊 %s — banking Fib wave profit", outReason);
+            return true;
+           }
+         // Tier 1 (Fib >= 127.2% + EMA21 structure break + >= 38.2% Fib pullback)
+         bool fibEmaBroken = (ema21Val > 0.0) && (isBuy ? (bar1Close < ema21Val) : (bar1Close > ema21Val));
+         if(useEma21 && fibEmaBroken && peakFibExt >= 1.272 && fibRetracePct >= 0.382)
+           {
+            outReason = StringFormat("Fib EMA21 reversal exit (peakFib=%.0f%% >= 127.2%%, close=%.2f vs EMA21=%.2f, retrace=%.1f%%)",
+                                     peakFibExt * 100.0, bar1Close, ema21Val, fibRetracePct * 100.0);
+            PrintFormat("TradeManager: [Module 4: ExitRide] 🌊 %s — banking Fib wave profit", outReason);
+            return true;
+           }
+         return false;
+        }
+
+      // Tier 2: Parabolic snap-back cap (Fib OFF ATR fallback)
       if(useAtrCap && capArmAtr > 0.0 && capRetAtr > 0.0 &&
          peakAdv >= capArmAtr && retrace >= capRetAtr)
         {

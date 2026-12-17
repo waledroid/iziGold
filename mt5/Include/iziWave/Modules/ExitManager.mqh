@@ -235,30 +235,46 @@ public:
            }
         }
 
-      // 1b. H4 / H1 S/R Wall Watcher Exit
+      // 1b. H4 / H1 S/R Wall Watcher Exit (Upgrade #4: 3-regime InitialR + H1xFib confluence when Fib ON)
       if(m_plExitSrWatcher && (!m_plExitSrAddsOnly || openCount > 1))
         {
          string srExitReason = "";
          double effH1MinProfitAtr = m_chopDefense ? 0.50 : 0.75;
-         // Stage 8 Fibonacci: S/R + Fib confluence tightens H1 profit floor to 0.50 ATR (no-op when disabled)
-         if(effH1MinProfitAtr > 0.50 && m_pipeline != NULL && m_fibEngine != NULL &&
-            m_srZones != NULL && m_pipeline.m_stage8.UseSrConfluence())
+         double effH1MinProfitPx  = 0.0;
+         bool isWaveRiderH1 = (m_activeRegime == "wave_rider");
+         // Stage 8 Fibonacci: 3-regime InitialR floor + H1xFib confluence easing (falls back to ATR when disabled)
+         if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid)
            {
-            string wTier = "", fibLvl = "";
-            double wEdge = 0.0, wFar = 0.0;
-            if(m_srZones.VerdictWithEdge(dir, currentPx, 0.30 * atrVal, "H1", wTier, wEdge, wFar) == 0)
+            bool hasH1Conf = false;
+            if(m_srZones != NULL && m_pipeline.m_stage8.UseSrConfluence())
               {
-               double wLo = MathMin(wEdge, wFar), wHi = MathMax(wEdge, wFar);
-               if(m_pipeline.m_stage8.IsSrWallConfluent(wLo, wHi, atrVal, m_fibEngine.State(), fibLvl))
-                  effH1MinProfitAtr = 0.50;
+               string wTier = "", fibLvl = "";
+               double wEdge = 0.0, wFar = 0.0;
+               if(m_srZones.VerdictWithEdge(dir, currentPx, 0.30 * atrVal, "H1", wTier, wEdge, wFar) == 0)
+                 {
+                  double wLo = MathMin(wEdge, wFar), wHi = MathMax(wEdge, wFar);
+                  if(m_pipeline.m_stage8.IsSrWallConfluent(wLo, wHi, atrVal, m_fibEngine.State(), fibLvl))
+                    {
+                     hasH1Conf = true;
+                     effH1MinProfitAtr = 0.50;
+                    }
+                 }
               }
+            double initRH1 = m_trades.InitialR();
+            if(initRH1 <= 0.0) initRH1 = atrVal;
+            if(m_chopDefense)
+               effH1MinProfitPx = (hasH1Conf ? 0.25 : 0.40) * initRH1;
+            else if(isWaveRiderH1)
+               effH1MinProfitPx = (hasH1Conf ? 0.60 : 0.85) * initRH1;
+            else
+               effH1MinProfitPx = (hasH1Conf ? 0.40 : 0.65) * initRH1;
            }
          if(CExitRideModule::EvaluateSrWallWatcherExit(
                m_srZones, m_srTiers, isBuy, currentPx, atrVal, basketPnl,
                m_trades.SrWatcherArmedKeyPub(), m_trades.SrWatcherPeakKeyPub(), m_trades.SrWatcherFarKeyPub(),
                m_trades.SrExitPriceKeyPub(), m_trades.SrReentryArmedKeyPub(), m_trades.SrReentryDirKeyPub(),
                srExitReason, m_plExitSrH4Only, m_plExitSrAddsOnly,
-               oldestOpenPx, effH1MinProfitAtr))
+               oldestOpenPx, effH1MinProfitAtr, effH1MinProfitPx))
            {
             if(m_plExitSrAddsOnly)
               {
@@ -375,22 +391,67 @@ public:
 
       if(m_plExitTrendTrail)
         {
-         CExitRideModule::UpdateTrendRideTrailingStop(
-            m_trade, m_trades.Magic(), isBuy, currentPx, oldestOpenPx, atrVal,
-            m_trades.PeakKeyPub(), m_plExitTrailBarClose, m_plExitTrailWide15, m_trades.TrailBarKeyPub());
+         // Upgrade #5: When Fib Trade TP is ON, trail structurally behind cleared Fib shelves
+         // (100% -> BE, 127.2% -> 100%, 161.8% -> 127.2%, 200% -> 161.8%) instead of fixed 1.0/1.5 ATR
+         bool fibShelfTrailOn = (m_pipeline != NULL && m_fibEngine != NULL &&
+                                 m_pipeline.m_stage8.UseFibTp() && m_fibEngine.State().valid);
+         if(fibShelfTrailOn)
+           {
+            SFibState ft = m_fibEngine.State();
+            double shelfSl = 0.0; string shelfLbl = "";
+            if(ft.ext2000 > 0.0 && ft.ext1618 > 0.0 &&
+               (isBuy ? (currentPx >= ft.ext2000 + 0.15 * atrVal) : (currentPx <= ft.ext2000 - 0.15 * atrVal)))
+              { shelfSl = ft.ext1618; shelfLbl = "Fib shelf 161.8%"; }
+            else if(ft.ext1618 > 0.0 && ft.ext1272 > 0.0 &&
+                    (isBuy ? (currentPx >= ft.ext1618 + 0.15 * atrVal) : (currentPx <= ft.ext1618 - 0.15 * atrVal)))
+              { shelfSl = ft.ext1272; shelfLbl = "Fib shelf 127.2%"; }
+            else if(ft.ext1272 > 0.0 && ft.ext1000 > 0.0 &&
+                    (isBuy ? (currentPx >= ft.ext1272 + 0.15 * atrVal) : (currentPx <= ft.ext1272 - 0.15 * atrVal)))
+              { shelfSl = ft.ext1000; shelfLbl = "Fib shelf 100%"; }
+            else if(ft.ext1000 > 0.0 &&
+                    (isBuy ? (currentPx >= ft.ext1000 + 0.15 * atrVal) : (currentPx <= ft.ext1000 - 0.15 * atrVal)))
+              { shelfSl = oldestOpenPx; shelfLbl = "Fib shelf BE (cleared 100%)"; }
+            if(shelfSl > 0.0)
+              {
+               string shDet = "";
+               if(m_trades.TightenStopsToPrice(shelfSl, shDet))
+                  PrintFormat("ExitManager: 🛡️ [FibShelfTrail] %s -> %.2f (%s)", shelfLbl, shelfSl, shDet);
+              }
+           }
+         else
+           {
+            CExitRideModule::UpdateTrendRideTrailingStop(
+               m_trade, m_trades.Magic(), isBuy, currentPx, oldestOpenPx, atrVal,
+               m_trades.PeakKeyPub(), m_plExitTrailBarClose, m_plExitTrailWide15, m_trades.TrailBarKeyPub());
+           }
         }
 
       if(m_plExitWaveEma21 || m_plExitWaveAtrCap)
         {
          string waveRetReason = "";
          double basketPnl = m_trades.BasketProfit();
+         bool   useFibWaveRet = false;
+         double fibExtA = 0.0, fibExtRng = 0.0, fibRetNow = -1.0;
+         if(m_pipeline != NULL && m_fibEngine != NULL &&
+            (m_pipeline.m_stage8.IsEnabled() || m_pipeline.m_stage8.UseFibTp()) && m_fibEngine.State().valid)
+           {
+            SFibState fwr = m_fibEngine.State();
+            if(fwr.extBaseRange > 0.0 && fwr.extAnchorC > 0.0 && fwr.curRetracePct >= 0.0)
+              {
+               useFibWaveRet = true;
+               fibExtA       = fwr.extAnchorC;
+               fibExtRng     = fwr.extBaseRange;
+               fibRetNow     = fwr.curRetracePct;
+              }
+           }
          if(CExitRideModule::EvaluateWaveRetracementExit(
                isBuy, oldestOpenPx, atrVal, ema21Val, basketPnl,
                m_trades.BarPeakKeyPub(), m_trades.RetraceBarKeyPub(),
                m_plExitWaveEma21, m_plExitWaveAtrCap,
                m_waveEmaArmAtr, m_waveEmaRetAtr,
                m_waveCapArmAtr, m_waveCapRetAtr,
-               waveRetReason))
+               waveRetReason,
+               useFibWaveRet, fibExtA, fibExtRng, fibRetNow))
            {
             m_trades.CloseAll(waveRetReason);
             if(m_bus != NULL)

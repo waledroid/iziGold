@@ -697,7 +697,7 @@ int OnInit()
                        WaveRetraceEmaArmAtr, WaveRetraceEmaRetAtr,
                        WaveRetraceCapArmAtr, WaveRetraceCapRetAtr, &g_entryPipeline, &g_fibEngine);
    g_pyramidMgr.Configure(&g_trades, &g_risk, &g_srZones, SrTiers, SrPyramidRoomAtr, &g_entryPipeline, &g_fibEngine);
-   g_regimeMgr.Configure(&g_trades, &g_entryPipeline);
+   g_regimeMgr.Configure(&g_trades, &g_entryPipeline, &g_fibEngine);
    g_visuals.Configure(&g_trades, &g_risk, &g_hud, &g_tradeBoxes, &g_volumeProfile, &g_entryPipeline,
                        ShowWindowLines, ShowVolumeProfile, ShowVpRails, MaxSpreadAtrRatio, &g_srBoxes, &g_fibEngine);
 

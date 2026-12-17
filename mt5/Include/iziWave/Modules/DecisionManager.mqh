@@ -291,7 +291,7 @@ public:
             ClearStretchDeferInternal();
         }
 
-      // Open position, stop-out, or MAE invalidation clears active WAITING_BREAK
+      // Open position, stop-out, MAE invalidation, or Fib structural break clears active WAITING_BREAK
       if(m_waitingBreak)
         {
          double maxMae = (m_waveInfo != NULL) ? m_waveInfo.MaxWaveMaeAtr() : 1.75;
@@ -300,7 +300,27 @@ public:
             ClearWaitInternal();
             return;
            }
-         if(wave.currentAdvAtr > m_maxChaseAtr || wave.currentAdvAtr < -maxMae)
+         bool fibWaitMode = (m_pipeline != NULL && m_fibEngine != NULL &&
+                             m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid);
+         if(fibWaitMode)
+           {
+            SFibState fw = m_fibEngine.State();
+            if(fw.structureBroken)
+              {
+               PrintFormat("DecisionManager: 🛑 WAITING_BREAK invalidated on wave #%I64d — Fib structure broken (>78.6%%)",
+                           wave.waveId);
+               ClearWaitInternal();
+               return;
+              }
+            if(fw.curExtPct >= 1.618)
+              {
+               PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — Fib %.0f%% >= 161.8%% ran without trigger",
+                           wave.waveId, fw.curExtPct * 100.0);
+               ClearWaitInternal();
+               return;
+              }
+           }
+         else if(wave.currentAdvAtr > m_maxChaseAtr || wave.currentAdvAtr < -maxMae)
            {
             PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d (adv=%.2f ATR, bounds=[-%.2f, +%.2f])",
                         wave.waveId, wave.currentAdvAtr, maxMae, m_maxChaseAtr);
@@ -326,6 +346,15 @@ public:
       else if(evt.type == EVT_TRADE_OPENED || evt.type == EVT_TRADE_SL_HIT || evt.type == EVT_WAVE_INVALIDATED)
         {
          if(evt.waveId <= 0 || m_waitWaveId <= 0 || evt.waveId == m_waitWaveId)
+           {
+            if(m_waitingBreak) ClearWaitInternal();
+            ClearStretchDeferInternal();
+           }
+        }
+      else if(evt.type == EVT_FIB_STRUCTURE_BROKEN)
+        {
+         if(m_pipeline != NULL && m_pipeline.m_stage8.IsEnabled() &&
+            (evt.waveId <= 0 || m_waitWaveId <= 0 || evt.waveId == m_waitWaveId))
            {
             if(m_waitingBreak) ClearWaitInternal();
             ClearStretchDeferInternal();
@@ -502,7 +531,27 @@ public:
       if(w.dir != SIGNAL_BUY && w.dir != SIGNAL_SELL) return SIGNAL_NONE;
       if(livePx <= 0.0 || atrVal <= 0.0) return SIGNAL_NONE;
 
-      if(w.currentAdvAtr > m_maxChaseAtr)
+      bool fibChkMode = (m_pipeline != NULL && m_fibEngine != NULL &&
+                         m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid);
+      if(fibChkMode)
+        {
+         SFibState fc = m_fibEngine.State();
+         if(fc.structureBroken)
+           {
+            PrintFormat("DecisionManager: 🛑 WAITING_BREAK invalidated on wave #%I64d — Fib structure broken (>78.6%%)",
+                        w.waveId);
+            ClearWaitInternal();
+            return SIGNAL_NONE;
+           }
+         if(fc.curExtPct >= 1.618)
+           {
+            PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — Fib %.0f%% >= 161.8%%",
+                        w.waveId, fc.curExtPct * 100.0);
+            ClearWaitInternal();
+            return SIGNAL_NONE;
+           }
+        }
+      else if(w.currentAdvAtr > m_maxChaseAtr)
         {
          PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — chased +%.2f ATR > %.2f ATR max",
                      w.waveId, w.currentAdvAtr, m_maxChaseAtr);
@@ -729,7 +778,9 @@ public:
         }
 
       // 2. Stage 4.1: S/R & VA block clearance
-      bool maeInv = (m_waveInfo != NULL && m_waveInfo.IsMaeInvalidated());
+      bool fibBroken = (m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled() &&
+                        m_fibEngine.State().valid && m_fibEngine.State().structureBroken);
+      bool maeInv = (m_waveInfo != NULL && m_waveInfo.IsMaeInvalidated()) || fibBroken;
       ENUM_SIGNAL sig = maeInv ? SIGNAL_NONE : m_pipeline.m_stage4.m_srClearance.TrySignal(ctx);
       if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
         {
