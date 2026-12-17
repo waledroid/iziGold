@@ -272,12 +272,18 @@ public:
 
    // 4. S/R wall breakout re-entry after an earlier S/R rejection exit.
    //    Requires a NEW bar closing strictly AFTER lastExitTime (never triggers on stale pre-exit bar[1])
-   //    AND live price confirming the breakout beyond exitPx.
+   //    AND live price confirming the breakout beyond required clearance level.
+   //    Optional escalation params let DecisionManager enforce wall far-edge clearance
+   //    and stricter breakout proof (+buffer ATR & solid candle body) on extended waves
+   //    without disarming on weak pokes.
    static bool CheckSrBreakoutReentry(double atr_value, bool conditionStillTrue,
                                       string srReentryArmedKey, string srExitPriceKey,
                                       string srReentryDirKey, string initialRKey,
                                       ENUM_SIGNAL &outSig, double &outSl, double &outExitPx,
-                                      datetime lastExitTime = 0)
+                                      datetime lastExitTime = 0,
+                                      double minBreakBufAtr = 0.0,
+                                      double minBodyRatio = 0.0,
+                                      double minClearPrice = 0.0)
      {
       outSig = SIGNAL_NONE;
       outSl = 0.0;
@@ -304,6 +310,8 @@ public:
       long rDir = (long)GlobalVariableGet(srReentryDirKey);
       double o1 = iOpen(_Symbol, _Period, 1);
       double c1 = iClose(_Symbol, _Period, 1);
+      double h1 = iHigh(_Symbol, _Period, 1);
+      double l1 = iLow(_Symbol, _Period, 1);
       double currentPx = (rDir == SIGNAL_BUY) ? SymbolInfoDouble(_Symbol, SYMBOL_ASK)
                                               : SymbolInfoDouble(_Symbol, SYMBOL_BID);
       if(currentPx <= 0.0) return false;
@@ -311,30 +319,49 @@ public:
       double initR = GlobalVariableGet(initialRKey);
       if(initR <= 0.0 && atr_value > 0) initR = atr_value;
 
+      // Optional solid-body filter (e.g., >= 45% of bar range on extended waves)
+      if(minBodyRatio > 0.0)
+        {
+         double rng1 = h1 - l1;
+         double body1 = MathAbs(c1 - o1);
+         if(rng1 > 0.0 && (body1 / rng1) < minBodyRatio)
+            return false;
+        }
+
+      double reqPx = exitPx;
+      if(minBreakBufAtr > 0.0 && atr_value > 0.0)
+         reqPx = (rDir == SIGNAL_BUY) ? (exitPx + minBreakBufAtr * atr_value)
+                                      : (exitPx - minBreakBufAtr * atr_value);
+      if(minClearPrice > 0.0)
+        {
+         if(rDir == SIGNAL_BUY  && minClearPrice > reqPx) reqPx = minClearPrice;
+         if(rDir == SIGNAL_SELL && minClearPrice < reqPx) reqPx = minClearPrice;
+        }
+
       // Require the breakout trigger candle bar[1] itself to close IN the direction of the
-      // re-entry (c1 > o1 for BUY, c1 < o1 for SELL). Opposing-direction candles simply stay
-      // armed without firing or cancelling until a genuine directional breakout bar closes.
+      // re-entry past reqPx (c1 > o1 && c1 > reqPx for BUY; c1 < o1 && c1 < reqPx for SELL).
+      // Weak pokes or opposing candles stay armed without firing or cancelling.
       if(rDir == SIGNAL_BUY)
         {
-         if(c1 > o1 && c1 > exitPx && currentPx > exitPx)
+         if(c1 > o1 && c1 > reqPx && currentPx > reqPx)
            {
             GlobalVariableSet(srReentryArmedKey, 0);
             outSig = SIGNAL_BUY;
             outSl = NormalizeDouble(currentPx - 1.0 * initR, _Digits);
             outExitPx = exitPx;
-            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Bullish bar[1] close %.2f & live %.2f > exit price %.2f", c1, currentPx, exitPx);
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for BUY! Bullish bar[1] close %.2f & live %.2f > req %.2f (exit %.2f)", c1, currentPx, reqPx, exitPx);
             return true;
            }
         }
       else if(rDir == SIGNAL_SELL)
         {
-         if(c1 < o1 && c1 < exitPx && currentPx < exitPx)
+         if(c1 < o1 && c1 < reqPx && currentPx < reqPx)
            {
             GlobalVariableSet(srReentryArmedKey, 0);
             outSig = SIGNAL_SELL;
             outSl = NormalizeDouble(currentPx + 1.0 * initR, _Digits);
             outExitPx = exitPx;
-            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Bearish bar[1] close %.2f & live %.2f < exit price %.2f", c1, currentPx, exitPx);
+            PrintFormat("TradeManager: [Module 2: Reentry] 🚀 Breakout Re-Entry triggered for SELL! Bearish bar[1] close %.2f & live %.2f < req %.2f (exit %.2f)", c1, currentPx, reqPx, exitPx);
             return true;
            }
         }

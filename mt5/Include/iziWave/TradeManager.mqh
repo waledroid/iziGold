@@ -344,12 +344,14 @@ public:
       return ok;
      }
 
-   bool CheckSrBreakoutReentry(double atr_value, bool conditionStillTrue, ENUM_SIGNAL &outSig, double &outSl, double &outExitPx)
+   bool CheckSrBreakoutReentry(double atr_value, bool conditionStillTrue, ENUM_SIGNAL &outSig, double &outSl, double &outExitPx,
+                               double minBreakBufAtr = 0.0, double minBodyRatio = 0.0, double minClearPrice = 0.0)
      {
       return CReentryModule::CheckSrBreakoutReentry(
          atr_value, conditionStillTrue,
          SrReentryArmedKey(), SrExitPriceKey(), SrReentryDirKey(), InitialRKey(),
-         outSig, outSl, outExitPx, LastExitTime());
+         outSig, outSl, outExitPx, LastExitTime(),
+         minBreakBufAtr, minBodyRatio, minClearPrice);
      }
 
    bool IsWaveStopped(long waveId)

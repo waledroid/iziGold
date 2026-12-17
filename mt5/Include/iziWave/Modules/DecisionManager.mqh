@@ -710,7 +710,11 @@ public:
            }
         }
 
-      // 3. Stage 4.3: S/R breakout re-entry
+      // 3. Stage 4.3: S/R breakout re-entry (wave-guided 3-level escalation:
+      //    Level 1: Fresh wave + clear path -> normal 1.0x breakout re-entry
+      //    Level 2: Fresh wave + opposing H4/H1/M15 wall within 0.30 ATR -> wait for wall far-edge clearance, then 0.65x probe
+      //    Level 3: Extended wave (Fib >= 161.8% when Fib ON, or wave >= 3.50 ATR when Fib OFF)
+      //             -> require stricter +0.35 ATR close, >= 45% solid body, & any wall far-edge clearance, then 0.65x probe (pyramids locked))
       if(m_pipeline.m_stage4.m_srBreakout.EnabledForExecution())
         {
          ENUM_SIGNAL reSig = SIGNAL_NONE;
@@ -719,12 +723,52 @@ public:
          ENUM_SIGNAL htDir    = active.TrendDirection();
          bool condOk = (!m_pipeline.m_stage4.m_srBreakout.m_conditionValid.IsEnabled())
                        || (htDir != SIGNAL_NONE && armedDir != SIGNAL_NONE && htDir == armedDir && !maeInv);
-         if(m_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx))
+
+         // Determine wave extension (Fib-aware when Stage 8 Fib Filter is ON, pure ATR fallback when OFF)
+         bool waveExtended = false;
+         string extTag = "";
+         bool fibFilterOn = (m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid);
+         if(m_waveInfo != NULL)
+           {
+            SWaveState wBrk = m_waveInfo.State();
+            if(fibFilterOn && m_fibEngine.State().curExtPct >= 1.618)
+              {
+               waveExtended = true;
+               extTag = StringFormat("Fib %.1f%%", m_fibEngine.State().curExtPct * 100.0);
+              }
+            else if(wBrk.category == WAVE_CAT_EXHAUSTED || wBrk.wavePeakTravelAtr >= 3.50)
+              {
+               waveExtended = true;
+               extTag = StringFormat("wave %.2f ATR", wBrk.wavePeakTravelAtr);
+              }
+           }
+
+         // Check if a fresh opposing wall (H4, H1, or M15) sits within 0.30 ATR ahead of breakout price:
+         // never hard-cancels — raises required clearance to the wall's far edge & sizes as 0.65x probe.
+         bool wallAhead = false;
+         string wallTier = "";
+         double wallEdge = 0.0, wallFar = 0.0;
+         if((armedDir == SIGNAL_BUY || armedDir == SIGNAL_SELL) && m_srZones != NULL && atrVal > 0.0)
+           {
+            double checkPx = (armedDir == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+            if(checkPx > 0.0 &&
+               m_srZones.VerdictWithEdge(armedDir, checkPx, m_srRoomAtr * atrVal, "H4,H1,M15", wallTier, wallEdge, wallFar) == 0)
+              {
+               wallAhead = true;
+              }
+           }
+
+         double reqBufAtr   = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);
+         double reqBodyRat  = waveExtended ? 0.45 : 0.0;
+         double reqClearPx  = wallAhead ? wallFar : 0.0;
+         bool   brkProbe    = (waveExtended || wallAhead);
+
+         if(m_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx, reqBufAtr, reqBodyRat, reqClearPx))
            {
             double vpPx = (reSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
             ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
             double effScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
-            if(!EvaluateSizingAndVpGuard(reSig, vpPx, adxNow, true, false, effVpE, effScale, effAllowPyr, vpWhy))
+            if(!EvaluateSizingAndVpGuard(reSig, vpPx, adxNow, true, brkProbe, effVpE, effScale, effAllowPyr, vpWhy))
               {
                string blkMsg = "Stage 7 VP (" + vpWhy + ")";
                RecordReentryRefusal(reSig, "reentry_sr_breakout", active.WaveId(), blkMsg);
@@ -733,16 +777,28 @@ public:
                   m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, reSig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
                return false;
               }
+            if(waveExtended)
+              {
+               effScale = MathMin(effScale, 0.65);
+               effAllowPyr = false;
+               m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
+                                              m_pipeline.m_stage7.CurrentPoc(), (int)VP_ENERGY_LOW);
+              }
+            string brkLabel = waveExtended
+                              ? StringFormat("S/R breakout re-entry [extended probe: %s]", extTag)
+                              : (wallAhead ? StringFormat("S/R breakout re-entry [%s wall probe]", wallTier)
+                                           : "S/R breakout re-entry");
             double brkSl = ResolveEntryStop(reSig, vpPx, reSl, atrVal);
             if(m_trades.OnSignal(reSig, atrVal, brkSl, true, fixedLots,
-                                 false, entryMode, 1.0, 0.0, "S/R breakout re-entry", true, effScale))
+                                 false, entryMode, 1.0, 0.0, brkLabel, true, effScale))
               {
                m_trades.SetActiveWave(active.WaveId());
-               PrintFormat("iziWave: ⚡ Opened S/R Breakout Re-Entry %s (scale=%.2fx, %s%s) at %.2f (wave #%I64d)",
-                           SignalToString(reSig), effScale, CStage7VolumeProfile::EnergyToString(effVpE),
-                           chopProbe ? ", CHOP PROBE" : "", vpPx, active.WaveId());
+               PrintFormat("iziWave: ⚡ Opened %s %s (scale=%.2fx, %s%s%s) at %.2f (wave #%I64d)",
+                           brkLabel, SignalToString(reSig), effScale, CStage7VolumeProfile::EnergyToString(effVpE),
+                           chopProbe ? ", CHOP PROBE" : "",
+                           waveExtended ? ", PYR LOCKED" : "", vpPx, active.WaveId());
                if(m_bus != NULL)
-                  m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, reSig, active.WaveId(), vpPx, effScale, "SR_BREAKOUT", "S/R breakout re-entry");
+                  m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, reSig, active.WaveId(), vpPx, effScale, "SR_BREAKOUT", brkLabel);
                return true;
               }
            }

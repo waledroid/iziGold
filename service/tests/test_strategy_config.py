@@ -385,3 +385,27 @@ def test_waiting_break_not_wiped_by_opposing_basket_on_flip():
     assert "if(evt.waveId <= 0 || m_waitWaveId <= 0 || evt.waveId == m_waitWaveId)" in dec_mgr
     assert 'opposing H4 wall (break %s %.2f)' in dec_mgr
     assert "m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);" in dec_mgr
+
+
+def test_stage43_breakout_reentry_three_level_escalation():
+    """Verify Stage 4.3 S/R breakout re-entry applies wave-guided 3-level
+    escalation consistently for both Fib ON (>= 161.8%) and Fib OFF (>= 3.50 ATR),
+    clearing opposing H4/H1/M15 walls and requiring stricter +0.35 ATR / >=45% body
+    proof + 0.65x probe sizing with pyramids locked on extended waves."""
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    re_mod = (inc / "Modules" / "ReentryModule.mqh").read_text(encoding="utf-8")
+    tm_src = (inc / "TradeManager.mqh").read_text(encoding="utf-8")
+    dec_mgr = (inc / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+
+    assert "double minBreakBufAtr = 0.0" in re_mod
+    assert "double minBodyRatio = 0.0" in re_mod
+    assert "double minClearPrice = 0.0" in re_mod
+    assert "(body1 / rng1) < minBodyRatio" in re_mod
+    assert "minBreakBufAtr, minBodyRatio, minClearPrice" in tm_src
+
+    assert "m_fibEngine.State().curExtPct >= 1.618" in dec_mgr
+    assert "wBrk.wavePeakTravelAtr >= 3.50" in dec_mgr
+    assert 'VerdictWithEdge(armedDir, checkPx, m_srRoomAtr * atrVal, "H4,H1,M15", wallTier, wallEdge, wallFar)' in dec_mgr
+    assert "double reqBufAtr   = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);" in dec_mgr
+    assert "double reqBodyRat  = waveExtended ? 0.45 : 0.0;" in dec_mgr
+    assert "S/R breakout re-entry [extended probe: %s]" in dec_mgr
