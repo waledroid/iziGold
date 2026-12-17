@@ -401,6 +401,13 @@ Unattended-Upgrade::Package-Blacklist {
 '
     printf '%s' "$content" | run_root tee /etc/apt/apt.conf.d/99-iziwave-hold-wine >/dev/null
   fi
+  if [[ -d /etc/needrestart/conf.d ]]; then
+    local nr_content='# Managed by iziWave — never auto-restart live trading services during unattended Ubuntu updates
+$nrconf{override_rc}->{qr(^iziwave-)} = 0;
+push(@{$nrconf{blacklist_rc}}, qr(^iziwave-));
+'
+    printf '%s' "$nr_content" | run_root tee /etc/needrestart/conf.d/99-iziwave.conf >/dev/null
+  fi
 }
 
 stage03_run() {
