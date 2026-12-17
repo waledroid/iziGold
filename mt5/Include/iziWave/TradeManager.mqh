@@ -310,6 +310,7 @@ public:
    string SrM15WatcherArmedKeyPub() { return SrM15WatcherArmedKey(); }
    string SrM15WatcherPeakKeyPub()  { return SrM15WatcherPeakKey(); }
    string SrM15WatcherFarKeyPub()   { return SrM15WatcherFarKey(); }
+   double InitialR()                { return GlobalVariableGet(InitialRKey()); }
    string SrExitPriceKeyPub()       { return SrExitPriceKey(); }
    string SrReentryArmedKeyPub()    { return SrReentryArmedKey(); }
    string SrReentryDirKeyPub()      { return SrReentryDirKey(); }

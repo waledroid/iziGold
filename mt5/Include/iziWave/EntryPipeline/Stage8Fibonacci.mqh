@@ -198,9 +198,9 @@ public:
       outLvl = "";
       if(!f.valid || atrVal <= 0.0 || wallHi < wallLo) return false;
       double tol = 0.25 * atrVal;
-      double lvls[7]  = { f.ret382, f.ret500, f.ret618, f.ext1272, f.ext1618, f.ext2000, f.ext2618 };
-      string names[7] = { "38.2%", "50.0%", "61.8%", "127.2%", "161.8%", "200.0%", "261.8%" };
-      for(int i = 0; i < 7; i++)
+      double lvls[8]  = { f.ret382, f.ret500, f.ret618, f.ext1000, f.ext1272, f.ext1618, f.ext2000, f.ext2618 };
+      string names[8] = { "38.2%", "50.0%", "61.8%", "100.0%", "127.2%", "161.8%", "200.0%", "261.8%" };
+      for(int i = 0; i < 8; i++)
         {
          if(lvls[i] <= 0.0) continue;
          if(lvls[i] >= (wallLo - tol) && lvls[i] <= (wallHi + tol))

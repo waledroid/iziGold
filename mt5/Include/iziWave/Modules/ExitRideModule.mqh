@@ -165,7 +165,14 @@ public:
                                            double minWaveTravelAtr = 2.00,
                                            double minEntryAdvAtr = 0.75,
                                            double retraceAtr = 0.35,
-                                           double retraceRejectAtr = 0.30)
+                                           double retraceRejectAtr = 0.30,
+                                           bool   useFibArm = false,
+                                           double fibExtPct = -1.0,
+                                           double minFibExtPct = 1.00,
+                                           double minProfitPrice = 0.0,
+                                           double fibRetracePct = -1.0,
+                                           double minFibRetrace = 0.0,
+                                           string fibConfTag = "")
      {
       outExitReason = "";
       if(srZones == NULL || atr_value <= 0.0 || oldestOpenPx <= 0.0) return false;
@@ -208,13 +215,23 @@ public:
                                      waveWallDist >= reqWaveAtr * atr_value &&
                                      waveTotalAdv >= reqWaveAtr * atr_value);
 
-            if(waveArmedOk || entryArmedOk)
+            bool   fibProfitOk    = (minProfitPrice > 0.0) ? (totalAdv >= minProfitPrice)
+                                                           : (totalAdv >= reqEntryAtr * atr_value);
+            bool   fibArmedOk     = (useFibArm && !alreadyPastFar && basketProfit > 0.0 &&
+                                     fibExtPct >= minFibExtPct && fibProfitOk);
+
+            bool   shouldArm      = useFibArm ? fibArmedOk : (waveArmedOk || entryArmedOk);
+            if(shouldArm)
               {
                GlobalVariableSet(m15ArmedKey, 1.0);
                GlobalVariableSet(m15PeakKey, currentPx);
                GlobalVariableSet(m15FarKey, farEdge);
                armed = 1.0;
-               if(waveArmedOk)
+               if(useFibArm)
+                  PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Fib Wall Watcher ARMED (Fib ext=%.1f%% >= %.1f%%, adv=+%.2f ATR%s | edge=%.2f, px=%.2f)",
+                              fibExtPct * 100.0, minFibExtPct * 100.0, totalAdv / atr_value,
+                              (fibConfTag != "" ? " [M15xFib " + fibConfTag + "]" : ""), wallEdge, currentPx);
+               else if(waveArmedOk)
                   PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Wave Wall Watcher ARMED (wave=+%.2f ATR >= %.2f from wave start %.2f, entry=+%.2f ATR >= %.2f | edge=%.2f, px=%.2f)",
                               waveTotalAdv / atr_value, reqWaveAtr, waveOriginPx, totalAdv / atr_value, reqEntryAtr, wallEdge, currentPx);
                else
@@ -267,8 +284,10 @@ public:
             double curC = iClose(_Symbol, _Period, 0);
             bool rejectingCandle = isBuy ? (curC < curO) : (curC > curO);
 
+            bool fibRetTrigger = (useFibArm && minFibRetrace > 0.0 && fibRetracePct >= minFibRetrace);
             bool triggerReversal = (retrace >= reqRetrace * atr_value) ||
-                                   (rejectingCandle && retrace >= reqRetraceRej * atr_value);
+                                   (rejectingCandle && retrace >= reqRetraceRej * atr_value) ||
+                                   fibRetTrigger;
 
             if(triggerReversal && basketProfit > 0.0)
               {
@@ -279,7 +298,12 @@ public:
                GlobalVariableSet(srReentryArmedKey, 1.0);
                GlobalVariableSet(srReentryDirKey, (double)pdir);
 
-               if(waveOriginPx > 0.0)
+               if(useFibArm)
+                  outExitReason = StringFormat("M15 S/R wall rejection (Fib %.0f%%%s, entry +%.2f ATR, retraced %.2f ATR from peak %.2f)",
+                                               fibExtPct * 100.0,
+                                               (fibConfTag != "" ? " x " + fibConfTag : ""),
+                                               totalAdv / atr_value, retrace / atr_value, peakPx);
+               else if(waveOriginPx > 0.0)
                   outExitReason = StringFormat("M15 S/R wall rejection (wave +%.2f ATR, entry +%.2f ATR, retraced %.2f ATR from peak %.2f)",
                                                waveTotalAdv / atr_value, totalAdv / atr_value, retrace / atr_value, peakPx);
                else

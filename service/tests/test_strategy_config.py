@@ -435,3 +435,25 @@ def test_stage3_fib_stretch_probe_first_and_pullback_deadlock_fix():
     assert "EvaluatePullbackGoldenZone(m_fibEngine.State(), fibWhy, isStretchDeferred)" in dec_mgr
     assert "if(!isDeferredWave && f.curExtPct >= 1.618)" in st8
     assert "Wave-Rider Fib climax no-chase" in st8
+
+
+def test_fib_guided_three_regime_m15_wall_arming():
+    """Verify M15 S/R wall arming uses Fib extension (78.6% / 100% / 127.2%),
+    trade InitialR profit cushion, M15xFib confluence easing, and Fib retrace
+    trigger across all 3 regimes when Fib Filter is ON, falling back to ATR
+    when Fib Filter is OFF."""
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    tm_src = (inc / "TradeManager.mqh").read_text(encoding="utf-8")
+    exit_mgr = (inc / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
+    exit_ride = (inc / "Modules" / "ExitRideModule.mqh").read_text(encoding="utf-8")
+
+    assert "double InitialR()" in tm_src
+    assert "minFibExt   = 0.786;" in exit_mgr
+    assert "minFibExt   = 1.000;" in exit_mgr
+    assert "minFibExt   = 1.272;" in exit_mgr
+    assert "(hasM15Conf ? 0.25 : 0.40) * initR" in exit_mgr
+    assert "(hasM15Conf ? 0.40 : 0.65) * initR" in exit_mgr
+    assert "(hasM15Conf ? 0.60 : 0.85) * initR" in exit_mgr
+    assert "IsSrWallConfluent(mLo, mHi, atrVal, fm, fibConfTag)" in exit_mgr
+    assert "bool   shouldArm      = useFibArm ? fibArmedOk : (waveArmedOk || entryArmedOk);" in exit_ride
+    assert "bool fibRetTrigger = (useFibArm && minFibRetrace > 0.0 && fibRetracePct >= minFibRetrace);" in exit_ride

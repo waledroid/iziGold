@@ -163,13 +163,65 @@ public:
          double effM15EntryMinAtr = m_chopDefense ? 0.50 : (isWaveRider ? 1.50 : 1.00);
          double effM15RetAtr      = m_chopDefense ? 0.25 : (isWaveRider ? 0.50 : 0.40);
          double effM15RetRejAtr   = m_chopDefense ? 0.20 : (isWaveRider ? 0.45 : 0.35);
+
+         // Fib-guided 3-regime M15 wall arming (replaces fixed ATR thresholds when Stage 8 Fib Filter is ON):
+         //   chop_defense  : Fib >= 78.6%, >= +0.40R (+0.25R if M15xFib cluster), 23.6% Fib dip
+         //   hybrid_runner : Fib >= 100%,  >= +0.65R (+0.40R if M15xFib cluster), 23.6% Fib dip
+         //   wave_rider    : Fib >= 127.2%,>= +0.85R (+0.60R if M15xFib cluster), 38.2% Fib dip
+         bool   useFibM15   = false;
+         double fibExtNow   = -1.0, minFibExt = 1.00, minProfitPx = 0.0;
+         double fibRetNow   = -1.0, minFibRet = 0.0;
+         string fibConfTag  = "";
+         if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled())
+           {
+            SFibState fm = m_fibEngine.State();
+            if(fm.valid && fm.curExtPct >= 0.0)
+              {
+               useFibM15 = true;
+               fibExtNow = fm.curExtPct;
+               fibRetNow = fm.curRetracePct;
+               bool hasM15Conf = false;
+               if(m_srZones != NULL && m_pipeline.m_stage8.UseSrConfluence())
+                 {
+                  string mTier = ""; double mEdge = 0.0, mFar = 0.0;
+                  if(m_srZones.VerdictWithEdge(dir, currentPx, 0.30 * atrVal, "M15", mTier, mEdge, mFar) == 0)
+                    {
+                     double mLo = MathMin(mEdge, mFar), mHi = MathMax(mEdge, mFar);
+                     if(m_pipeline.m_stage8.IsSrWallConfluent(mLo, mHi, atrVal, fm, fibConfTag))
+                        hasM15Conf = true;
+                    }
+                 }
+               double initR = m_trades.InitialR();
+               if(initR <= 0.0) initR = atrVal;
+               if(m_chopDefense)
+                 {
+                  minFibExt   = 0.786;
+                  minProfitPx = (hasM15Conf ? 0.25 : 0.40) * initR;
+                  minFibRet   = 0.236;
+                 }
+               else if(isWaveRider)
+                 {
+                  minFibExt   = 1.272;
+                  minProfitPx = (hasM15Conf ? 0.60 : 0.85) * initR;
+                  minFibRet   = 0.382;
+                 }
+               else
+                 {
+                  minFibExt   = 1.000;
+                  minProfitPx = (hasM15Conf ? 0.40 : 0.65) * initR;
+                  minFibRet   = 0.236;
+                 }
+              }
+           }
+
          string m15ExitReason = "";
          if(CExitRideModule::EvaluateM15ExtendedWallExit(
                m_srZones, isBuy, currentPx, oldestOpenPx, atrVal, basketPnl,
                m_trades.SrM15WatcherArmedKeyPub(), m_trades.SrM15WatcherPeakKeyPub(), m_trades.SrM15WatcherFarKeyPub(),
                m_trades.SrExitPriceKeyPub(), m_trades.SrReentryArmedKeyPub(), m_trades.SrReentryDirKeyPub(),
                m15ExitReason, effM15ExtMinAtr, waveOriginPx, effM15WaveMinAtr,
-               effM15EntryMinAtr, effM15RetAtr, effM15RetRejAtr))
+               effM15EntryMinAtr, effM15RetAtr, effM15RetRejAtr,
+               useFibM15, fibExtNow, minFibExt, minProfitPx, fibRetNow, minFibRet, fibConfTag))
            {
             m15ExitReason = "[" + m_activeRegime + "] " + m15ExitReason;
             m_trades.CloseAll(m15ExitReason);
