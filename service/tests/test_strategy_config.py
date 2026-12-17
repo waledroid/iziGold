@@ -317,13 +317,18 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
     assert "m_waveInfo.OriginPrice()" in exit_mgr
     assert "g_exitMgr.SetSrM15WaveMinAtr(" in ea
     assert "g_ui.LastSrM15WaveMinAtr()" in ea
-    # chop_defense uses tighter range-defense M15 + H1 wall thresholds (1.00 wave / 0.50 entry & H1 / 1.25 fallback / 0.25-0.20 retrace)
-    assert "m_chopDefense ? 1.00 : m_srM15WaveMinAtr" in exit_mgr
-    assert "m_chopDefense ? 0.50 : 0.75" in exit_mgr
+    # Distinct 3-regime M15 S/R wall thresholds:
+    # chop_defense (1.00 wave / 0.50 entry / 1.25 fallback / 0.25-0.20 retrace),
+    # hybrid_runner (2.00 wave / 1.00 entry / 2.50 fallback / 0.40-0.35 retrace),
+    # wave_rider (3.00 wave / 1.50 entry / 3.50 fallback / 0.50-0.45 retrace).
+    assert 'bool isWaveRider = (m_activeRegime == "wave_rider");' in exit_mgr
+    assert "m_chopDefense ? 1.00 : (isWaveRider ? 3.00 : m_srM15WaveMinAtr)" in exit_mgr
+    assert "m_chopDefense ? 0.50 : (isWaveRider ? 1.50 : 1.00)" in exit_mgr
     assert "double effH1MinProfitAtr = m_chopDefense ? 0.50 : 0.75;" in exit_mgr
-    assert "m_chopDefense ? 1.25 : m_srM15ExtMinAtr" in exit_mgr
-    assert "m_chopDefense ? 0.25 : 0.35" in exit_mgr
-    assert "m_chopDefense ? 0.20 : 0.30" in exit_mgr
+    assert "m_chopDefense ? 1.25 : (isWaveRider ? 3.50 : m_srM15ExtMinAtr)" in exit_mgr
+    assert "m_chopDefense ? 0.25 : (isWaveRider ? 0.50 : 0.40)" in exit_mgr
+    assert "m_chopDefense ? 0.20 : (isWaveRider ? 0.45 : 0.35)" in exit_mgr
+    assert 'm15ExitReason = "[" + m_activeRegime + "] " + m15ExitReason;' in exit_mgr
     assert '(g_regimeMgr.ActiveRegime() == "chop_defense")' in ea
     # Cold-start guard in CheckContinuousEntry preserves armed S/R breakout re-entries across MT5 restarts,
     # FlattenBeforeBreak skips 24/7 BTCUSD, and sole-remaining chart reclaims ownership instead of 0-chart suicide.

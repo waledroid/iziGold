@@ -140,11 +140,10 @@ public:
       ENUM_SIGNAL dir  = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
       long wid         = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
 
-      // 1a. Wave-Aware M15 S/R Wall Exit:
-      //     - Normal regimes (hybrid_runner / wave_rider): >= 2.00 ATR wave travel (SwingStartPrice,
-      //       fallback OriginPrice), >= 0.75 ATR entry profit, 2.50 ATR fallback, 0.35 / 0.30 ATR retrace.
-      //     - chop_defense (sideways range defense): >= 1.00 ATR wave travel, >= 0.50 ATR entry
-      //       profit, 1.25 ATR fallback, 0.25 / 0.20 ATR rejection retrace.
+      // 1a. Wave-Aware M15 S/R Wall Exit (distinct 3-regime profiles):
+      //     - chop_defense (sideways range): wave >= 1.00 ATR, entry >= 0.50 ATR, fallback 1.25 ATR, retrace 0.25 / 0.20 ATR.
+      //     - hybrid_runner (balanced/pyramids): wave >= 2.00 ATR, entry >= 1.00 ATR, fallback 2.50 ATR, retrace 0.40 / 0.35 ATR.
+      //     - wave_rider (trend runner): wave >= 3.00 ATR, entry >= 1.50 ATR, fallback 3.50 ATR, retrace 0.50 / 0.45 ATR.
       if(m_plExitSrWatcher && m_plExitSrM15Ext)
         {
          double waveOriginPx = 0.0;
@@ -158,11 +157,12 @@ public:
                   waveOriginPx = m_waveInfo.OriginPrice();
               }
            }
-         double effM15ExtMinAtr   = m_chopDefense ? 1.25 : m_srM15ExtMinAtr;
-         double effM15WaveMinAtr  = m_chopDefense ? 1.00 : m_srM15WaveMinAtr;
-         double effM15EntryMinAtr = m_chopDefense ? 0.50 : 0.75;
-         double effM15RetAtr      = m_chopDefense ? 0.25 : 0.35;
-         double effM15RetRejAtr   = m_chopDefense ? 0.20 : 0.30;
+         bool isWaveRider = (m_activeRegime == "wave_rider");
+         double effM15ExtMinAtr   = m_chopDefense ? 1.25 : (isWaveRider ? 3.50 : m_srM15ExtMinAtr);
+         double effM15WaveMinAtr  = m_chopDefense ? 1.00 : (isWaveRider ? 3.00 : m_srM15WaveMinAtr);
+         double effM15EntryMinAtr = m_chopDefense ? 0.50 : (isWaveRider ? 1.50 : 1.00);
+         double effM15RetAtr      = m_chopDefense ? 0.25 : (isWaveRider ? 0.50 : 0.40);
+         double effM15RetRejAtr   = m_chopDefense ? 0.20 : (isWaveRider ? 0.45 : 0.35);
          string m15ExitReason = "";
          if(CExitRideModule::EvaluateM15ExtendedWallExit(
                m_srZones, isBuy, currentPx, oldestOpenPx, atrVal, basketPnl,
@@ -171,6 +171,7 @@ public:
                m15ExitReason, effM15ExtMinAtr, waveOriginPx, effM15WaveMinAtr,
                effM15EntryMinAtr, effM15RetAtr, effM15RetRejAtr))
            {
+            m15ExitReason = "[" + m_activeRegime + "] " + m15ExitReason;
             m_trades.CloseAll(m15ExitReason);
             if(m_bus != NULL)
               {
