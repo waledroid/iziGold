@@ -546,38 +546,31 @@ public:
          return false;
 
       // Hybrid-Runner keeps the base runner's original broker SL untouched until pyramid adds
-      // have been harvested (bankerDone == true); only the post-harvest free runner trails shelves.
+      // have been harvested (bankerDone == true). After harvest, it stays at Break-Even at 161.8%
+      // and leaves 1 extra Fib floor of pullback room (2-step cushion):
+      //   - Clears 200%   -> SL locks at 127.2% (room to retest 161.8%)
+      //   - Clears 261.8% -> SL locks at 161.8% (room to retest 200%)
       if(!bankerDone)
          return false;
 
       if(IsLevelAheadOfEntry(isBuy, f.ext2618, oldestOpenPx) &&
          (isBuy ? (currentPx >= f.ext2618 + 0.15 * atrVal) : (currentPx <= f.ext2618 - 0.15 * atrVal)))
         {
-         bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext2000, oldestOpenPx);
-         outTargetSl = shelfInProfit ? f.ext2000 : oldestOpenPx;
+         bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx);
+         outTargetSl = shelfInProfit ? f.ext1618 : oldestOpenPx;
          outReason   = shelfInProfit
-                       ? StringFormat("Fib Trade [hybrid_runner] post-harvest shelf SL -> 200%% (%.2f)", f.ext2000)
-                       : "Fib Trade [hybrid_runner] post-harvest cleared 261.8% -> lock BE";
+                       ? StringFormat("Fib Trade [hybrid_runner] post-harvest shelf SL -> 161.8%% (%.2f, 2-floor cushion)", f.ext1618)
+                       : "Fib Trade [hybrid_runner] post-harvest cleared 261.8% -> hold BE";
          return true;
         }
       if(IsLevelAheadOfEntry(isBuy, f.ext2000, oldestOpenPx) &&
          (isBuy ? (currentPx >= f.ext2000 + 0.15 * atrVal) : (currentPx <= f.ext2000 - 0.15 * atrVal)))
         {
-         bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx);
-         outTargetSl = shelfInProfit ? f.ext1618 : oldestOpenPx;
-         outReason   = shelfInProfit
-                       ? StringFormat("Fib Trade [hybrid_runner] post-harvest shelf SL -> 161.8%% (%.2f)", f.ext1618)
-                       : "Fib Trade [hybrid_runner] post-harvest cleared 200% -> lock BE";
-         return true;
-        }
-      if(IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx) &&
-         (isBuy ? (currentPx >= f.ext1618 + 0.15 * atrVal) : (currentPx <= f.ext1618 - 0.15 * atrVal)))
-        {
          bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx);
          outTargetSl = shelfInProfit ? f.ext1272 : oldestOpenPx;
          outReason   = shelfInProfit
-                       ? StringFormat("Fib Trade [hybrid_runner] post-harvest shelf SL -> 127.2%% (%.2f)", f.ext1272)
-                       : "Fib Trade [hybrid_runner] post-harvest cleared 161.8% -> lock BE";
+                       ? StringFormat("Fib Trade [hybrid_runner] post-harvest shelf SL -> 127.2%% (%.2f, 2-floor cushion)", f.ext1272)
+                       : "Fib Trade [hybrid_runner] post-harvest cleared 200% -> hold BE";
          return true;
         }
       return false;

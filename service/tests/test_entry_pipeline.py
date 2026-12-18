@@ -510,8 +510,9 @@ def test_fib_engine_daily_ops_hardening_and_tg_command(client):
     hy_block = exit_fn.split("// --- REGIME 3:", 1)[1]
     assert hy_block.index("EvaluateExtensionExit(") < hy_block.index("ComputeFibShelfStop(")
     assert "static bool IsLevelAheadOfEntry(" in stage8
-    assert "IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx)" in stage8
-    assert "IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx)" in stage8
+    assert "IsLevelAheadOfEntry(isBuy, f.ext2000, oldestOpenPx)" in stage8
+    assert "IsLevelAheadOfEntry(isBuy, f.ext2618, oldestOpenPx)" in stage8
+    assert "2-floor cushion" in stage8
     assert "if(!bankerDone)" in stage8
     assert "ComputeFibShelfStop(" in exit_src
     reg_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "RegimeManager.mqh").read_text(encoding="utf-8")

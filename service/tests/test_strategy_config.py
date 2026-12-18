@@ -502,7 +502,8 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "bool ComputeFibShelfStop(" in stage8_src
     assert 'if(activeRegime == "wave_rider")\n         return false;' in stage8_src
     assert "if(!bankerDone)\n         return false;" in stage8_src
-    assert "post-harvest shelf SL -> 161.8%%" in stage8_src
+    assert "post-harvest shelf SL -> 161.8%% (%.2f, 2-floor cushion)" in stage8_src
+    assert "post-harvest shelf SL -> 127.2%% (%.2f, 2-floor cushion)" in stage8_src
 
     # Safety rails remain strictly non-Fib
     assert "CFibEngineModule" not in risk_src
