@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iziWave — Interactive Fib Guide</title>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --panel: #111827;
+    --panel-2: #0f1625;
+    --border: rgba(255,255,255,0.09);
+    --text: #e5e7eb;
+    --muted: #94a3b8;
+    --gold: #f5c542;
+    --green: #10b981;
+    --red: #f43f5e;
+    --blue: #38bdf8;
+    --purple: #a78bfa;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.5;
+    padding: 18px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+  }
+  h1 { font-size: 20px; font-weight: 800; color: #fff; display: flex; align-items: center; gap: 8px; }
+  h1 span.badge { font-size: 11px; background: rgba(245,197,66,0.15); color: var(--gold); border: 1px solid rgba(245,197,66,0.35); padding: 2px 8px; border-radius: 999px; }
+  .subtitle { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  .toggles { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn-group { display: inline-flex; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 3px; }
+  button.tog {
+    border: none; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700;
+    padding: 6px 12px; border-radius: 6px; cursor: pointer; transition: 0.15s;
+  }
+  button.tog.active.buy { background: rgba(16,185,129,0.22); color: var(--green); }
+  button.tog.active.sell { background: rgba(244,63,94,0.22); color: var(--red); }
+  button.tog.active.gold { background: rgba(245,197,66,0.2); color: var(--gold); }
+
+  .answer-banner {
+    background: linear-gradient(135deg, rgba(245,197,66,0.10), rgba(56,189,248,0.08));
+    border: 1px solid rgba(245,197,66,0.28);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; font-size: 13.5px;
+  }
+  .answer-banner b { color: #fff; }
+  .answer-banner .hl-f { color: var(--blue); font-weight: 700; }
+  .answer-banner .hl-b { color: var(--gold); font-weight: 700; }
+
+  .grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  }
+  .card-title {
+    font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;
+  }
+
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  button.preset {
+    background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--text);
+    font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 6px; cursor: pointer;
+  }
+  button.preset:hover { border-color: var(--gold); color: var(--gold); }
+
+  .svg-box {
+    width: 100%; background: #070b13; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  }
+  svg { display: block; width: 100%; height: auto; }
+
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  @media (max-width: 600px) { .controls { grid-template-columns: 1fr; } }
+  .slider-box {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px;
+  }
+  .slider-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+  .slider-val { font-family: "JetBrains Mono", monospace; color: var(--gold); }
+  input[type="range"] { width: 100%; accent-color: var(--gold); cursor: pointer; }
+  .slider-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  .status-card {
+    border-radius: 10px; padding: 12px 14px; margin-bottom: 12px;
+    border: 1px solid var(--border); background: var(--panel-2);
+  }
+  .status-pill {
+    display: inline-block; font-size: 11px; font-weight: 800; padding: 3px 9px; border-radius: 999px;
+    margin-bottom: 6px; letter-spacing: 0.03em;
+  }
+  .pill-green { background: rgba(16,185,129,0.2); color: var(--green); border: 1px solid rgba(16,185,129,0.4); }
+  .pill-amber { background: rgba(245,158,11,0.2); color: var(--amber); border: 1px solid rgba(245,158,11,0.4); }
+  .pill-red   { background: rgba(244,63,94,0.2); color: var(--red); border: 1px solid rgba(244,63,94,0.4); }
+  .pill-blue  { background: rgba(56,189,248,0.2); color: var(--blue); border: 1px solid rgba(56,189,248,0.4); }
+  .status-big { font-size: 15px; font-weight: 800; color: #fff; margin-bottom: 4px; }
+  .status-desc { font-size: 12.5px; color: var(--muted); }
+
+  .ruler-box {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; margin-bottom: 10px;
+  }
+  .ruler-box h3 { font-size: 13px; font-weight: 800; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+  .ruler-box p { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .step-list { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  .step-list li {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 5px 8px; border-radius: 6px; background: rgba(255,255,255,0.03); border: 1px solid transparent;
+  }
+  .step-list li.hit { background: rgba(245,197,66,0.12); border-color: rgba(245,197,66,0.45); color: #fff; }
+  .step-lvl { font-family: "JetBrains Mono", monospace; font-weight: 800; white-space: nowrap; }
+  .step-act { color: var(--muted); text-align: right; font-size: 11.5px; }
+  .step-list li.hit .step-act { color: #fde68a; font-weight: 700; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>📐 iziWave Fib Engine — Visual Explainer <span class="badge">Interactive</span></h1>
+      <div class="subtitle">Drag the sliders below to see how iziWave measures your flip entry, pyramid adds, profit targets, and stop-loss.</div>
+    </div>
+    <div class="toggles">
+      <div class="btn-group">
+        <button class="tog active buy" id="btnBuy" onclick="setDir('BUY')">▲ BUY Wave</button>
+        <button class="tog sell" id="btnSell" onclick="setDir('SELL')">▼ SELL Wave</button>
+      </div>
+      <div class="btn-group">
+        <button class="tog active gold" id="btnXau" onclick="setAsset('XAU')">🥇 Gold (XAU)</button>
+        <button class="tog gold" id="btnBtc" onclick="setAsset('BTC')">₿ Bitcoin (BTC)</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="answer-banner">
+    <b>Short answer to your question: YES!</b> When HalfTrend flips, iziWave uses <b>TWO Fib rulers together</b>:
+    <br>1) <span class="hl-f">Ruler #1 — Forward Extension (Blue/Green):</span> Measures how far the <b>new wave</b> has already moved from the turning point (<b>Swing A = 0%</b>) compared to the <b>previous wave's full height (= 100%)</b>. That gives your <b>starting % at entry</b> (e.g. 34% = early, 76% = mid-range) AND your <b>targets ahead</b> (100%, 127.2%, 161.8%, 200%, 261.8%).
+    <br>2) <span class="hl-b">Ruler #2 — Pullback Retracement (Gold/Red):</span> Once the wave climbs to a peak (<b>B</b>), measures how far price <b>pulls back</b> toward Swing A — giving the <b>Golden Pocket (38.2%–61.8%)</b> and your <b>Fib Stop-Loss (78.6% or Swing A)</b>.
+  </div>
+
+  <div class="grid">
+    <!-- LEFT: Interactive SVG Chart -->
+    <div class="card">
+      <div class="card-title">
+        <span id="chartHeading">Live Visual Diagram — BUY Wave (Gold)</span>
+        <span id="regimePill" class="status-pill pill-blue" style="margin:0;">Regime: hybrid_runner</span>
+      </div>
+
+      <div class="presets">
+        <button class="preset" onclick="applyPreset(34, 34)">1. Early Flip (34%)</button>
+        <button class="preset" onclick="applyPreset(76, 76)">2. Mid-Range Probe (76%)</button>
+        <button class="preset" onclick="applyPreset(34, 108)">3. Breakout → Add #1 (108%)</button>
+        <button class="preset" onclick="applyPreset(34, 170)">4. Harvest &amp; Wave Rider (170%)</button>
+        <button class="preset" onclick="applyPreset(34, 52, 115)">5. Pullback to Golden Pocket</button>
+        <button class="preset" onclick="applyPreset(168, 168)">6. Climax Flip Deferred (168%)</button>
+      </div>
+
+      <div class="svg-box">
+        <svg id="fibSvg" viewBox="0 0 760 470" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+
+      <div class="controls">
+        <div class="slider-box">
+          <div class="slider-top">
+            <span>① Flip Entry Level (from Swing A)</span>
+            <span class="slider-val" id="entryPctLbl">34%</span>
+          </div>
+          <input type="range" id="slEntry" min="15" max="175" value="34" oninput="onSlide()">
+          <div class="slider-hint">How far price already moved off the turning point when HalfTrend flips.</div>
+        </div>
+        <div class="slider-box">
+          <div class="slider-top">
+            <span>② Current Live Price (Wave Progress)</span>
+            <span class="slider-val" id="livePctLbl">34%</span>
+          </div>
+          <input type="range" id="slLive" min="5" max="270" value="34" oninput="onSlide()">
+          <div class="slider-hint">Move right to watch the wave run past 100%→261.8%, or left to watch a pullback.</div>
+        </div>
+      </div>
+
+      <div class="legend">
+        <span><i class="dot" style="background:#64748b;"></i> Previous Wave (100% ruler)</span>
+        <span><i class="dot" style="background:#38bdf8;"></i> Forward Fib Targets (100%–261.8%)</span>
+        <span><i class="dot" style="background:rgba(245,197,66,0.6);"></i> Golden Pocket (38.2%–61.8% pullback)</span>
+        <span><i class="dot" style="background:#f43f5e;"></i> Fib Stop-Loss (78.6% / Swing A)</span>
+      </div>
+    </div>
+
+    <!-- RIGHT: Live Explanation & Both Rulers -->
+    <div>
+      <div class="status-card" id="entryStatusCard">
+        <div class="status-pill pill-green" id="entryPill">NORMAL ENTRY — 0.03 LOTS</div>
+        <div class="status-big" id="entryTitle">Fresh Flip at 34% of Prior Wave</div>
+        <div class="status-desc" id="entryDesc">Early in the new wave (&lt; 50%) — full 0.03 base size, pyramids ready once price clears F 100%.</div>
+      </div>
+
+      <div class="status-card" id="liveStatusCard">
+        <div class="status-pill pill-blue" id="livePill">RIDING EARLY WAVE</div>
+        <div class="status-big" id="liveTitle">Next Milestone Ahead: F 100% (Add #1)</div>
+        <div class="status-desc" id="liveDesc">Base runner keeps its structural Fib SL untouched while waiting for price to break F 100%.</div>
+      </div>
+
+      <div class="ruler-box">
+        <h3 style="color:var(--blue);">📏 Ruler #1: Forward Ladder (Targets Ahead)</h3>
+        <p>Starts at <b>Swing A (0%)</b> using the <b>previous wave's height = 100%</b>.</p>
+        <ul class="step-list" id="extSteps">
+          <li data-min="100" data-max="127.2"><span class="step-lvl" style="color:#38bdf8;">F 100%</span><span class="step-act">Pyramid Add #1 (+0.04)</span></li>
+          <li data-min="127.2" data-max="161.8"><span class="step-lvl" style="color:#38bdf8;">F 127.2%</span><span class="step-act">Pyramid Add #2 (+0.03)</span></li>
+          <li data-min="161.8" data-max="200"><span class="step-lvl" style="color:#f5c542;">F 161.8%</span><span class="step-act">Banker Harvest + Lock BE + Wave Rider</span></li>
+          <li data-min="200" data-max="261.8"><span class="step-lvl" style="color:#a78bfa;">F 200%</span><span class="step-act">TP Watch / Post-Harvest SL → 127.2%</span></li>
+          <li data-min="261.8" data-max="999"><span class="step-lvl" style="color:#f43f5e;">F 261.8%</span><span class="step-act">Climax TP Watch / Runner SL → 161.8%</span></li>
+        </ul>
+      </div>
+
+      <div class="ruler-box">
+        <h3 style="color:var(--gold);">🔁 Ruler #2: Pullback &amp; Stop-Loss (Behind Price)</h3>
+        <p>Measures pullback from <b>Wave Peak (B)</b> back toward <b>Swing A</b>.</p>
+        <ul class="step-list" id="retSteps">
+          <li id="retGpRow"><span class="step-lvl" style="color:#f5c542;">38.2%–61.8%</span><span class="step-act">Golden Pocket (pullback probe 0.02)</span></li>
+          <li id="retSlRow"><span class="step-lvl" style="color:#f43f5e;">78.6% (+buf)</span><span class="step-act" id="slRuleText">Gold SL: +0.20 ATR [1.00–1.85]</span></li>
+          <li id="retSwingARow"><span class="step-lvl" style="color:#fb7185;">Swing A (100%)</span><span class="step-act" id="slWrText">Wave Rider SL: +0.25 ATR [1.25–2.25]</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let dir = "BUY";
+let asset = "XAU";
+let peakPct = 34;
+
+function setDir(d) {
+  dir = d;
+  document.getElementById("btnBuy").classList.toggle("active", d === "BUY");
+  document.getElementById("btnSell").classList.toggle("active", d === "SELL");
+  render();
+}
+
+function setAsset(a) {
+  asset = a;
+  document.getElementById("btnXau").classList.toggle("active", a === "XAU");
+  document.getElementById("btnBtc").classList.toggle("active", a === "BTC");
+  render();
+}
+
+function applyPreset(entryV, liveV, forcedPeak) {
+  document.getElementById("slEntry").value = entryV;
+  document.getElementById("slLive").value = liveV;
+  peakPct = forcedPeak ? Math.max(forcedPeak, entryV, liveV) : Math.max(entryV, liveV);
+  render();
+}
+
+function onSlide() {
+  const entryV = Number(document.getElementById("slEntry").value);
+  const liveV = Number(document.getElementById("slLive").value);
+  // Track peak naturally when live moves higher; reset peak if user drags entry past old peak
+  if (liveV > peakPct) peakPct = liveV;
+  if (entryV > peakPct) peakPct = entryV;
+  // If live is moved right back to entry, keep peak sensible
+  if (Math.abs(liveV - entryV) <= 2 && peakPct > entryV + 5 && liveV < 90) {
+    // keep peak only if demonstrating pullback
+  }
+  render();
+}
+
+function pctToY(pct) {
+  // Map -15% .. 275% onto SVG y: BUY goes bottom->top, SELL goes top->bottom
+  const topY = 34, botY = 436;
+  const frac = (pct - (-15)) / (275 - (-15));
+  if (dir === "BUY") return botY - frac * (botY - topY);
+  return topY + frac * (botY - topY);
+}
+
+function fmtPx(pct) {
+  const isXau = (asset === "XAU");
+  const baseA = isXau ? (dir === "BUY" ? 3640 : 3700) : (dir === "BUY" ? 44800 : 45800);
+  const prevWave = isXau ? 20 : 400; // 100% reference wave size
+  const px = dir === "BUY" ? baseA + (pct / 100) * prevWave : baseA - (pct / 100) * prevWave;
+  return isXau ? px.toFixed(1) : px.toFixed(0);
+}
+
+function render() {
+  const entryV = Number(document.getElementById("slEntry").value);
+  const liveV = Number(document.getElementById("slLive").value);
+  if (peakPct < Math.max(entryV, liveV)) peakPct = Math.max(entryV, liveV);
+
+  document.getElementById("entryPctLbl").textContent = entryV + "% (" + fmtPx(entryV) + ")";
+  document.getElementById("livePctLbl").textContent = liveV + "% (" + fmtPx(liveV) + ")";
+  document.getElementById("chartHeading").textContent =
+    "Live Visual Diagram — " + dir + " Wave (" + (asset === "XAU" ? "Gold / XAUUSD" : "Bitcoin / BTCUSD") + ")";
+
+  const isWaveRider = liveV >= 161.8;
+  const regPill = document.getElementById("regimePill");
+  regPill.textContent = "Regime: " + (isWaveRider ? "wave_rider" : "hybrid_runner");
+  regPill.className = "status-pill " + (isWaveRider ? "pill-amber" : "pill-blue");
+  regPill.style.margin = "0";
+
+  // Asset SL copy
+  document.getElementById("slRuleText").textContent =
+    asset === "XAU" ? "Gold SL: +0.20 ATR [1.00–1.85]" : "BTC SL: +0.35 ATR [1.25–2.40]";
+  document.getElementById("slWrText").textContent =
+    asset === "XAU" ? "Gold WR SL: +0.25 ATR [1.25–2.25]" : "BTC WR SL: +0.40 ATR [1.50–2.75]";
+
+  // Entry decision card
+  const ePill = document.getElementById("entryPill");
+  const eTitle = document.getElementById("entryTitle");
+  const eDesc = document.getElementById("entryDesc");
+  if (entryV >= 161.8) {
+    ePill.className = "status-pill pill-red";
+    ePill.textContent = "CLIMAX DEFERRED — WAIT FOR PULLBACK";
+    eTitle.textContent = "Flip Already Stretched (" + entryV + "% ≥ 161.8%)";
+    eDesc.textContent = "Too late to chase at market. iziWave skips the flip and waits for a Golden Pocket (38.2%–61.8%) pullback probe (0.02 lots).";
+  } else if (entryV >= 100) {
+    ePill.className = "status-pill pill-amber";
+    ePill.textContent = "EXTENDED PROBE — 0.02 LOTS";
+    eTitle.textContent = "Extended Flip at " + entryV + "% (100%–161.8%)";
+    eDesc.textContent = "Already matched the prior wave before flipping. Enters small (0.02 probe, pyramids locked) so you catch breakouts with 35% less risk.";
+  } else if (entryV >= 50) {
+    ePill.className = "status-pill pill-amber";
+    ePill.textContent = "MID-RANGE PROBE — 0.02 LOTS";
+    eTitle.textContent = "Mid-Range Flip at " + entryV + "% (50%–78.6%)";
+    eDesc.textContent = "Price already retraced over half of the prior wave before flipping (just like today's BTC 76% entry). Starts with a cautious 0.02 probe.";
+  } else {
+    ePill.className = "status-pill pill-green";
+    ePill.textContent = "NORMAL ENTRY — 0.03 LOTS";
+    eTitle.textContent = "Fresh Early Flip at " + entryV + "% (< 50%)";
+    eDesc.textContent = "Caught close to Swing A (like today's Gold 34% entry). Opens normal 0.03 base size with full room ahead to F 100%, 127.2%, and 161.8%.";
+  }
+
+  // Pullback math from Peak B back to Swing A (0%)
+  const retraceFrac = peakPct > 10 ? Math.max(0, (peakPct - liveV) / peakPct) : 0;
+  const retracePct = Math.round(retraceFrac * 100);
+  const inGolden = peakPct >= 45 && retraceFrac >= 0.382 && retraceFrac <= 0.618;
+  const hitSl = peakPct >= 30 && retraceFrac >= 0.786;
+
+  // Live action card
+  const lPill = document.getElementById("livePill");
+  const lTitle = document.getElementById("liveTitle");
+  const lDesc = document.getElementById("liveDesc");
+  if (hitSl) {
+    lPill.className = "status-pill pill-red";
+    lPill.textContent = "STRUCTURE BROKEN (> 78.6% PULLBACK)";
+    lTitle.textContent = "Pulled Back " + retracePct + "% From Peak B → Fib SL Zone";
+    lDesc.textContent = "Price retraced past 78.6% of the wave. In hybrid_runner, your structural Fib SL sits right behind 78.6% (+wick buffer) to protect capital.";
+  } else if (inGolden) {
+    lPill.className = "status-pill pill-amber";
+    lPill.textContent = "GOLDEN POCKET PULLBACK (" + retracePct + "%)";
+    lTitle.textContent = "Healthy Pullback Into 38.2%–61.8% Zone";
+    lDesc.textContent = "If you were flat (or waiting after a climax defer), a bounce candle here triggers a 0.02 Golden Pocket pullback probe!";
+  } else if (liveV >= 261.8) {
+    lPill.className = "status-pill pill-red";
+    lPill.textContent = "WAVE RIDER — CLIMAX 261.8%";
+    lTitle.textContent = "Reached F 261.8% Climax Target";
+    lDesc.textContent = "Peak-rejection watcher is watching for a sharp pullback (" + (asset === "XAU" ? "0.25–0.32" : "0.30–0.38") + " ATR) to bank the big trend. Post-harvest SL locks at F 161.8%.";
+  } else if (liveV >= 200) {
+    lPill.className = "status-pill pill-amber";
+    lPill.textContent = "WAVE RIDER — TARGET 200%";
+    lTitle.textContent = "Cleared F 200% — Next Target: F 261.8%";
+    lDesc.textContent = "Big trend in motion! If harvested in hybrid_runner, runner SL steps up to F 127.2% (2-floor cushion so normal pullbacks don't shake you out).";
+  } else if (liveV >= 161.8) {
+    lPill.className = "status-pill pill-amber";
+    lPill.textContent = "BANKER HARVEST → WAVE RIDER (161.8%)";
+    lTitle.textContent = "Cleared F 161.8% — Next Target: F 200%";
+    lDesc.textContent = "Pyramids harvest profit, runner locks Break-Even, and regime promotes to wave_rider (no more adding near the top).";
+  } else if (liveV >= 127.2) {
+    lPill.className = "status-pill pill-blue";
+    lPill.textContent = "PYRAMID ADD #2 ZONE (127.2%)";
+    lTitle.textContent = "Cleared F 127.2% — Next Target: F 161.8% Harvest";
+    lDesc.textContent = "Add #2 (+0.03 lots) can fire here (with internal SL at Add #1) as long as pyramids aren't locked and >= 0.30 ATR room to 161.8%.";
+  } else if (liveV >= 100) {
+    lPill.className = "status-pill pill-green";
+    lPill.textContent = "PYRAMID ADD #1 ZONE (100%)";
+    lTitle.textContent = "Matched Prior Wave (F 100%) — Next: F 127.2%";
+    lDesc.textContent = "Breakout confirmed! Add #1 (+0.04 lots) fires here with its own tight internal SL protecting your entry. Base runner SL stays untouched.";
+  } else {
+    lPill.className = "status-pill pill-blue";
+    lPill.textContent = "BUILDING WAVE (" + liveV + "%)";
+    lTitle.textContent = "Next Fib Milestone Ahead: F 100% (" + fmtPx(100) + ")";
+    lDesc.textContent = "Trade is riding cleanly with its original structural Fib SL untouched. Watch for F 100% breakout to unlock Add #1.";
+  }
+
+  // Highlight active rows in checklists
+  document.querySelectorAll("#extSteps li").forEach(li => {
+    const mn = Number(li.dataset.min), mx = Number(li.dataset.max);
+    li.classList.toggle("hit", !inGolden && !hitSl && liveV >= mn && liveV < mx);
+  });
+  document.getElementById("retGpRow").classList.toggle("hit", inGolden);
+  document.getElementById("retSlRow").classList.toggle("hit", hitSl && !isWaveRider);
+  document.getElementById("retSwingARow").classList.toggle("hit", hitSl && isWaveRider);
+
+  drawSvg(entryV, liveV, peakPct, retraceFrac);
+}
+
+function drawSvg(entryV, liveV, pkV, retraceFrac) {
+  const svg = document.getElementById("fibSvg");
+  const isBuy = (dir === "BUY");
+  const y0 = pctToY(0);
+  const y100 = pctToY(100);
+  const y127 = pctToY(127.2);
+  const y161 = pctToY(161.8);
+  const y200 = pctToY(200);
+  const y261 = pctToY(261.8);
+  const yEntry = pctToY(entryV);
+  const yPeak = pctToY(pkV);
+  const yLive = pctToY(liveV);
+
+  // Pullback levels from Peak B back to Swing A (0%)
+  const gpTopPct = pkV * (1 - 0.382);
+  const gpBotPct = pkV * (1 - 0.618);
+  const sl786Pct = pkV * (1 - 0.786);
+  const yGpTop = pctToY(gpTopPct);
+  const yGpBot = pctToY(gpBotPct);
+  const ySl786 = pctToY(sl786Pct);
+
+  const gpRectY = Math.min(yGpTop, yGpBot);
+  const gpRectH = Math.max(4, Math.abs(yGpBot - yGpTop));
+
+  const waveColor = isBuy ? "#10b981" : "#f43f5e";
+  const prevColor = "#64748b";
+
+  // Helper for horizontal extension line
+  function extLine(y, label, px, color, dash, bold) {
+    return `
+      <line x1="215" y1="${y.toFixed(1)}" x2="742" y2="${y.toFixed(1)}"
+            stroke="${color}" stroke-width="${bold ? 1.6 : 1}" stroke-dasharray="${dash}" opacity="${bold ? 0.95 : 0.65}" />
+      <rect x="612" y="${(y - 9).toFixed(1)}" width="130" height="18" rx="4" fill="#0b0f19" stroke="${color}" stroke-width="0.8" opacity="0.92"/>
+      <text x="618" y="${(y + 4).toFixed(1)}" fill="${color}" font-size="10.5" font-weight="${bold ? 800 : 600}" font-family="JetBrains Mono, monospace">${label} · ${px}</text>
+    `;
+  }
+
+  // Previous wave bracket (left side x=60..195)
+  const prevStartX = 65, swingAX = 215;
+  const entryX = 310;
+  const peakX = (liveV < pkV - 2) ? 440 : 515;
+  const liveX = (liveV < pkV - 2) ? 545 : 515;
+
+  let out = "";
+
+  // Subtle background zones
+  out += `<rect x="0" y="0" width="760" height="470" fill="#070b13"/>`;
+
+  // Divider between Previous Wave and New Wave
+  out += `<line x1="${swingAX}" y1="14" x2="${swingAX}" y2="454" stroke="rgba(255,255,255,0.12)" stroke-dasharray="4 4"/>`;
+  out += `<text x="115" y="22" fill="#94a3b8" font-size="11" font-weight="700" text-anchor="middle">PREVIOUS WAVE (100% Ruler)</text>`;
+  out += `<text x="415" y="22" fill="${waveColor}" font-size="11" font-weight="700" text-anchor="middle">NEW ${dir} WAVE (Forward Fib Ladder)</text>`;
+
+  // Golden Pocket shaded zone (Ruler #2)
+  if (pkV >= 35) {
+    out += `<rect x="280" y="${gpRectY.toFixed(1)}" width="320" height="${gpRectH.toFixed(1)}" fill="rgba(245,197,66,0.13)" stroke="rgba(245,197,66,0.45)" stroke-dasharray="3 3"/>`;
+    out += `<text x="288" y="${(gpRectY + gpRectH / 2 + 4).toFixed(1)}" fill="#f5c542" font-size="10.5" font-weight="700" font-family="JetBrains Mono, monospace">Golden Pocket (38.2%–61.8% pullback)</text>`;
+    // 78.6% SL line
+    out += `<line x1="250" y1="${ySl786.toFixed(1)}" x2="600" y2="${ySl786.toFixed(1)}" stroke="#f43f5e" stroke-width="1.4" stroke-dasharray="5 3"/>`;
+    out += `<text x="256" y="${(ySl786 - 4).toFixed(1)}" fill="#fb7185" font-size="10.5" font-weight="700" font-family="JetBrains Mono, monospace">F 78.6% SL Anchor (${fmtPx(sl786Pct)})</text>`;
+  }
+
+  // Swing A = 0% baseline
+  out += `<line x1="40" y1="${y0.toFixed(1)}" x2="742" y2="${y0.toFixed(1)}" stroke="#94a3b8" stroke-width="1.3"/>`;
+  out += `<rect x="612" y="${(y0 - 9).toFixed(1)}" width="130" height="18" rx="4" fill="#111827" stroke="#94a3b8" stroke-width="0.9"/>`;
+  out += `<text x="618" y="${(y0 + 4).toFixed(1)}" fill="#e5e7eb" font-size="10.5" font-weight="800" font-family="JetBrains Mono, monospace">Swing A 0% · ${fmtPx(0)}</text>`;
+
+  // Extension ladder lines
+  out += extLine(y100, "F 100%", fmtPx(100), "#38bdf8", "4 3", liveV >= 100 && liveV < 127.2);
+  out += extLine(y127, "F 127.2%", fmtPx(127.2), "#38bdf8", "4 3", liveV >= 127.2 && liveV < 161.8);
+  out += extLine(y161, "F 161.8%", fmtPx(161.8), "#f5c542", "5 2", liveV >= 161.8 && liveV < 200);
+  out += extLine(y200, "F 200%", fmtPx(200), "#a78bfa", "4 3", liveV >= 200 && liveV < 261.8);
+  out += extLine(y261, "F 261.8%", fmtPx(261.8), "#f43f5e", "4 3", liveV >= 261.8);
+
+  // Previous Wave measurement bracket (0% <-> 100%)
+  out += `<line x1="46" y1="${y0.toFixed(1)}" x2="46" y2="${y100.toFixed(1)}" stroke="#38bdf8" stroke-width="2"/>`;
+  out += `<line x1="40" y1="${y0.toFixed(1)}" x2="52" y2="${y0.toFixed(1)}" stroke="#38bdf8" stroke-width="2"/>`;
+  out += `<line x1="40" y1="${y100.toFixed(1)}" x2="52" y2="${y100.toFixed(1)}" stroke="#38bdf8" stroke-width="2"/>`;
+  const midBracketY = (y0 + y100) / 2;
+  out += `<rect x="10" y="${(midBracketY - 10).toFixed(1)}" width="74" height="20" rx="4" fill="#0f172a" stroke="#38bdf8"/>`;
+  out += `<text x="47" y="${(midBracketY + 4).toFixed(1)}" fill="#38bdf8" font-size="10.5" font-weight="800" text-anchor="middle">= 100% Size</text>`;
+
+  // Previous wave price path (going opposite to new wave into Swing A)
+  out += `<polyline points="${prevStartX},${y100.toFixed(1)} 115,${pctToY(68).toFixed(1)} 148,${pctToY(78).toFixed(1)} ${swingAX},${y0.toFixed(1)}"
+            fill="none" stroke="${prevColor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  out += `<circle cx="${prevStartX}" cy="${y100.toFixed(1)}" r="4.5" fill="${prevColor}"/>`;
+
+  // Swing A marker
+  out += `<circle cx="${swingAX}" cy="${y0.toFixed(1)}" r="6" fill="#fff" stroke="${waveColor}" stroke-width="2.5"/>`;
+  out += `<text x="${swingAX}" y="${(isBuy ? y0 + 18 : y0 - 11).toFixed(1)}" fill="#fff" font-size="11" font-weight="800" text-anchor="middle">Swing A (0%)</text>`;
+
+  // New wave path: Swing A -> Flip Entry -> Peak B -> Live Price
+  let pts = `${swingAX},${y0.toFixed(1)} ${entryX},${yEntry.toFixed(1)}`;
+  if (pkV > entryV + 1) pts += ` ${peakX},${yPeak.toFixed(1)}`;
+  if (liveV < pkV - 1) pts += ` ${liveX},${yLive.toFixed(1)}`;
+
+  out += `<polyline points="${pts}" fill="none" stroke="${waveColor}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+  // Flip Entry marker
+  const entryDotColor = entryV >= 161.8 ? "#f43f5e" : (entryV >= 50 ? "#f59e0b" : "#10b981");
+  out += `<circle cx="${entryX}" cy="${yEntry.toFixed(1)}" r="7" fill="${entryDotColor}" stroke="#fff" stroke-width="2"/>`;
+  out += `<rect x="${entryX - 58}" y="${(yEntry - 28).toFixed(1)}" width="116" height="20" rx="5" fill="#0b0f19" stroke="${entryDotColor}" stroke-width="1.2"/>`;
+  out += `<text x="${entryX}" y="${(yEntry - 14).toFixed(1)}" fill="${entryDotColor}" font-size="10.5" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">FLIP ENTRY ${entryV}%</text>`;
+
+  // Peak B marker (if ahead of entry)
+  if (pkV > entryV + 3) {
+    out += `<circle cx="${peakX}" cy="${yPeak.toFixed(1)}" r="5" fill="#f5c542" stroke="#0b0f19" stroke-width="1.5"/>`;
+    out += `<text x="${peakX}" y="${(isBuy ? yPeak - 10 : yPeak + 16).toFixed(1)}" fill="#f5c542" font-size="10.5" font-weight="800" text-anchor="middle">Peak B (${pkV}%)</text>`;
+  }
+
+  // Live price dot (if moved away from entry)
+  if (Math.abs(liveV - entryV) > 2 || liveV < pkV - 1) {
+    out += `<circle cx="${liveX}" cy="${yLive.toFixed(1)}" r="7" fill="#fff" stroke="${waveColor}" stroke-width="2.5"/>`;
+    out += `<rect x="${liveX - 44}" y="${(yLive + 11).toFixed(1)}" width="88" height="18" rx="4" fill="${waveColor}"/>`;
+    out += `<text x="${liveX}" y="${(yLive + 23).toFixed(1)}" fill="#071018" font-size="10.5" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">NOW ${liveV}%</text>`;
+  }
+
+  svg.innerHTML = out;
+}
+
+render();
+</script>
+</body>
+</html>
