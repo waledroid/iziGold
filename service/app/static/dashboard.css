@@ -1397,6 +1397,20 @@ tr:hover td {
   border-color: rgba(255, 255, 255, 0.16);
   background: rgba(15, 23, 42, 0.85);
 }
+.trade-group-card.trade-day-break {
+  margin-top: 44px;
+}
+tr.trade-day-gap-row,
+tr.trade-day-gap-row:hover {
+  background: transparent !important;
+  pointer-events: none;
+}
+tr.trade-day-gap-row td {
+  height: 38px;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+}
 .trade-group-card.is-buy {
   border-left: 3px solid #10b981;
 }

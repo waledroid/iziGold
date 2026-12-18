@@ -236,3 +236,20 @@ def test_vocabs_page_serves_and_navs_link_it(client):
     # every page's nav offers the vocabs page
     for page in ("/", "/onboarding"):
         assert 'href="/vocabs"' in client.get(page).text, page
+
+
+def test_trade_history_day_separation_webapp_and_miniapp(client):
+    """Verify multi-day trade history adds a 1-item-tall vertical gap between days on Webapp & Mini-App."""
+    dash_css = client.get("/static/dashboard.css").text
+    dash_js = client.get("/static/dashboard.js").text
+    mini_html = client.get("/static/miniapp.html").text
+
+    assert ".trade-group-card.trade-day-break" in dash_css
+    assert "tr.trade-day-gap-row" in dash_css
+    assert "function _tradeDayKey(" in dash_js
+    assert "trade-day-break" in dash_js
+    assert "trade-day-gap-row" in dash_js
+
+    assert ".deal-card.deal-day-break" in mini_html
+    assert ".deal-card.deal-day-break.deal-log-card" in mini_html
+    assert 'deal-day-break' in mini_html

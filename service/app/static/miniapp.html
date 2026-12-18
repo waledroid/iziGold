@@ -863,6 +863,12 @@ body {
   flex-direction: column;
   gap: 6px;
 }
+.deal-card.deal-day-break {
+  margin-top: 76px;
+}
+.deal-card.deal-day-break.deal-log-card {
+  margin-top: 56px;
+}
 .deal-head {
   display: flex;
   justify-content: space-between;
@@ -2440,9 +2446,13 @@ body {
         if (!feed.children.length) feed.innerHTML = '<div class="flat-state" style="padding: 30px 0;">Empty</div>';
         return;
       }
+      var prevEvDay = "";
       _cachedEvents.forEach(function (ev) {
+        var evDay = ev.day || (ev.ts ? new Date(ev.ts * 1000).toISOString().slice(0, 10) : "");
+        var isDayBreak = Boolean(prevEvDay && evDay && evDay !== prevEvDay);
+        if (evDay) prevEvDay = evDay;
         var card = document.createElement("div");
-        card.className = "deal-card";
+        card.className = "deal-card deal-log-card" + (isDayBreak ? " deal-day-break" : "");
         var dir = (ev.direction || "").toUpperCase();
         var dirCls = dir === "BUY" ? "buy" : "sell";
         var pl = isNumeric(ev.profit) ? ev.profit : 0;
@@ -2471,9 +2481,13 @@ body {
       return;
     }
 
+    var prevDealDay = "";
     _cachedDeals.forEach(function (d, idx) {
+      var dealDay = d.day || ((d.close_ts || d.open_ts) ? new Date((d.close_ts || d.open_ts) * 1000).toISOString().slice(0, 10) : "");
+      var isDayBreak = Boolean(prevDealDay && dealDay && dealDay !== prevDealDay);
+      if (dealDay) prevDealDay = dealDay;
       var card = document.createElement("div");
-      card.className = "deal-card";
+      card.className = "deal-card" + (isDayBreak ? " deal-day-break" : "");
       card.onclick = function () { focusDealOnChart(idx); };
       var dir = (d.direction || "").toUpperCase();
       var dirCls = dir === "BUY" ? "buy" : "sell";

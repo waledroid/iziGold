@@ -2445,6 +2445,13 @@ function groupTrades(rawTrades){
   return campaigns;
 }
 
+function _tradeDayKey(ts){
+  if(!ts) return '';
+  const d = new Date(ts * 1000);
+  if(Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function renderTradesTable(trades){
   const wrapGrouped = $('tradesGroupedContainer');
   const tblFlat = $('tr');
@@ -2472,7 +2479,11 @@ function renderTradesTable(trades){
       return;
     }
 
+    let prevGroupDay = '';
     const html = groups.map(c => {
+      const groupDay = _tradeDayKey(c.endTs || c.startTs);
+      const isDayBreak = Boolean(prevGroupDay && groupDay && groupDay !== prevGroupDay);
+      if (groupDay) prevGroupDay = groupDay;
       const isExpanded = _expandedTradeGroups.has(c.id);
       const isBuy = (c.direction || '').toUpperCase() === 'BUY';
       const sideChip = isBuy
@@ -2564,7 +2575,7 @@ function renderTradesTable(trades){
         ? `<div style="padding:6px 12px;font-size:11px;color:var(--gold-primary);background:rgba(245,158,11,0.06);border-top:1px solid rgba(245,158,11,0.12);display:flex;align-items:center;gap:6px;"><span>⏳</span><span>Position active — riding HalfTrend wave</span></div>`
         : '';
 
-      return `<div class="trade-group-card ${isBuy ? 'is-buy' : 'is-sell'} ${isExpanded ? 'expanded' : ''}" id="trade_group_${c.id}">`+
+      return `<div class="trade-group-card ${isBuy ? 'is-buy' : 'is-sell'} ${isExpanded ? 'expanded' : ''}${isDayBreak ? ' trade-day-break' : ''}" id="trade_group_${c.id}">`+
         `<div class="trade-group-header" onclick="toggleTradeGroup('${c.id}')">`+
           `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">`+
             `<span class="trade-group-chevron" id="chev_${c.id}">${isExpanded ? '▼' : '▶'}</span>`+
@@ -2600,15 +2611,21 @@ function renderTradesTable(trades){
     if (tblFlat) tblFlat.style.display = 'table';
 
     const flatTrades = trades.slice(0, 50);
+    let prevFlatDay = '';
     tblFlat.innerHTML = '<thead><tr><th>📍</th><th>Date</th><th>Time</th><th>Event</th><th>Lane</th><th>Side</th><th>Fill</th><th>PnL</th><th>Reason</th><th>MTF</th><th>E200</th><th>Screen</th></tr></thead><tbody>'+
       flatTrades.map(t=>{
+        const flatDay = _tradeDayKey(t.ts);
+        const dayGapRow = (prevFlatDay && flatDay && flatDay !== prevFlatDay)
+          ? '<tr class="trade-day-gap-row" aria-hidden="true"><td colspan="12"></td></tr>'
+          : '';
+        if (flatDay) prevFlatDay = flatDay;
         const d = t.ts ? new Date(t.ts * 1000) : null;
         const dateStr = d ? d.toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}) : '—';
         const timeStr = d ? d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}) : '—';
         const pl=t.event==='close'?`<span class="${t.profit>=0?'pos':'neg'} mono" style="font-weight:700;">${t.profit>=0?'+':''}$${fmt(t.profit)}</span>`:'';
         const evBadge = t.event==='open'?'chip-pos':(t.event==='close'?'chip-gold':'chip-muted');
         const dirBadge = t.direction==='BUY'?'chip-pos':(t.direction==='SELL'?'chip-neg':'chip-muted');
-        return `<tr><td><button class="btn-sm" onclick="zoomToTrade(${Number(t.ts)})" title="Locate">📍</button></td>`+
+        return `${dayGapRow}<tr><td><button class="btn-sm" onclick="zoomToTrade(${Number(t.ts)})" title="Locate">📍</button></td>`+
           `<td class="mono" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${dateStr}</td>`+
           `<td class="mono" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${timeStr}</td>`+
           `<td><span class="chip ${evBadge}">${esc(t.event)}</span></td><td><b>${esc(t.strategy_id||'—')}</b></td><td><span class="chip ${dirBadge}">${esc(t.direction||'—')}</span></td>`+
