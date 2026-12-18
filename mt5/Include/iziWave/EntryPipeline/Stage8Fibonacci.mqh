@@ -510,15 +510,14 @@ public:
       return isBuy ? (levelPx > entryPx) : (levelPx < entryPx);
      }
 
-   // B4a. Single Source of Truth: Regime-Aware Structural Fib Shelf Stop
-   //      Every trigger level MUST be strictly ahead of oldestOpenPx (entry price),
-   //      so entering already past 100%/127.2% waits for the NEXT Fib milestone ahead!
-   //      - chop_defense  : next Fib level ahead (100% or 127.2%) -> BE (fallback +0.50 ATR)
-   //      - hybrid_runner : 100% -> BE, 127.2% -> 100%, 161.8% -> 127.2%, 200% -> 161.8%, 261.8% -> 200%
-   //      - wave_rider    : 127.2% -> BE, 161.8% -> 127.2%, 200% -> 161.8%, 261.8% -> 200%
+   // B4a. Single Source of Truth: Regime-Aware Structural Fib Shelf Stop (Matches Original Design)
+   //      - chop_defense  : Early BE lock on next Fib level ahead (+0.50 ATR / 100% / 127.2%)
+   //      - wave_rider    : Base runner keeps its original broker SL untouched (no BE/shelf trail)
+   //      - hybrid_runner : Base runner keeps its original broker SL until pyramid adds are harvested
+   //                        (bankerDone == true); post-harvest runner trails behind cleared Fib shelves
    bool ComputeFibShelfStop(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
                             double totalAdv, string activeRegime, const SFibState &f,
-                            double &outTargetSl, string &outReason) const
+                            double &outTargetSl, string &outReason, bool bankerDone = false) const
      {
       outTargetSl = 0.0;
       outReason   = "";
@@ -542,16 +541,23 @@ public:
          return false;
         }
 
-      // Shared top shelves for both wave_rider & hybrid_runner:
-      // Each trigger level must lie ahead of entry; lock prior shelf if ahead of BE, else lock BE.
+      // Wave-Rider keeps the base runner's original broker SL untouched (original design)
+      if(activeRegime == "wave_rider")
+         return false;
+
+      // Hybrid-Runner keeps the base runner's original broker SL untouched until pyramid adds
+      // have been harvested (bankerDone == true); only the post-harvest free runner trails shelves.
+      if(!bankerDone)
+         return false;
+
       if(IsLevelAheadOfEntry(isBuy, f.ext2618, oldestOpenPx) &&
          (isBuy ? (currentPx >= f.ext2618 + 0.15 * atrVal) : (currentPx <= f.ext2618 - 0.15 * atrVal)))
         {
          bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext2000, oldestOpenPx);
          outTargetSl = shelfInProfit ? f.ext2000 : oldestOpenPx;
          outReason   = shelfInProfit
-                       ? StringFormat("Fib Trade [%s] shelf SL -> 200%% (%.2f)", activeRegime, f.ext2000)
-                       : StringFormat("Fib Trade [%s] cleared 261.8%% -> lock BE", activeRegime);
+                       ? StringFormat("Fib Trade [hybrid_runner] post-harvest shelf SL -> 200%% (%.2f)", f.ext2000)
+                       : "Fib Trade [hybrid_runner] post-harvest cleared 261.8% -> lock BE";
          return true;
         }
       if(IsLevelAheadOfEntry(isBuy, f.ext2000, oldestOpenPx) &&
@@ -560,8 +566,8 @@ public:
          bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx);
          outTargetSl = shelfInProfit ? f.ext1618 : oldestOpenPx;
          outReason   = shelfInProfit
-                       ? StringFormat("Fib Trade [%s] shelf SL -> 161.8%% (%.2f)", activeRegime, f.ext1618)
-                       : StringFormat("Fib Trade [%s] cleared 200%% -> lock BE", activeRegime);
+                       ? StringFormat("Fib Trade [hybrid_runner] post-harvest shelf SL -> 161.8%% (%.2f)", f.ext1618)
+                       : "Fib Trade [hybrid_runner] post-harvest cleared 200% -> lock BE";
          return true;
         }
       if(IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx) &&
@@ -570,46 +576,14 @@ public:
          bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx);
          outTargetSl = shelfInProfit ? f.ext1272 : oldestOpenPx;
          outReason   = shelfInProfit
-                       ? StringFormat("Fib Trade [%s] shelf SL -> 127.2%% (%.2f)", activeRegime, f.ext1272)
-                       : StringFormat("Fib Trade [%s] cleared 161.8%% -> lock BE", activeRegime);
-         return true;
-        }
-
-      if(activeRegime == "wave_rider")
-        {
-         // Wave-Rider waits for 127.2% ahead of entry before locking BE (never choked at 100%)
-         if(IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx) &&
-            (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal) : (currentPx <= f.ext1272 - 0.15 * atrVal)))
-           {
-            outTargetSl = oldestOpenPx;
-            outReason   = "Fib Trade [wave_rider] cleared 127.2% -> lock BE";
-            return true;
-           }
-         return false;
-        }
-
-      // hybrid_runner: 127.2% ahead -> lock 100% (if ahead of BE, else BE); 100% ahead -> lock BE
-      if(IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx) &&
-         (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal) : (currentPx <= f.ext1272 - 0.15 * atrVal)))
-        {
-         bool ext100InProfit = IsLevelAheadOfEntry(isBuy, f.ext1000, oldestOpenPx);
-         outTargetSl = ext100InProfit ? f.ext1000 : oldestOpenPx;
-         outReason   = ext100InProfit
-                       ? StringFormat("Fib Trade [hybrid_runner] shelf SL -> 100%% (%.2f)", f.ext1000)
-                       : "Fib Trade [hybrid_runner] cleared 127.2% -> lock BE";
-         return true;
-        }
-      if(IsLevelAheadOfEntry(isBuy, f.ext1000, oldestOpenPx) &&
-         (isBuy ? (currentPx >= f.ext1000 + 0.15 * atrVal) : (currentPx <= f.ext1000 - 0.15 * atrVal)))
-        {
-         outTargetSl = oldestOpenPx;
-         outReason   = "Fib Trade [hybrid_runner] cleared 100% -> lock BE";
+                       ? StringFormat("Fib Trade [hybrid_runner] post-harvest shelf SL -> 127.2%% (%.2f)", f.ext1272)
+                       : "Fib Trade [hybrid_runner] post-harvest cleared 161.8% -> lock BE";
          return true;
         }
       return false;
      }
 
-   // B4b. Distinct 3-Regime Fib Take-Profit, Banker Harvest & Structural SL Ratchet
+   // B4b. Distinct 3-Regime Fib Take-Profit, Banker Harvest & Post-Harvest Runner Trail
    //      Extension peak watcher ALWAYS evaluates before SL ratchet return so
    //      161.8% -> 200% -> 261.8% peak tracking is never starved above 161.8%!
    int EvaluateFibTradeExit(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
@@ -648,15 +622,16 @@ public:
                return FIB_ACTION_CLOSE_ALL;
               }
            }
-         if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f, outTargetSl, outReason))
+         if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f,
+                                outTargetSl, outReason, bankerDone))
             return FIB_ACTION_TIGHTEN_SL;
          return FIB_ACTION_NONE;
         }
 
-      // --- REGIME 2: WAVE_RIDER (Pure Trend Runner: watcher ALWAYS runs first, then shelf SL) ---
+      // --- REGIME 2: WAVE_RIDER (Pure Trend Runner: original broker SL untouched,
+      //     exits on 161.8% -> 200% -> 261.8% extension rejection or 38.2% giveback) ---
       if(activeRegime == "wave_rider")
         {
-         // Always evaluate 161.8% -> 200% -> 261.8% peak watcher FIRST so ratchet never starves it!
          string wrReason = "";
          if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
                                   fibArmedKey, fibPeakKey, wrReason))
@@ -664,12 +639,10 @@ public:
             outReason = "[wave_rider] " + wrReason;
             return FIB_ACTION_CLOSE_ALL;
            }
-         if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f, outTargetSl, outReason))
-            return FIB_ACTION_TIGHTEN_SL;
          return FIB_ACTION_NONE;
         }
 
-      // --- REGIME 3: HYBRID_RUNNER (Banker Harvest adds -> Extension Watcher -> Shelf SL) ---
+      // --- REGIME 3: HYBRID_RUNNER (Banker Harvest adds -> Extension Watcher -> Post-Harvest Shelf SL) ---
       if(!bankerDone && openCount > 1 && totalAdv >= 0.75 * atrVal)
         {
          bool harvest127Cluster = (f.ext1272 > 0.0 && f.ext1272Cluster >= 2) &&
@@ -692,7 +665,7 @@ public:
            }
         }
 
-      // Always evaluate 161.8% -> 200% -> 261.8% peak watcher BEFORE shelf SL ratchet return!
+      // Always evaluate 161.8% -> 200% -> 261.8% peak watcher BEFORE post-harvest shelf SL!
       string hyReason = "";
       if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
                                fibArmedKey, fibPeakKey, hyReason))
@@ -700,7 +673,8 @@ public:
          outReason = "[hybrid_runner] " + hyReason;
          return FIB_ACTION_CLOSE_ALL;
         }
-      if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f, outTargetSl, outReason))
+      if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f,
+                             outTargetSl, outReason, bankerDone))
          return FIB_ACTION_TIGHTEN_SL;
       return FIB_ACTION_NONE;
      }

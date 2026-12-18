@@ -341,11 +341,13 @@ public:
            }
          else if(m_pipeline.m_stage8.UseExtExit161())
            {
-            if(GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) < 0.5 &&
+            // Match original design: only early BE-lock on 127.2% cluster in chop_defense
+            if(m_activeRegime == "chop_defense" &&
+               GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) < 0.5 &&
                m_pipeline.m_stage8.ShouldLockBeAt127(fs, isBuy, currentPx, atrVal, basketPnl))
               {
                m_trades.LockRunnerAtBreakeven();
-               PrintFormat("ExitManager: 🛡️ [Stage8Fib] Confluent 127.2%% Cluster *%d reached — runner SL locked at BE",
+               PrintFormat("ExitManager: 🛡️ [Stage8Fib] Confluent 127.2%% Cluster *%d reached — chop runner SL locked at BE",
                            fs.ext1272Cluster);
               }
             string fibExitReason = "";
@@ -396,11 +398,12 @@ public:
                                  m_pipeline.m_stage8.UseFibTp() && m_fibEngine.State().valid);
          if(fibShelfTrailOn)
            {
-            double totalAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
+            double totalAdv   = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
+            bool   bankerDone = (GlobalVariableGet(m_trades.BankerHarvestedKeyPub()) >= 0.5);
             double shelfSl = 0.0; string shelfLbl = "";
             if(m_pipeline.m_stage8.ComputeFibShelfStop(
                   isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, m_activeRegime, m_fibEngine.State(),
-                  shelfSl, shelfLbl) && shelfSl > 0.0)
+                  shelfSl, shelfLbl, bankerDone) && shelfSl > 0.0)
               {
                string shDet = "";
                if(m_trades.TightenStopsToPrice(shelfSl, shDet))

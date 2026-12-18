@@ -498,17 +498,21 @@ def test_fib_engine_daily_ops_hardening_and_tg_command(client):
     shared_js = (ROOT / "service" / "app" / "static" / "chart_shared.js").read_text(encoding="utf-8")
     reports_html = (ROOT / "service" / "app" / "static" / "reports.html").read_text(encoding="utf-8")
 
-    # 1. Watcher runs BEFORE SL shelf ratchet in both wave_rider and hybrid_runner,
-    #    every Fib shelf requires trigger level strictly ahead of entry (no 1s instant BE),
-    #    and RegimeManager uses anti-flap hysteresis (161.8% up / 145% hold; 78.6% up / 65% hold)
+    # 1. Matches original base-runner SL design:
+    #    - wave_rider keeps original broker SL untouched (EvaluateExtensionExit only, no ComputeFibShelfStop)
+    #    - hybrid_runner evaluates EvaluateExtensionExit BEFORE post-harvest ComputeFibShelfStop (gated by bankerDone)
+    #    - every Fib shelf requires trigger level strictly ahead of entry (IsLevelAheadOfEntry)
+    #    - RegimeManager uses anti-flap hysteresis (161.8% up / 145% hold; 78.6% up / 65% hold)
     exit_fn = stage8.split("int EvaluateFibTradeExit(", 1)[1]
     wr_block = exit_fn.split('if(activeRegime == "wave_rider")', 1)[1].split("// --- REGIME 3:", 1)[0]
-    assert wr_block.index("EvaluateExtensionExit(") < wr_block.index("ComputeFibShelfStop(")
+    assert "EvaluateExtensionExit(" in wr_block
+    assert "ComputeFibShelfStop(" not in wr_block
     hy_block = exit_fn.split("// --- REGIME 3:", 1)[1]
     assert hy_block.index("EvaluateExtensionExit(") < hy_block.index("ComputeFibShelfStop(")
     assert "static bool IsLevelAheadOfEntry(" in stage8
     assert "IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx)" in stage8
     assert "IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx)" in stage8
+    assert "if(!bankerDone)" in stage8
     assert "ComputeFibShelfStop(" in exit_src
     reg_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "RegimeManager.mqh").read_text(encoding="utf-8")
     assert "m_activeRegime == m_ruleExhausted && fibExt >= 1.45" in reg_src

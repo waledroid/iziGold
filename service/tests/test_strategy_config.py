@@ -495,12 +495,14 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "effH1MinProfitPx = (hasH1Conf ? 0.40 : 0.65) * initRH1;" in exit_mgr
 
     # 5. Unified single-source Fib Shelf Trail deferring legacy ATR trail
+    #    (Matches original design: base runner SL untouched in wave_rider & pre-harvest hybrid_runner)
     assert "[FibShelfTrail]" in exit_mgr
     assert "ComputeFibShelfStop(" in exit_mgr
     stage8_src = (inc / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
     assert "bool ComputeFibShelfStop(" in stage8_src
-    assert "shelf SL -> 161.8%%" in stage8_src
-    assert "cleared 100% -> lock BE" in stage8_src
+    assert 'if(activeRegime == "wave_rider")\n         return false;' in stage8_src
+    assert "if(!bankerDone)\n         return false;" in stage8_src
+    assert "post-harvest shelf SL -> 161.8%%" in stage8_src
 
     # Safety rails remain strictly non-Fib
     assert "CFibEngineModule" not in risk_src
