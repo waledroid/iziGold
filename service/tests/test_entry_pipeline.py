@@ -154,17 +154,16 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r_wr.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
     assert r_wr.json()["pipeline"]["stage4_secondary_reentry"]["same_wave"]["triggers"]["sr_bounce"] is False
 
-    r_cd = client.put("/api/entry-pipeline", json={"preset": "chop_defense"}, headers=hdrs)
-    assert r_cd.status_code == 200
-    assert r_cd.json()["active_preset"] == "chop_defense"
-    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
-    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
-    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is False
-    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is True
-    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["bar_close_only"] is True
-    assert r_cd.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["wide_1_5_atr"] is False
+    r_hr = client.put("/api/entry-pipeline", json={"preset": "hybrid_runner"}, headers=hdrs)
+    assert r_hr.status_code == 200
+    assert r_hr.json()["active_preset"] == "hybrid_runner"
+    assert r_hr.json()["pipeline"]["stage5_pyramid_adds"]["enabled"] is True
+    assert r_hr.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
+    assert r_hr.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
+    assert r_hr.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
 
-    # Unknown preset rejected with 400
+    # Retired chop_defense and unknown presets rejected with 400
+    assert client.put("/api/entry-pipeline", json={"preset": "chop_defense"}, headers=hdrs).status_code == 400
     assert client.put("/api/entry-pipeline", json={"preset": "bogus"}, headers=hdrs).status_code == 400
 
     # Safety-locked node rejected with 400
@@ -248,9 +247,9 @@ def test_telegram_pipeline_command_and_no_channel_mirror(client):
     )
     assert "Validation failed" in refused
 
-    # Presets in Telegram
+    # Presets in Telegram (simplified 2-regime architecture: hybrid_runner + wave_rider)
     plist = handle_command("/pipeline test_secret_pw preset", client.app)
-    assert "wave_rider" in plist and "hybrid_runner" in plist and "chop_defense" in plist
+    assert "wave_rider" in plist and "hybrid_runner" in plist and "chop_defense" not in plist
 
     papply = handle_command("/pipeline test_secret_pw preset wave_rider", client.app)
     assert "Applied preset 'wave_rider'" in papply
@@ -288,8 +287,9 @@ def test_regimes_json_schema_hot_reload_and_heartbeat(client):
     r = client.get("/api/regimes", headers=hdrs)
     assert r.status_code == 200
     assert r.json()["auto_regime"] is True
-    assert "CHOP=chop_defense" in r.json()["regime_auto_rules"]
+    assert "CHOP=hybrid_runner" in r.json()["regime_auto_rules"]
     assert "hybrid_runner:" in r.json()["regime_profiles"]
+    assert "chop_defense:" not in r.json()["regime_profiles"]
 
     # Add a custom 4th modular regime via PUT /api/regimes and toggle auto_regime=true
     cfg = copy.deepcopy(r.json()["regimes_config"])
@@ -463,7 +463,7 @@ def test_mql5_stage8_fibonacci_wiring():
     assert "w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50" in dec_src
     assert "wGp.vpEnergy != VP_ENERGY_LOW" in dec_src
     assert "bar1AfterPeak" in fib_mod
-    assert "ShouldLockBeAt127(" in exit_src
+    assert "ComputeFibShelfStop(" in exit_src
     assert "EvaluateExtensionExit(" in exit_src
     assert "EvaluateFibTradeExit(" in exit_src
     assert "TightenStopsToPrice(" in exit_src
@@ -498,17 +498,18 @@ def test_fib_engine_daily_ops_hardening_and_tg_command(client):
     shared_js = (ROOT / "service" / "app" / "static" / "chart_shared.js").read_text(encoding="utf-8")
     reports_html = (ROOT / "service" / "app" / "static" / "reports.html").read_text(encoding="utf-8")
 
-    # 1. Matches original base-runner SL design:
+    # 1. Matches clean 2-regime base-runner SL design:
     #    - wave_rider keeps original broker SL untouched (EvaluateExtensionExit only, no ComputeFibShelfStop)
     #    - hybrid_runner evaluates EvaluateExtensionExit BEFORE post-harvest ComputeFibShelfStop (gated by bankerDone)
     #    - every Fib shelf requires trigger level strictly ahead of entry (IsLevelAheadOfEntry)
-    #    - RegimeManager uses anti-flap hysteresis (161.8% up / 145% hold; 78.6% up / 65% hold)
+    #    - RegimeManager uses single clean 161.8% up / 145% hold hysteresis (no chop_defense regime)
     exit_fn = stage8.split("int EvaluateFibTradeExit(", 1)[1]
-    wr_block = exit_fn.split('if(activeRegime == "wave_rider")', 1)[1].split("// --- REGIME 3:", 1)[0]
+    wr_block = exit_fn.split('if(activeRegime == "wave_rider")', 1)[1].split("// --- REGIME 2:", 1)[0]
     assert "EvaluateExtensionExit(" in wr_block
     assert "ComputeFibShelfStop(" not in wr_block
-    hy_block = exit_fn.split("// --- REGIME 3:", 1)[1]
+    hy_block = exit_fn.split("// --- REGIME 2:", 1)[1]
     assert hy_block.index("EvaluateExtensionExit(") < hy_block.index("ComputeFibShelfStop(")
+    assert "chop_defense" not in stage8
     assert "static bool IsLevelAheadOfEntry(" in stage8
     assert "IsLevelAheadOfEntry(isBuy, f.ext2000, oldestOpenPx)" in stage8
     assert "IsLevelAheadOfEntry(isBuy, f.ext2618, oldestOpenPx)" in stage8
@@ -517,7 +518,7 @@ def test_fib_engine_daily_ops_hardening_and_tg_command(client):
     assert "ComputeFibShelfStop(" in exit_src
     reg_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "RegimeManager.mqh").read_text(encoding="utf-8")
     assert "m_activeRegime == m_ruleExhausted && fibExt >= 1.45" in reg_src
-    assert "(m_activeRegime == m_ruleTrend || m_activeRegime == m_ruleImpulse) && fibExt >= 0.65" in reg_src
+    assert '"chop_defense"' not in reg_src
 
     # 2. Per-wave ruler lock
     assert "m_rulerLocked" in fib_mod and "wave.atrAtStart" in fib_mod

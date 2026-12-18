@@ -447,7 +447,7 @@ void SyncPipelineToComponents(bool renderVisuals)
       g_entryPipeline.m_stage6.UseWaveAtrCap(),
       g_entryPipeline.m_stage6.SrWallM15Extended(),
       g_entryPipeline.m_stage5.AllowAdd2(),
-      (g_regimeMgr.ActiveRegime() == "chop_defense"),
+      false,
       g_regimeMgr.ActiveRegime());
    SyncLiveVpState(g_trades.BasketDirection());
    g_uiSink.SetVolumeProfileDraw(ShowVolumeProfile);

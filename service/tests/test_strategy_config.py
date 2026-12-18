@@ -317,19 +317,20 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
     assert "m_waveInfo.OriginPrice()" in exit_mgr
     assert "g_exitMgr.SetSrM15WaveMinAtr(" in ea
     assert "g_ui.LastSrM15WaveMinAtr()" in ea
-    # Distinct 3-regime M15 S/R wall thresholds:
-    # chop_defense (1.00 wave / 0.50 entry / 1.25 fallback / 0.25-0.20 retrace),
-    # hybrid_runner (2.00 wave / 1.00 entry / 2.50 fallback / 0.40-0.35 retrace),
-    # wave_rider (3.00 wave / 1.50 entry / 3.50 fallback / 0.50-0.45 retrace).
+    # Clean 2-regime + chop-adaptive Hybrid Runner M15 S/R wall thresholds:
+    # hybrid_runner choppy wave (1.00 wave / 0.50 entry / 1.25 fallback / 0.25-0.20 retrace),
+    # hybrid_runner normal breakout (2.00 wave / 1.00 entry / 2.50 fallback / 0.40-0.35 retrace),
+    # wave_rider extended trend (3.00 wave / 1.50 entry / 3.50 fallback / 0.50-0.45 retrace).
     assert 'bool isWaveRider = (m_activeRegime == "wave_rider");' in exit_mgr
-    assert "m_chopDefense ? 1.00 : (isWaveRider ? 3.00 : m_srM15WaveMinAtr)" in exit_mgr
-    assert "m_chopDefense ? 0.50 : (isWaveRider ? 1.50 : 1.00)" in exit_mgr
-    assert "double effH1MinProfitAtr = m_chopDefense ? 0.50 : 0.75;" in exit_mgr
-    assert "m_chopDefense ? 1.25 : (isWaveRider ? 3.50 : m_srM15ExtMinAtr)" in exit_mgr
-    assert "m_chopDefense ? 0.25 : (isWaveRider ? 0.50 : 0.40)" in exit_mgr
-    assert "m_chopDefense ? 0.20 : (isWaveRider ? 0.45 : 0.35)" in exit_mgr
+    assert "bool chopAdapt   = (!isWaveRider && isChopWave);" in exit_mgr
+    assert "chopAdapt ? 1.00 : (isWaveRider ? 3.00 : m_srM15WaveMinAtr)" in exit_mgr
+    assert "chopAdapt ? 0.50 : (isWaveRider ? 1.50 : 1.00)" in exit_mgr
+    assert "double effH1MinProfitAtr = chopAdaptH1 ? 0.50 : 0.75;" in exit_mgr
+    assert "chopAdapt ? 1.25 : (isWaveRider ? 3.50 : m_srM15ExtMinAtr)" in exit_mgr
+    assert "chopAdapt ? 0.25 : (isWaveRider ? 0.50 : 0.40)" in exit_mgr
+    assert "chopAdapt ? 0.20 : (isWaveRider ? 0.45 : 0.35)" in exit_mgr
     assert 'm15ExitReason = "[" + m_activeRegime + "] " + m15ExitReason;' in exit_mgr
-    assert '(g_regimeMgr.ActiveRegime() == "chop_defense")' in ea
+    assert "chop_defense" not in ea
     # Cold-start guard in CheckContinuousEntry preserves armed S/R breakout re-entries across MT5 restarts,
     # FlattenBeforeBreak skips 24/7 BTCUSD, and sole-remaining chart reclaims ownership instead of 0-chart suicide.
     assert "if(!g_startupSynced || g_lastBar == 0) return;" in ea
@@ -345,7 +346,7 @@ def test_wave_m15_wall_threshold_is_wired_end_to_end():
     assert "alreadyPastFar" in exit_ride
     assert "totalAdv >= 0.85 * atr_value" in exit_ride
     reg_mgr = (inc / "Modules" / "RegimeManager.mqh").read_text(encoding="utf-8")
-    assert "bool strongBreakout" in reg_mgr
+    assert "m_ruleExhausted" in reg_mgr and '"chop_defense"' not in reg_mgr
     assert "WAVE_CAT_EXHAUSTED" in pyr_mgr and "WAVE_CAT_CHOP" in pyr_mgr
     # Tapered 0.03 + 0.04@+0.75 + 0.03@+1.25 = 0.10 pyramid & profit-only VP LOW peel
     pyr_mod = (inc / "Modules" / "PyramidModule.mqh").read_text(encoding="utf-8")
@@ -472,11 +473,11 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     exit_ride = (inc / "Modules" / "ExitRideModule.mqh").read_text(encoding="utf-8")
     risk_src = (inc / "RiskManager.mqh").read_text(encoding="utf-8")
 
-    # 1. Fib Auto-Regime
+    # 1. Clean 2-Regime Fib Auto-Regime (hybrid_runner default, wave_rider >= 161.8% / hold >= 145%)
     assert "g_regimeMgr.Configure(&g_trades, &g_entryPipeline, &g_fibEngine);" in ea_src
     assert "if(fibRegimeOn)" in reg_mgr
     assert "if(fibExt >= 1.618)" in reg_mgr
-    assert "if(fibExt >= 0.786)" in reg_mgr
+    assert "m_activeRegime == m_ruleExhausted && fibExt >= 1.45" in reg_mgr
     assert "EVT_FIB_ZONE_CHANGED || evt.type == EVT_FIB_EXT_REACHED" in reg_mgr
 
     # 2. Fib Invalidation & WAITING_BREAK expiry

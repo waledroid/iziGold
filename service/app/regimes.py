@@ -37,11 +37,11 @@ VALID_AUTO_RULE_KEYS: frozenset[str] = frozenset({
 
 DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
     "wave_rider": {
-        "label": "Wave-Rider (Clean Single-Leg Runner)",
+        "label": "Wave-Rider (Extended Trend Runner)",
         "description": (
-            "Ride HalfTrend waves on 0.03 base only (no pyramid adds) with full-basket "
-            "H4/H1 & wave-origin M15 S/R wall exits + breakout re-entry and 3.0/5.0 "
-            "bar-close retracement guard."
+            "Ride extended trends (>= 161.8% Fib) on a single clean runner (no pyramid "
+            "adds) with untouched wide Fib SL, full-basket S/R wall exits, and "
+            "161.8%/200%/261.8% Fib rejection + 38.2% retracement guard."
         ),
         "overrides": {
             "stage5_pyramid_adds": False,
@@ -62,12 +62,12 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
         },
     },
     "hybrid_runner": {
-        "label": "Hybrid Runner (Tapered Banker — Recommended)",
+        "label": "Hybrid Runner (Default — Chop-Adaptive + Pyramids)",
         "description": (
-            "Tapered Banker 0.03 base + 0.04@+0.75 & 0.03@+1.25 ATR adds (0.10 total) "
-            "harvested at +1.75 ATR (or +1.50 if add2=false), full-basket H4/H1 & "
-            "wave-origin M15 S/R wall exits + breakout re-entry, 0.03 runner rides with "
-            "3.0/5.0 retracement guard."
+            "Default regime for normal & choppy waves: automatically uses 0.65x probe, "
+            "pyramid lock & early M15 S/R wall banking in chop; scales on clean breakouts "
+            "(100% & 127.2% Fib), harvests adds at 161.8% (+ BE), and rides the free runner "
+            "with a 2-floor Fib cushion."
         ),
         "overrides": {
             "stage5_pyramid_adds": True,
@@ -92,32 +92,6 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
             "stage6_exit_ride.ht_flip_exit": True,
         },
     },
-    "chop_defense": {
-        "label": "Chop / Defense Mode",
-        "description": (
-            "Capital-preservation mode for sideways markets: 0.03 base only (no pyramid "
-            "stacking), tight range-defense M15 S/R wall exit (>=1.0 ATR wave / >=0.5 ATR "
-            "profit, 0.25/0.20 ATR rejection) + H4/H1 walls, +0.85 ATR BE lock, "
-            "1.0 ATR bar-close trail."
-        ),
-        "overrides": {
-            "stage5_pyramid_adds": False,
-            "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": True,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
-            "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
-            "stage6_exit_ride.banker_harvest": False,
-            "stage6_exit_ride.half_atr_breakeven": True,
-            "stage6_exit_ride.trend_trail": True,
-            "stage6_exit_ride.trend_trail.bar_close_only": True,
-            "stage6_exit_ride.trend_trail.wide_1_5_atr": False,
-            "stage6_exit_ride.wave_retracement": False,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
-            "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
-            "stage6_exit_ride.ht_flip_exit": True,
-        },
-    },
 }
 
 DEFAULT_REGIMES_CONFIG: dict[str, Any] = {
@@ -125,12 +99,12 @@ DEFAULT_REGIMES_CONFIG: dict[str, Any] = {
     "default_regime": "hybrid_runner",
     "switch_only_when_flat": True,
     "auto_rules": {
-        "CHOP": "chop_defense",
+        "CHOP": "hybrid_runner",
         "IMPULSE": "hybrid_runner",
         "TREND": "hybrid_runner",
         "EXHAUSTED": "wave_rider",
         "UNKNOWN": "hybrid_runner",
-        "prior_chop_probe": "chop_defense",
+        "prior_chop_probe": "hybrid_runner",
     },
     "regimes": copy.deepcopy(DEFAULT_REGIMES),
 }

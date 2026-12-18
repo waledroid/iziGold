@@ -83,16 +83,6 @@ private:
          "stage6_exit_ride.trend_trail.bar_close_only=1,stage6_exit_ride.trend_trail.wide_1_5_atr=1,"
          "stage6_exit_ride.wave_retracement=1,stage6_exit_ride.wave_retracement.ema21_reversal=1,"
          "stage6_exit_ride.wave_retracement.atr_reversal_cap=1,stage6_exit_ride.ht_flip_exit=1");
-      AddOrUpdateProfile(
-         "chop_defense",
-         "stage5_pyramid_adds=0,stage6_exit_ride=1,"
-         "stage6_exit_ride.sr_wall_watcher=1,stage6_exit_ride.sr_wall_watcher.adds_only=0,"
-         "stage6_exit_ride.sr_wall_watcher.h4_only=0,stage6_exit_ride.sr_wall_watcher.m15_extended=1,"
-         "stage6_exit_ride.banker_harvest=0,stage6_exit_ride.half_atr_breakeven=1,"
-         "stage6_exit_ride.trend_trail=1,stage6_exit_ride.trend_trail.bar_close_only=1,"
-         "stage6_exit_ride.trend_trail.wide_1_5_atr=0,stage6_exit_ride.wave_retracement=0,"
-         "stage6_exit_ride.wave_retracement.ema21_reversal=1,"
-         "stage6_exit_ride.wave_retracement.atr_reversal_cap=1,stage6_exit_ride.ht_flip_exit=1");
      }
 
    void AddOrUpdateProfile(string name, string overridesCsv)
@@ -198,23 +188,13 @@ private:
 
    string ResolveTargetRegime(const SWaveState &wave, string &whyOut) const
      {
-      // A confirmed outside-VA breakout with strong ADX and full EMA55+EMA200 alignment
-      // breaks out of the prior 3-wave chop box and should not stay choked in chop_defense.
-      bool strongBreakout = (wave.vpEnergy == VP_ENERGY_HIGH && wave.vpOutsideVa &&
-                             wave.adxVal >= 25.0 && wave.ema55Aligned && wave.ema200Agree == 1);
+      // Simplified 2-Regime Fib Auto-Regime (hybrid_runner + wave_rider):
+      //   - Default: hybrid_runner (automatically chop-safe via 0.65x probe, pyramid lock & early M15 wall)
+      //   - Promote UP to wave_rider at >= 161.8% Fib extension; hold down to 145% (anti-flap hysteresis)
       bool fibRegimeOn = (m_pipeline != NULL && m_fibEngine != NULL &&
                           m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid &&
                           m_fibEngine.State().curExtPct >= 0.0);
       double fibExt = fibRegimeOn ? m_fibEngine.State().curExtPct : -1.0;
-      bool fibBreakout = (fibRegimeOn && fibExt >= 1.00 && wave.ema55Aligned && wave.adxVal >= 22.0);
-      if(wave.priorChopProbe && !strongBreakout && !fibBreakout && m_rulePriorChopProbe != "")
-        {
-         whyOut = "prior-3-wave chop probe";
-         return m_rulePriorChopProbe;
-        }
-      // Upgrade #1: Fib-driven auto-regime when Stage 8 Fib Filter is ON (with anti-flap hysteresis):
-      //   Promote UP:   >= 78.6% -> hybrid_runner, >= 161.8% -> wave_rider
-      //   Demote DOWN:  < 145% drops wave_rider -> hybrid_runner; < 65% drops hybrid_runner -> chop_defense
       if(fibRegimeOn)
         {
          if(fibExt >= 1.618)
@@ -227,18 +207,8 @@ private:
             whyOut = StringFormat("Fib %.0f%% hold wave_rider (>=145%% hysteresis)", fibExt * 100.0);
             return m_ruleExhausted;
            }
-         if(fibExt >= 0.786)
-           {
-            whyOut = StringFormat("Fib %.0f%% active breakout", fibExt * 100.0);
-            return (wave.barsAlive <= 5) ? m_ruleImpulse : m_ruleTrend;
-           }
-         if((m_activeRegime == m_ruleTrend || m_activeRegime == m_ruleImpulse) && fibExt >= 0.65)
-           {
-            whyOut = StringFormat("Fib %.0f%% hold hybrid_runner (>=65%% hysteresis)", fibExt * 100.0);
-            return m_activeRegime;
-           }
-         whyOut = StringFormat("Fib %.0f%% < 78.6%% range", fibExt * 100.0);
-         return m_ruleChop;
+         whyOut = StringFormat("Fib %.0f%% hybrid_runner", fibExt * 100.0);
+         return (wave.barsAlive <= 5) ? m_ruleImpulse : m_ruleTrend;
         }
       switch(wave.category)
         {
@@ -263,6 +233,8 @@ private:
    bool ApplyAutoRegime(string targetName, string reason)
      {
       int idx = FindProfileIndex(targetName);
+      if(idx < 0)
+         idx = FindProfileIndex("hybrid_runner");
       if(idx < 0 || m_pipeline == NULL) return false;
 
       string prev = m_activeRegime;
@@ -320,12 +292,12 @@ public:
         m_deferredRegime(""),
         m_pipelineDirty(false),
         m_pendingAutoEval(false),
-        m_ruleChop("chop_defense"),
+        m_ruleChop("hybrid_runner"),
         m_ruleImpulse("hybrid_runner"),
         m_ruleTrend("hybrid_runner"),
         m_ruleExhausted("wave_rider"),
         m_ruleUnknown("hybrid_runner"),
-        m_rulePriorChopProbe("chop_defense"),
+        m_rulePriorChopProbe("hybrid_runner"),
         m_lastRulesCsv(""),
         m_lastProfilesCsv("")
      {

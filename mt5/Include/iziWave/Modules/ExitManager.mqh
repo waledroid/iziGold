@@ -117,7 +117,7 @@ public:
       if(activeRegime != "") m_activeRegime = activeRegime;
      }
 
-   void SetActiveRegime(string reg) { if(reg != "") { m_activeRegime = reg; m_chopDefense = (reg == "chop_defense"); } }
+   void SetActiveRegime(string reg) { if(reg != "") { m_activeRegime = (reg == "wave_rider") ? "wave_rider" : "hybrid_runner"; m_chopDefense = false; } }
 
    virtual void OnEvent(const SModuleEvent &evt) override
      {
@@ -140,34 +140,36 @@ public:
       ENUM_SIGNAL dir  = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
       long wid         = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
 
-      // 1a. Wave-Aware M15 S/R Wall Exit (distinct 3-regime profiles):
-      //     - chop_defense (sideways range): wave >= 1.00 ATR, entry >= 0.50 ATR, fallback 1.25 ATR, retrace 0.25 / 0.20 ATR.
-      //     - hybrid_runner (balanced/pyramids): wave >= 2.00 ATR, entry >= 1.00 ATR, fallback 2.50 ATR, retrace 0.40 / 0.35 ATR.
-      //     - wave_rider (trend runner): wave >= 3.00 ATR, entry >= 1.50 ATR, fallback 3.50 ATR, retrace 0.50 / 0.45 ATR.
+      // 1a. Wave-Aware M15 S/R Wall Exit (Clean 2-Regime + Chop-Adaptive Hybrid Runner):
+      //     - hybrid_runner (choppy wave: priorChopProbe / WAVE_CAT_CHOP / VP_ENERGY_LOW):
+      //         Fib >= 78.6%, >= +0.40R (+0.25R M15xFib), 23.6% dip | ATR fallback 1.00/0.50/1.25/0.25
+      //     - hybrid_runner (normal breakout):
+      //         Fib >= 100%,  >= +0.65R (+0.40R M15xFib), 23.6% dip | ATR fallback 2.00/1.00/2.50/0.40
+      //     - wave_rider (extended trend):
+      //         Fib >= 127.2%,>= +0.85R (+0.60R M15xFib), 38.2% dip | ATR fallback 3.00/1.50/3.50/0.50
       if(m_plExitSrWatcher && m_plExitSrM15Ext)
         {
          double waveOriginPx = 0.0;
+         bool isChopWave = false;
          if(m_waveInfo != NULL)
            {
-            ENUM_SIGNAL wDir = m_waveInfo.State().dir;
-            if((isBuy && wDir == SIGNAL_BUY) || (!isBuy && wDir == SIGNAL_SELL))
+            SWaveState ws = m_waveInfo.State();
+            if((isBuy && ws.dir == SIGNAL_BUY) || (!isBuy && ws.dir == SIGNAL_SELL))
               {
                waveOriginPx = m_waveInfo.SwingStartPrice();
                if(waveOriginPx <= 0.0)
                   waveOriginPx = m_waveInfo.OriginPrice();
               }
+            isChopWave = (ws.priorChopProbe || ws.category == WAVE_CAT_CHOP || ws.vpEnergy == VP_ENERGY_LOW);
            }
          bool isWaveRider = (m_activeRegime == "wave_rider");
-         double effM15ExtMinAtr   = m_chopDefense ? 1.25 : (isWaveRider ? 3.50 : m_srM15ExtMinAtr);
-         double effM15WaveMinAtr  = m_chopDefense ? 1.00 : (isWaveRider ? 3.00 : m_srM15WaveMinAtr);
-         double effM15EntryMinAtr = m_chopDefense ? 0.50 : (isWaveRider ? 1.50 : 1.00);
-         double effM15RetAtr      = m_chopDefense ? 0.25 : (isWaveRider ? 0.50 : 0.40);
-         double effM15RetRejAtr   = m_chopDefense ? 0.20 : (isWaveRider ? 0.45 : 0.35);
+         bool chopAdapt   = (!isWaveRider && isChopWave);
+         double effM15ExtMinAtr   = chopAdapt ? 1.25 : (isWaveRider ? 3.50 : m_srM15ExtMinAtr);
+         double effM15WaveMinAtr  = chopAdapt ? 1.00 : (isWaveRider ? 3.00 : m_srM15WaveMinAtr);
+         double effM15EntryMinAtr = chopAdapt ? 0.50 : (isWaveRider ? 1.50 : 1.00);
+         double effM15RetAtr      = chopAdapt ? 0.25 : (isWaveRider ? 0.50 : 0.40);
+         double effM15RetRejAtr   = chopAdapt ? 0.20 : (isWaveRider ? 0.45 : 0.35);
 
-         // Fib-guided 3-regime M15 wall arming (replaces fixed ATR thresholds when Stage 8 Fib Filter is ON):
-         //   chop_defense  : Fib >= 78.6%, >= +0.40R (+0.25R if M15xFib cluster), 23.6% Fib dip
-         //   hybrid_runner : Fib >= 100%,  >= +0.65R (+0.40R if M15xFib cluster), 23.6% Fib dip
-         //   wave_rider    : Fib >= 127.2%,>= +0.85R (+0.60R if M15xFib cluster), 38.2% Fib dip
          bool   useFibM15   = false;
          double fibExtNow   = -1.0, minFibExt = 1.00, minProfitPx = 0.0;
          double fibRetNow   = -1.0, minFibRet = 0.0;
@@ -193,7 +195,7 @@ public:
                  }
                double initR = m_trades.InitialR();
                if(initR <= 0.0) initR = atrVal;
-               if(m_chopDefense)
+               if(chopAdapt)
                  {
                   minFibExt   = 0.786;
                   minProfitPx = (hasM15Conf ? 0.25 : 0.40) * initR;
@@ -235,14 +237,18 @@ public:
            }
         }
 
-      // 1b. H4 / H1 S/R Wall Watcher Exit (Upgrade #4: 3-regime InitialR + H1xFib confluence when Fib ON)
+      // 1b. H4 / H1 S/R Wall Watcher Exit (2-Regime + Chop-Adaptive InitialR + H1xFib confluence)
       if(m_plExitSrWatcher && (!m_plExitSrAddsOnly || openCount > 1))
         {
          string srExitReason = "";
-         double effH1MinProfitAtr = m_chopDefense ? 0.50 : 0.75;
-         double effH1MinProfitPx  = 0.0;
          bool isWaveRiderH1 = (m_activeRegime == "wave_rider");
-         // Stage 8 Fibonacci: 3-regime InitialR floor + H1xFib confluence easing (falls back to ATR when disabled)
+         bool chopAdaptH1 = (!isWaveRiderH1 && m_waveInfo != NULL &&
+                             (m_waveInfo.State().priorChopProbe ||
+                              m_waveInfo.State().category == WAVE_CAT_CHOP ||
+                              m_waveInfo.State().vpEnergy == VP_ENERGY_LOW));
+         double effH1MinProfitAtr = chopAdaptH1 ? 0.50 : 0.75;
+         double effH1MinProfitPx  = 0.0;
+         // Stage 8 Fibonacci: 2-regime (+ chop-adaptive) InitialR floor + H1xFib confluence easing
          if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid)
            {
             bool hasH1Conf = false;
@@ -262,7 +268,7 @@ public:
               }
             double initRH1 = m_trades.InitialR();
             if(initRH1 <= 0.0) initRH1 = atrVal;
-            if(m_chopDefense)
+            if(chopAdaptH1)
                effH1MinProfitPx = (hasH1Conf ? 0.25 : 0.40) * initRH1;
             else if(isWaveRiderH1)
                effH1MinProfitPx = (hasH1Conf ? 0.60 : 0.85) * initRH1;
@@ -341,15 +347,7 @@ public:
            }
          else if(m_pipeline.m_stage8.UseExtExit161())
            {
-            // Match original design: only early BE-lock on 127.2% cluster in chop_defense
-            if(m_activeRegime == "chop_defense" &&
-               GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) < 0.5 &&
-               m_pipeline.m_stage8.ShouldLockBeAt127(fs, isBuy, currentPx, atrVal, basketPnl))
-              {
-               m_trades.LockRunnerAtBreakeven();
-               PrintFormat("ExitManager: 🛡️ [Stage8Fib] Confluent 127.2%% Cluster *%d reached — chop runner SL locked at BE",
-                           fs.ext1272Cluster);
-              }
+            // Base runner SL stays untouched in 2-regime mode (only extension rejection closes)
             string fibExitReason = "";
             if(m_pipeline.m_stage8.EvaluateExtensionExit(
                   isBuy, currentPx, oldestOpenPx, atrVal, basketPnl, m_waveInfo.State(), fs,

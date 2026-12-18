@@ -11,14 +11,14 @@
 //     5. flip_retrace_sizing  : Stage 3 early (<50%) 1.0x vs mid-range (50-78.6%) 0.65x probe
 //
 //   LAYER B: Fib Trade (`stage8_fibonacci.fib_trade.enabled` — INDEPENDENT of Fib Filter!)
-//     1. fib_sl       : Regime-aware Fib Stop-Loss (chop=tight 61.8%/78.6% [0.75-1.25 ATR],
-//                       hybrid=balanced 78.6%/A [1.00-1.85 ATR], wave_rider=wide A [1.25-2.25 ATR])
+//     1. fib_sl       : 2-regime Fib Stop-Loss (hybrid=balanced 78.6%/A [1.00-1.85 ATR],
+//                       wave_rider=wide SwingA [1.25-2.25 ATR])
 //     2. fib_pyramids : Replaces fixed +0.75/+1.25 ATR with Add #1 @ 100% breakout &
 //                       Add #2 @ 127.2% breakout (winners only, internal SL behind prior Fib)
-//     3. fib_tp       : Distinct 3-regime Fib Take-Profit & SL Ratchet:
-//                       - chop_defense  : Early BE @ +0.50 ATR / 100%, full exit fast @ 100%/127.2%
-//                       - hybrid_runner : Harvest adds @ 161.8% (or 127.2% Cluster>=2), runner -> 200%/261.8%
-//                       - wave_rider    : No early harvest; structural SL ratchet (127.2->BE, 161.8->127.2, 200->161.8)
+//     3. fib_tp       : Clean 2-regime Fib Take-Profit & Post-Harvest 2-Floor Cushion:
+//                       - hybrid_runner : Base SL untouched until adds harvest @ 161.8% (+ BE),
+//                                         post-harvest free runner 2-floor cushion (200->127.2, 261.8->161.8)
+//                       - wave_rider    : Base SL untouched; exits on 161.8%/200%/261.8% rejection or 38.2% giveback
 #ifndef XAU_STAGE8_FIBONACCI_MQH
 #define XAU_STAGE8_FIBONACCI_MQH
 
@@ -326,7 +326,9 @@ public:
    // Powered by the exact same CFibEngineModule SFibState!
    // =========================================================================
 
-   // B1. Regime-Differentiated Entry Policy (when Fib Trade is ON)
+   // B1. 2-Regime Entry Policy (when Fib Trade is ON)
+   //     Chop sizing (0.65x + pyramid lock) is already handled automatically in DecisionManager
+   //     by priorChopProbe & VP LOW, keeping regimes clean and simple!
    bool EvaluateFibTradeRegimeEntry(string activeRegime, const SFibState &f,
                                     double &outScale, bool &outLockPyr, string &outBlockWhy) const
      {
@@ -335,13 +337,6 @@ public:
       outBlockWhy = "";
       if(!UseFibTrade()) return true;
 
-      if(activeRegime == "chop_defense")
-        {
-         // Chop Defense: strict hit-and-run probe sizing, zero pyramiding
-         outScale   = 0.65;
-         outLockPyr = true;
-         return true;
-        }
       if(activeRegime == "wave_rider")
         {
          // Wave-Rider: clean single-leg runner; probe first (0.65x) in 127.2%-161.8%,
@@ -359,11 +354,11 @@ public:
            }
          return true;
         }
-      // hybrid_runner: full sizing + Fib pyramids active
+      // hybrid_runner (default): full sizing + Fib pyramids active (chop probes scaled by DecisionManager)
       return true;
      }
 
-   // B2. Regime-Aware Structural Fib Stop-Loss (replaces blind fixed ATR SL when Fib Trade SL is ON)
+   // B2. 2-Regime Structural Fib Stop-Loss (replaces blind fixed ATR SL when Fib Trade SL is ON)
    double ComputeFibStopLoss(bool isBuy, double entryPx, double baseSl, double atrVal,
                              string activeRegime, const SFibState &f, string &outTag) const
      {
@@ -375,16 +370,7 @@ public:
       double bufAtr = 0.20, minAtr = 1.00, maxAtr = 1.85;
       string anchorName = "";
 
-      if(activeRegime == "chop_defense")
-        {
-         // Tight chop stop: F 61.8% (fallback 78.6%), clamped [0.75, 1.25] ATR
-         anchor     = (f.ret618 > 0.0) ? f.ret618 : f.ret786;
-         anchorName = (f.ret618 > 0.0) ? "F61.8" : "F78.6";
-         bufAtr     = 0.15;
-         minAtr     = 0.75;
-         maxAtr     = 1.25;
-        }
-      else if(activeRegime == "wave_rider")
+      if(activeRegime == "wave_rider")
         {
          // Wide structural runner stop: Swing A + 0.25 ATR cushion, clamped [1.25, 2.25] ATR
          anchor     = (f.retAnchorA > 0.0) ? f.retAnchorA : f.ret786;
@@ -510,11 +496,11 @@ public:
       return isBuy ? (levelPx > entryPx) : (levelPx < entryPx);
      }
 
-   // B4a. Single Source of Truth: Regime-Aware Structural Fib Shelf Stop (Matches Original Design)
-   //      - chop_defense  : Early BE lock on next Fib level ahead (+0.50 ATR / 100% / 127.2%)
+   // B4a. Single Source of Truth: 2-Regime Post-Harvest Structural Fib Shelf Stop
    //      - wave_rider    : Base runner keeps its original broker SL untouched (no BE/shelf trail)
-   //      - hybrid_runner : Base runner keeps its original broker SL until pyramid adds are harvested
-   //                        (bankerDone == true); post-harvest runner trails behind cleared Fib shelves
+   //      - hybrid_runner : Base runner keeps its original broker SL untouched until pyramid adds
+   //                        are harvested (bankerDone == true); post-harvest runner uses a relaxed
+   //                        2-floor Fib cushion (stays BE at 161.8%, 200%->127.2%, 261.8%->161.8%)
    bool ComputeFibShelfStop(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
                             double totalAdv, string activeRegime, const SFibState &f,
                             double &outTargetSl, string &outReason, bool bankerDone = false) const
@@ -524,24 +510,7 @@ public:
       if(!UseFibTp() || !f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0 || totalAdv <= 0.0)
          return false;
 
-      if(activeRegime == "chop_defense")
-        {
-         bool cleared100Ahead = IsLevelAheadOfEntry(isBuy, f.ext1000, oldestOpenPx) &&
-                                (isBuy ? (currentPx >= f.ext1000 + 0.15 * atrVal)
-                                       : (currentPx <= f.ext1000 - 0.15 * atrVal));
-         bool cleared127Ahead = IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx) &&
-                                (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal)
-                                       : (currentPx <= f.ext1272 - 0.15 * atrVal));
-         if(totalAdv >= 0.50 * atrVal || cleared100Ahead || cleared127Ahead)
-           {
-            outTargetSl = oldestOpenPx;
-            outReason   = "Fib Trade [chop_defense] early BE lock (+0.50 ATR / next Fib)";
-            return true;
-           }
-         return false;
-        }
-
-      // Wave-Rider keeps the base runner's original broker SL untouched (original design)
+      // Wave-Rider keeps the base runner's original broker SL untouched
       if(activeRegime == "wave_rider")
          return false;
 
@@ -576,7 +545,7 @@ public:
       return false;
      }
 
-   // B4b. Distinct 3-Regime Fib Take-Profit, Banker Harvest & Post-Harvest Runner Trail
+   // B4b. Clean 2-Regime Fib Take-Profit, Banker Harvest & Post-Harvest Runner Trail
    //      Extension peak watcher ALWAYS evaluates before SL ratchet return so
    //      161.8% -> 200% -> 261.8% peak tracking is never starved above 161.8%!
    int EvaluateFibTradeExit(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
@@ -590,38 +559,7 @@ public:
       if(!UseFibTp() || !f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0 || basketProfit <= 0.0)
          return FIB_ACTION_NONE;
 
-      // --- REGIME 1: CHOP_DEFENSE (Fast hit-and-run: FULL TP @ 127.2%/100%, BE @ +0.50 ATR) ---
-      if(activeRegime == "chop_defense")
-        {
-         if(f.ext1272 > 0.0 && totalAdv >= 0.45 * atrVal)
-           {
-            bool hit127 = isBuy ? (currentPx >= f.ext1272 - 0.05 * atrVal)
-                                : (currentPx <= f.ext1272 + 0.05 * atrVal);
-            if(hit127)
-              {
-               outReason = StringFormat("Fib Trade [chop_defense] TP1 @ 127.2%% (%.2f, +%.2f ATR)",
-                                        f.ext1272, totalAdv / atrVal);
-               return FIB_ACTION_CLOSE_ALL;
-              }
-           }
-         if(f.ext1000 > 0.0 && totalAdv >= 0.65 * atrVal)
-           {
-            bool hit100 = isBuy ? (currentPx >= f.ext1000 - 0.05 * atrVal)
-                                : (currentPx <= f.ext1000 + 0.05 * atrVal);
-            if(hit100)
-              {
-               outReason = StringFormat("Fib Trade [chop_defense] TP1 @ 100%% (%.2f, +%.2f ATR)",
-                                        f.ext1000, totalAdv / atrVal);
-               return FIB_ACTION_CLOSE_ALL;
-              }
-           }
-         if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f,
-                                outTargetSl, outReason, bankerDone))
-            return FIB_ACTION_TIGHTEN_SL;
-         return FIB_ACTION_NONE;
-        }
-
-      // --- REGIME 2: WAVE_RIDER (Pure Trend Runner: original broker SL untouched,
+      // --- REGIME 1: WAVE_RIDER (Pure Trend Runner: original broker SL untouched,
       //     exits on 161.8% -> 200% -> 261.8% extension rejection or 38.2% giveback) ---
       if(activeRegime == "wave_rider")
         {
@@ -635,7 +573,7 @@ public:
          return FIB_ACTION_NONE;
         }
 
-      // --- REGIME 3: HYBRID_RUNNER (Banker Harvest adds -> Extension Watcher -> Post-Harvest Shelf SL) ---
+      // --- REGIME 2: HYBRID_RUNNER (Banker Harvest adds -> Extension Watcher -> Post-Harvest 2-Floor Shelf) ---
       if(!bankerDone && openCount > 1 && totalAdv >= 0.75 * atrVal)
         {
          bool harvest127Cluster = (f.ext1272 > 0.0 && f.ext1272Cluster >= 2) &&
