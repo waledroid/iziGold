@@ -501,53 +501,84 @@ public:
       return false;
      }
 
+   // Helper: true ONLY if levelPx is strictly in profit ahead of entryPx.
+   // Prevents late / stretch-probe entries from locking BE 1 second after opening
+   // on a Fib level price had ALREADY passed before the trade opened!
+   static bool IsLevelAheadOfEntry(bool isBuy, double levelPx, double entryPx)
+     {
+      if(levelPx <= 0.0 || entryPx <= 0.0) return false;
+      return isBuy ? (levelPx > entryPx) : (levelPx < entryPx);
+     }
+
    // B4a. Single Source of Truth: Regime-Aware Structural Fib Shelf Stop
-   //      - chop_defense  : +0.50 ATR / 100% -> BE (fast hit-and-run)
-   //      - hybrid_runner : 100% -> BE, 127.2% -> 100%, 161.8% -> 127.2%, 200% -> 161.8%
-   //      - wave_rider    : 127.2% -> BE, 161.8% -> 127.2%, 200% -> 161.8% (never chokes at 100%)
+   //      Every trigger level MUST be strictly ahead of oldestOpenPx (entry price),
+   //      so entering already past 100%/127.2% waits for the NEXT Fib milestone ahead!
+   //      - chop_defense  : next Fib level ahead (100% or 127.2%) -> BE (fallback +0.50 ATR)
+   //      - hybrid_runner : 100% -> BE, 127.2% -> 100%, 161.8% -> 127.2%, 200% -> 161.8%, 261.8% -> 200%
+   //      - wave_rider    : 127.2% -> BE, 161.8% -> 127.2%, 200% -> 161.8%, 261.8% -> 200%
    bool ComputeFibShelfStop(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
                             double totalAdv, string activeRegime, const SFibState &f,
                             double &outTargetSl, string &outReason) const
      {
       outTargetSl = 0.0;
       outReason   = "";
-      if(!UseFibTp() || !f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0)
+      if(!UseFibTp() || !f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0 || totalAdv <= 0.0)
          return false;
 
       if(activeRegime == "chop_defense")
         {
-         bool cleared100 = (f.ext1000 > 0.0) &&
-                           (isBuy ? (currentPx >= f.ext1000 + 0.15 * atrVal)
-                                  : (currentPx <= f.ext1000 - 0.15 * atrVal));
-         if(totalAdv >= 0.50 * atrVal || cleared100)
+         bool cleared100Ahead = IsLevelAheadOfEntry(isBuy, f.ext1000, oldestOpenPx) &&
+                                (isBuy ? (currentPx >= f.ext1000 + 0.15 * atrVal)
+                                       : (currentPx <= f.ext1000 - 0.15 * atrVal));
+         bool cleared127Ahead = IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx) &&
+                                (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal)
+                                       : (currentPx <= f.ext1272 - 0.15 * atrVal));
+         if(totalAdv >= 0.50 * atrVal || cleared100Ahead || cleared127Ahead)
            {
             outTargetSl = oldestOpenPx;
-            outReason   = "Fib Trade [chop_defense] early BE lock (+0.50 ATR / 100%)";
+            outReason   = "Fib Trade [chop_defense] early BE lock (+0.50 ATR / next Fib)";
             return true;
            }
          return false;
         }
 
-      // Shared top shelves for both wave_rider & hybrid_runner
-      if(f.ext2000 > 0.0 && f.ext1618 > 0.0 &&
-         (isBuy ? (currentPx >= f.ext2000 + 0.15 * atrVal) : (currentPx <= f.ext2000 - 0.15 * atrVal)))
+      // Shared top shelves for both wave_rider & hybrid_runner:
+      // Each trigger level must lie ahead of entry; lock prior shelf if ahead of BE, else lock BE.
+      if(IsLevelAheadOfEntry(isBuy, f.ext2618, oldestOpenPx) &&
+         (isBuy ? (currentPx >= f.ext2618 + 0.15 * atrVal) : (currentPx <= f.ext2618 - 0.15 * atrVal)))
         {
-         outTargetSl = f.ext1618;
-         outReason   = StringFormat("Fib Trade [%s] shelf SL -> 161.8%% (%.2f)", activeRegime, f.ext1618);
+         bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext2000, oldestOpenPx);
+         outTargetSl = shelfInProfit ? f.ext2000 : oldestOpenPx;
+         outReason   = shelfInProfit
+                       ? StringFormat("Fib Trade [%s] shelf SL -> 200%% (%.2f)", activeRegime, f.ext2000)
+                       : StringFormat("Fib Trade [%s] cleared 261.8%% -> lock BE", activeRegime);
          return true;
         }
-      if(f.ext1618 > 0.0 && f.ext1272 > 0.0 &&
+      if(IsLevelAheadOfEntry(isBuy, f.ext2000, oldestOpenPx) &&
+         (isBuy ? (currentPx >= f.ext2000 + 0.15 * atrVal) : (currentPx <= f.ext2000 - 0.15 * atrVal)))
+        {
+         bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx);
+         outTargetSl = shelfInProfit ? f.ext1618 : oldestOpenPx;
+         outReason   = shelfInProfit
+                       ? StringFormat("Fib Trade [%s] shelf SL -> 161.8%% (%.2f)", activeRegime, f.ext1618)
+                       : StringFormat("Fib Trade [%s] cleared 200%% -> lock BE", activeRegime);
+         return true;
+        }
+      if(IsLevelAheadOfEntry(isBuy, f.ext1618, oldestOpenPx) &&
          (isBuy ? (currentPx >= f.ext1618 + 0.15 * atrVal) : (currentPx <= f.ext1618 - 0.15 * atrVal)))
         {
-         outTargetSl = f.ext1272;
-         outReason   = StringFormat("Fib Trade [%s] shelf SL -> 127.2%% (%.2f)", activeRegime, f.ext1272);
+         bool shelfInProfit = IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx);
+         outTargetSl = shelfInProfit ? f.ext1272 : oldestOpenPx;
+         outReason   = shelfInProfit
+                       ? StringFormat("Fib Trade [%s] shelf SL -> 127.2%% (%.2f)", activeRegime, f.ext1272)
+                       : StringFormat("Fib Trade [%s] cleared 161.8%% -> lock BE", activeRegime);
          return true;
         }
 
       if(activeRegime == "wave_rider")
         {
-         // Wave-Rider intentionally waits for 127.2% before locking BE (never choked at 100%)
-         if(f.ext1272 > 0.0 &&
+         // Wave-Rider waits for 127.2% ahead of entry before locking BE (never choked at 100%)
+         if(IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx) &&
             (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal) : (currentPx <= f.ext1272 - 0.15 * atrVal)))
            {
             outTargetSl = oldestOpenPx;
@@ -557,19 +588,18 @@ public:
          return false;
         }
 
-      // hybrid_runner: 127.2% -> lock 100% (if ahead of BE), 100% -> lock BE
-      if(f.ext1272 > 0.0 &&
+      // hybrid_runner: 127.2% ahead -> lock 100% (if ahead of BE, else BE); 100% ahead -> lock BE
+      if(IsLevelAheadOfEntry(isBuy, f.ext1272, oldestOpenPx) &&
          (isBuy ? (currentPx >= f.ext1272 + 0.15 * atrVal) : (currentPx <= f.ext1272 - 0.15 * atrVal)))
         {
-         bool ext100InProfit = (f.ext1000 > 0.0) &&
-                               (isBuy ? (f.ext1000 > oldestOpenPx) : (f.ext1000 < oldestOpenPx));
+         bool ext100InProfit = IsLevelAheadOfEntry(isBuy, f.ext1000, oldestOpenPx);
          outTargetSl = ext100InProfit ? f.ext1000 : oldestOpenPx;
          outReason   = ext100InProfit
                        ? StringFormat("Fib Trade [hybrid_runner] shelf SL -> 100%% (%.2f)", f.ext1000)
                        : "Fib Trade [hybrid_runner] cleared 127.2% -> lock BE";
          return true;
         }
-      if(f.ext1000 > 0.0 &&
+      if(IsLevelAheadOfEntry(isBuy, f.ext1000, oldestOpenPx) &&
          (isBuy ? (currentPx >= f.ext1000 + 0.15 * atrVal) : (currentPx <= f.ext1000 - 0.15 * atrVal)))
         {
          outTargetSl = oldestOpenPx;

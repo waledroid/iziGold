@@ -212,10 +212,9 @@ private:
          whyOut = "prior-3-wave chop probe";
          return m_rulePriorChopProbe;
         }
-      // Upgrade #1: Fib-driven auto-regime when Stage 8 Fib Filter is ON:
-      //   < 78.6% inside prior swing -> chop_defense
-      //   78.6% - 161.8% active breakout -> hybrid_runner
-      //   >= 161.8% true extension -> wave_rider
+      // Upgrade #1: Fib-driven auto-regime when Stage 8 Fib Filter is ON (with anti-flap hysteresis):
+      //   Promote UP:   >= 78.6% -> hybrid_runner, >= 161.8% -> wave_rider
+      //   Demote DOWN:  < 145% drops wave_rider -> hybrid_runner; < 65% drops hybrid_runner -> chop_defense
       if(fibRegimeOn)
         {
          if(fibExt >= 1.618)
@@ -223,10 +222,20 @@ private:
             whyOut = StringFormat("Fib %.0f%% >= 161.8%% extension", fibExt * 100.0);
             return m_ruleExhausted;
            }
+         if(m_activeRegime == m_ruleExhausted && fibExt >= 1.45)
+           {
+            whyOut = StringFormat("Fib %.0f%% hold wave_rider (>=145%% hysteresis)", fibExt * 100.0);
+            return m_ruleExhausted;
+           }
          if(fibExt >= 0.786)
            {
             whyOut = StringFormat("Fib %.0f%% active breakout", fibExt * 100.0);
             return (wave.barsAlive <= 5) ? m_ruleImpulse : m_ruleTrend;
+           }
+         if((m_activeRegime == m_ruleTrend || m_activeRegime == m_ruleImpulse) && fibExt >= 0.65)
+           {
+            whyOut = StringFormat("Fib %.0f%% hold hybrid_runner (>=65%% hysteresis)", fibExt * 100.0);
+            return m_activeRegime;
            }
          whyOut = StringFormat("Fib %.0f%% < 78.6%% range", fibExt * 100.0);
          return m_ruleChop;
