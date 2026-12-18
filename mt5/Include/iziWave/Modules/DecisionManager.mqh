@@ -657,7 +657,57 @@ public:
       return true;
      }
 
-   // Unified Stage 3 Primary Flip Execution (replaces duplicated block in iziWave.mq5::ProcessBar)
+   // Single unified entry execution rail shared by BOTH Wave Flip & Wave Continuation paths:
+   //   EvaluateSizingAndVpGuard -> Refusal/Block telemetry -> ResolveEntryStop (Fib SL)
+   //   -> OnSignal -> SetActiveWave -> EVT_DECISION_ENTER
+   bool ExecuteManagedEntry(CStrategy *active, ENUM_SIGNAL sig, double entryPx, double baseSl,
+                            double atrVal, bool isReentry, bool forceProbe, bool forceLockPyr,
+                            bool useFixedLots, double fixedLots, int entryMode,
+                            double riskMult, double lotsOverride,
+                            string entryReason, string busTag, string refusalKind,
+                            string &outRefusal, double &outEffScale, ENUM_VP_ENERGY &outVpE,
+                            bool &outAllowPyr, string &outVpWhy)
+     {
+      outRefusal  = "";
+      outEffScale = 1.0;
+      outVpE      = VP_ENERGY_HIGH;
+      outAllowPyr = true;
+      outVpWhy    = "";
+      double adxNow = (m_risk != NULL) ? m_risk.GetCurrentAdx() : 0.0;
+
+      if(!EvaluateSizingAndVpGuard(sig, entryPx, adxNow, isReentry, forceProbe, outVpE, outEffScale, outAllowPyr, outVpWhy))
+        {
+         outRefusal = outVpWhy;
+         string blkMsg = "Stage 7 VP (" + outVpWhy + ")";
+         if(refusalKind != "")
+            RecordReentryRefusal(sig, refusalKind, active.WaveId(), blkMsg);
+         PrintFormat("iziWave: 🚫 [%s] %s hard-blocked by Stage 7 VP: %s", busTag, SignalToString(sig), outVpWhy);
+         if(m_bus != NULL)
+            m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, sig, active.WaveId(), entryPx, 0.0, "VP", blkMsg);
+         return false;
+        }
+      if(forceLockPyr)
+        {
+         outEffScale = MathMin(outEffScale, 0.65);
+         outAllowPyr = false;
+         m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
+                                        m_pipeline.m_stage7.CurrentPoc(), (int)VP_ENERGY_LOW);
+        }
+
+      double effSl = ResolveEntryStop(sig, entryPx, baseSl, atrVal);
+      if(!m_trades.OnSignal(sig, atrVal, effSl, useFixedLots, fixedLots,
+                            false, entryMode, riskMult, lotsOverride, entryReason, true, outEffScale))
+         return false;
+
+      m_trades.SetActiveWave(active.WaveId());
+      if(m_bus != NULL)
+         m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, sig, active.WaveId(), entryPx, outEffScale, busTag, entryReason);
+      return true;
+     }
+
+   // =========================================================================
+   // ENTRY PATH 1: WAVE FLIP (Fresh Inception + Single WAITING_BREAK Clearance)
+   // =========================================================================
    bool TryPrimaryFlip(SEntryContext &ctx, CStrategy *active, ENUM_SIGNAL rawSig,
                        double atrVal, double fixedLots, int entryMode, string &outRefusal)
      {
@@ -690,132 +740,75 @@ public:
         }
 
       bool srWallProbe = (enforceH4 && active.LastSrAgree() == 0);
-      ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
-      double effScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
-      double adxNow = (m_risk != NULL) ? m_risk.GetCurrentAdx() : 0.0;
-      if(!EvaluateSizingAndVpGuard(flipSig, px, adxNow, false, (srWallProbe || stretchProbe), effVpE, effScale, effAllowPyr, vpWhy))
+      string reason = stretchProbe ? (ctx.entryReason + " [fib stretch probe]") : ctx.entryReason;
+      double effScale = 1.0; ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH; bool effAllowPyr = true; string vpWhy = "";
+      if(!ExecuteManagedEntry(active, flipSig, px, ctx.stopPrice, atrVal,
+                              false, (srWallProbe || stretchProbe), stretchProbe,
+                              ctx.useFixedLots, fixedLots, entryMode,
+                              active.RiskRatioMultiplier(), ctx.lotsOverride,
+                              reason, "INCEPTION", "",
+                              outRefusal, effScale, effVpE, effAllowPyr, vpWhy))
         {
-         active.MarkVpDeferred(flipSig);
-         outRefusal = vpWhy;
-         PrintFormat("iziWave: 🚫 Primary %s hard-blocked by Stage 7 VP: %s", SignalToString(flipSig), vpWhy);
-         if(m_bus != NULL)
-            m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, flipSig, active.WaveId(), px, 0.0, "VP", vpWhy);
+         // If VP hard-blocked a fresh flip, route it through the single WAITING_BREAK rail
+         if(outRefusal != "")
+           {
+            m_waitWaveId     = active.WaveId();
+            m_waitingBreak   = true;
+            m_waitBreakLevel = px;
+            m_waitReason     = "VP";
+            PersistWait();
+            if(m_waveMut != NULL)
+               m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);
+           }
          return false;
         }
-      if(stretchProbe)
-        {
-         effScale = MathMin(effScale, 0.65);
-         effAllowPyr = false;
-         m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
-                                        m_pipeline.m_stage7.CurrentPoc(), (int)VP_ENERGY_LOW);
-         ctx.entryReason = ctx.entryReason + " [fib stretch probe]";
-        }
 
-      double effSl = ResolveEntryStop(flipSig, px, ctx.stopPrice, atrVal);
-      bool opened = m_trades.OnSignal(flipSig, atrVal, effSl,
-                                      ctx.useFixedLots, fixedLots,
-                                      false, entryMode,
-                                      active.RiskRatioMultiplier(),
-                                      ctx.lotsOverride, ctx.entryReason, true, effScale);
-      if(opened)
+      bool chopProbe = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
+      double chop3   = (m_waveInfo != NULL) ? m_waveInfo.PriorChopRatio() : 1.0;
+      string summary = (m_waveInfo != NULL) ? m_waveInfo.SummaryLine() : "";
+      PrintFormat("iziWave: ⚡ [DecisionManager INCEPTION] Primary %s opened (VP %s, chop3=%.2f%s, scale=%.2fx, pyramids=%s, %s) | %s",
+                  SignalToString(flipSig), CStage7VolumeProfile::EnergyToString(effVpE),
+                  chop3, chopProbe ? " [PROBE]" : "",
+                  effScale, effAllowPyr ? "ON" : "LOCKED", vpWhy, summary);
+      return true;
+     }
+
+   bool TryWaitingBreakout(SEntryContext &ctx, CStrategy *active, double atrVal,
+                           double fixedLots, int entryMode, bool chopProbe)
+     {
+      if(!m_waitingBreak || m_waveInfo == NULL) return false;
+      ENUM_SIGNAL wDir = m_waveInfo.State().dir;
+      double livePx = (wDir == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+      string wbReason = "";
+      ENUM_SIGNAL wbSig = CheckWaitingBreakout(livePx, atrVal, wbReason);
+      if(wbSig != SIGNAL_BUY && wbSig != SIGNAL_SELL) return false;
+
+      string dummyRef = "", vpWhy = "";
+      double effScale = 1.0; ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH; bool effAllowPyr = true;
+      if(ExecuteManagedEntry(active, wbSig, livePx, active.StopPrice(wbSig), atrVal,
+                             true, false, false, true, fixedLots, entryMode, 1.0, 0.0,
+                             wbReason, "WAITING_BREAK", "reentry_wait_break",
+                             dummyRef, effScale, effVpE, effAllowPyr, vpWhy))
         {
-         m_trades.SetActiveWave(active.WaveId());
-         bool chopProbe = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
-         double chop3   = (m_waveInfo != NULL) ? m_waveInfo.PriorChopRatio() : 1.0;
-         string summary = (m_waveInfo != NULL) ? m_waveInfo.SummaryLine() : "";
-         PrintFormat("iziWave: ⚡ [DecisionManager INCEPTION] Primary %s opened (VP %s, chop3=%.2f%s, scale=%.2fx, pyramids=%s, %s) | %s",
-                     SignalToString(flipSig), CStage7VolumeProfile::EnergyToString(effVpE),
-                     chop3, chopProbe ? " [PROBE]" : "",
-                     effScale, effAllowPyr ? "ON" : "LOCKED", vpWhy, summary);
-         if(m_bus != NULL)
-            m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, flipSig, active.WaveId(), px, effScale, "INCEPTION", ctx.entryReason);
+         PrintFormat("iziWave: 🚀 [DecisionManager] %s opened at %.2f (%s | VP %s, scale=%.2fx%s) | %s",
+                     SignalToString(wbSig), livePx, wbReason, CStage7VolumeProfile::EnergyToString(effVpE),
+                     effScale, chopProbe ? " [CHOP PROBE]" : "", m_waveInfo.SummaryLine());
          return true;
         }
       return false;
      }
 
-   // Unified Stage 4 Continuous Entry Engine (WAITING_BREAK -> Stage 4.1 -> Stage 4.3 -> Stage 4.2)
-   bool TryContinuousEntries(SEntryContext &ctx, CStrategy *active, double atrVal,
-                             double fixedLots, int entryMode)
+   // =========================================================================
+   // ENTRY PATH 2: WAVE CONTINUATION (S/R Breakout OR Golden Pocket / Pullback)
+   // =========================================================================
+   bool TryWaveContinuation(SEntryContext &ctx, CStrategy *active, double atrVal,
+                            double fixedLots, int entryMode, bool chopProbe)
      {
-      if(!m_enabled || m_pipeline == NULL || m_trades == NULL || active == NULL) return false;
-      if(m_trades.OpenCount() > 0 || !m_pipeline.m_stage4.IsEnabled()) return false;
-
-      double adxNow = (m_risk != NULL) ? m_risk.GetCurrentAdx() : 0.0;
-      bool chopProbe = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
-
-      // 1. WAITING_BREAK breakout clearance
-      if(m_waitingBreak && m_waveInfo != NULL)
-        {
-         ENUM_SIGNAL wDir = m_waveInfo.State().dir;
-         double livePx = (wDir == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
-         string wbReason = "";
-         ENUM_SIGNAL wbSig = CheckWaitingBreakout(livePx, atrVal, wbReason);
-         if(wbSig == SIGNAL_BUY || wbSig == SIGNAL_SELL)
-           {
-            ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
-            double effScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
-            if(EvaluateSizingAndVpGuard(wbSig, livePx, adxNow, true, false, effVpE, effScale, effAllowPyr, vpWhy))
-              {
-               double slPx = ResolveEntryStop(wbSig, livePx, active.StopPrice(wbSig), atrVal);
-               if(m_trades.OnSignal(wbSig, atrVal, slPx, true, fixedLots,
-                                    false, entryMode, 1.0, 0.0, wbReason, true, effScale))
-                 {
-                  m_trades.SetActiveWave(active.WaveId());
-                  PrintFormat("iziWave: 🚀 [DecisionManager] %s opened at %.2f (%s | VP %s, scale=%.2fx%s) | %s",
-                              SignalToString(wbSig), livePx, wbReason, CStage7VolumeProfile::EnergyToString(effVpE),
-                              effScale, chopProbe ? " [CHOP PROBE]" : "", m_waveInfo.SummaryLine());
-                  if(m_bus != NULL)
-                     m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, wbSig, active.WaveId(), livePx, effScale, "WAITING_BREAK", wbReason);
-                  return true;
-                 }
-              }
-            else
-              {
-               RecordReentryRefusal(wbSig, "reentry_wait_break", active.WaveId(), "Stage 7 VP (" + vpWhy + ")");
-              }
-           }
-        }
-
-      // 2. Stage 4.1: S/R & VA block clearance
       bool fibBroken = (m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled() &&
                         m_fibEngine.State().valid && m_fibEngine.State().structureBroken);
       bool maeInv = (m_waveInfo != NULL && m_waveInfo.IsMaeInvalidated()) || fibBroken;
-      ENUM_SIGNAL sig = maeInv ? SIGNAL_NONE : m_pipeline.m_stage4.m_srClearance.TrySignal(ctx);
-      if(sig == SIGNAL_BUY || sig == SIGNAL_SELL)
-        {
-         double vpPx = (sig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
-         ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
-         double effScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
-         if(!EvaluateSizingAndVpGuard(sig, vpPx, adxNow, true, false, effVpE, effScale, effAllowPyr, vpWhy))
-           {
-            active.MarkVpDeferred(sig);
-            string blkMsg = "Stage 7 VP (" + vpWhy + ")";
-            RecordReentryRefusal(sig, "reentry_sr_clear", active.WaveId(), blkMsg);
-            PrintFormat("iziWave: 🚫 S/R clearance %s hard-blocked by Stage 7 VP: %s", SignalToString(sig), vpWhy);
-            if(m_bus != NULL)
-               m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, sig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
-            return false;
-           }
-         double clrSl = ResolveEntryStop(sig, vpPx, ctx.stopPrice, atrVal);
-         if(m_trades.OnSignal(sig, atrVal, clrSl, true, fixedLots,
-                              false, entryMode, 1.0, 0.0, ctx.entryReason, true, effScale))
-           {
-            m_trades.SetActiveWave(active.WaveId());
-            PrintFormat("iziWave: ⚡ Opened %s (scale=%.2fx, %s%s) on S/R clearance / breakout (wave #%I64d) at %.2f",
-                        SignalToString(sig), effScale, CStage7VolumeProfile::EnergyToString(effVpE),
-                        chopProbe ? ", CHOP PROBE" : "", active.WaveId(), vpPx);
-            if(m_bus != NULL)
-               m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, sig, active.WaveId(), vpPx, effScale, "SR_CLEAR", ctx.entryReason);
-            return true;
-           }
-        }
 
-      // 3. Stage 4.3: S/R breakout re-entry (wave-guided 3-level escalation:
-      //    Level 1: Fresh wave + clear path -> normal 1.0x breakout re-entry
-      //    Level 2: Fresh wave + opposing H4/H1/M15 wall within 0.30 ATR -> wait for wall far-edge clearance, then 0.65x probe
-      //    Level 3: Extended wave (Fib >= 161.8% when Fib ON, or wave >= 3.50 ATR when Fib OFF)
-      //             -> require stricter +0.35 ATR close, >= 45% solid body, & any wall far-edge clearance, then 0.65x probe (pyramids locked))
+      // 2a. S/R Breakout Continuation (wave-guided 3-level escalation after a wall exit)
       if(m_pipeline.m_stage4.m_srBreakout.EnabledForExecution())
         {
          ENUM_SIGNAL reSig = SIGNAL_NONE;
@@ -825,7 +818,6 @@ public:
          bool condOk = (!m_pipeline.m_stage4.m_srBreakout.m_conditionValid.IsEnabled())
                        || (htDir != SIGNAL_NONE && armedDir != SIGNAL_NONE && htDir == armedDir && !maeInv);
 
-         // Determine wave extension (Fib-aware when Stage 8 Fib Filter is ON, pure ATR fallback when OFF)
          bool waveExtended = false;
          string extTag = "";
          bool fibFilterOn = (m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid);
@@ -833,19 +825,11 @@ public:
            {
             SWaveState wBrk = m_waveInfo.State();
             if(fibFilterOn && m_fibEngine.State().curExtPct >= 1.618)
-              {
-               waveExtended = true;
-               extTag = StringFormat("Fib %.1f%%", m_fibEngine.State().curExtPct * 100.0);
-              }
+              { waveExtended = true; extTag = StringFormat("Fib %.1f%%", m_fibEngine.State().curExtPct * 100.0); }
             else if(wBrk.category == WAVE_CAT_EXHAUSTED || wBrk.wavePeakTravelAtr >= 3.50)
-              {
-               waveExtended = true;
-               extTag = StringFormat("wave %.2f ATR", wBrk.wavePeakTravelAtr);
-              }
+              { waveExtended = true; extTag = StringFormat("wave %.2f ATR", wBrk.wavePeakTravelAtr); }
            }
 
-         // Check if a fresh opposing wall (H4, H1, or M15) sits within 0.30 ATR ahead of breakout price:
-         // never hard-cancels — raises required clearance to the wall's far edge & sizes as 0.65x probe.
          bool wallAhead = false;
          string wallTier = "";
          double wallEdge = 0.0, wallFar = 0.0;
@@ -854,73 +838,51 @@ public:
             double checkPx = (armedDir == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
             if(checkPx > 0.0 &&
                m_srZones.VerdictWithEdge(armedDir, checkPx, m_srRoomAtr * atrVal, "H4,H1,M15", wallTier, wallEdge, wallFar) == 0)
-              {
                wallAhead = true;
-              }
            }
 
-         double reqBufAtr   = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);
-         double reqBodyRat  = waveExtended ? 0.45 : 0.0;
-         double reqClearPx  = wallAhead ? wallFar : 0.0;
-         bool   brkProbe    = (waveExtended || wallAhead);
+         double reqBufAtr  = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);
+         double reqBodyRat = waveExtended ? 0.45 : 0.0;
+         double reqClearPx = wallAhead ? wallFar : 0.0;
+         bool   brkProbe   = (waveExtended || wallAhead);
 
          if(m_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx, reqBufAtr, reqBodyRat, reqClearPx))
            {
             double vpPx = (reSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
-            ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
-            double effScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
-            if(!EvaluateSizingAndVpGuard(reSig, vpPx, adxNow, true, brkProbe, effVpE, effScale, effAllowPyr, vpWhy))
-              {
-               string blkMsg = "Stage 7 VP (" + vpWhy + ")";
-               RecordReentryRefusal(reSig, "reentry_sr_breakout", active.WaveId(), blkMsg);
-               PrintFormat("iziWave: 🚫 S/R breakout re-entry %s hard-blocked by Stage 7 VP: %s", SignalToString(reSig), vpWhy);
-               if(m_bus != NULL)
-                  m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, reSig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
-               return false;
-              }
-            if(waveExtended)
-              {
-               effScale = MathMin(effScale, 0.65);
-               effAllowPyr = false;
-               m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
-                                              m_pipeline.m_stage7.CurrentPoc(), (int)VP_ENERGY_LOW);
-              }
             string brkLabel = waveExtended
                               ? StringFormat("S/R breakout re-entry [extended probe: %s]", extTag)
                               : (wallAhead ? StringFormat("S/R breakout re-entry [%s wall probe]", wallTier)
                                            : "S/R breakout re-entry");
-            double brkSl = ResolveEntryStop(reSig, vpPx, reSl, atrVal);
-            if(m_trades.OnSignal(reSig, atrVal, brkSl, true, fixedLots,
-                                 false, entryMode, 1.0, 0.0, brkLabel, true, effScale))
+            string dummyRef = "", vpWhy = "";
+            double effScale = 1.0; ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH; bool effAllowPyr = true;
+            if(ExecuteManagedEntry(active, reSig, vpPx, reSl, atrVal,
+                                   true, brkProbe, waveExtended, true, fixedLots, entryMode, 1.0, 0.0,
+                                   brkLabel, "SR_BREAKOUT", "reentry_sr_breakout",
+                                   dummyRef, effScale, effVpE, effAllowPyr, vpWhy))
               {
-               m_trades.SetActiveWave(active.WaveId());
                PrintFormat("iziWave: ⚡ Opened %s %s (scale=%.2fx, %s%s%s) at %.2f (wave #%I64d)",
                            brkLabel, SignalToString(reSig), effScale, CStage7VolumeProfile::EnergyToString(effVpE),
                            chopProbe ? ", CHOP PROBE" : "",
                            waveExtended ? ", PYR LOCKED" : "", vpPx, active.WaveId());
-               if(m_bus != NULL)
-                  m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, reSig, active.WaveId(), vpPx, effScale, "SR_BREAKOUT", brkLabel);
                return true;
               }
+            return false;
            }
         }
 
-      // 4. Stage 4.2: Same-wave pullback re-entry (also handles stretch-deferred inception pullbacks)
+      // 2b. Pullback / Golden Pocket Continuation (also handles stretch-deferred inception pullbacks)
       string swGateWhy = "";
       bool isStretchDeferredWave = (m_stretchDeferWaveId > 0 && m_stretchDeferWaveId == active.WaveId());
       bool allowPullback = AllowPullbackReentry(
          m_pipeline.m_stage4.m_sameWave.m_h4Wall.IsEnabled() && m_srEnforceEntry,
          m_pipeline.m_stage7.UseSkipHvn(),
          swGateWhy);
-      // Bypass prior-wave exit cooldown when entering the first pullback of a stretch-deferred wave
       datetime effLastExit = isStretchDeferredWave ? 0 : m_trades.LastExitTime();
       ENUM_SIGNAL trendSig = SIGNAL_NONE;
       bool isFibGoldenProbe = false;
       if(allowPullback)
         {
          trendSig = m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit);
-         // Stage 8 Real-Time Golden Pocket (38.2%-61.8%) Wick-Rejection Probe Trigger:
-         // fires on its own alongside EMA21/S/R, strictly at PROBE size first (0.65x) & max 1x/wave.
          if(trendSig == SIGNAL_NONE && m_fibEngine != NULL && m_waveInfo != NULL &&
             m_pipeline.m_stage4.m_sameWave.IsEnabled() && m_pipeline.m_stage8.UsePullbackGolden())
            {
@@ -953,6 +915,7 @@ public:
          if(blockedSwSig == SIGNAL_BUY || blockedSwSig == SIGNAL_SELL)
             RecordReentryRefusal(blockedSwSig, "reentry_pullback", active.WaveId(), swGateWhy);
         }
+
       if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)
         {
          double vpPx = (trendSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
@@ -964,43 +927,46 @@ public:
             if(m_srZones.Verdict(trendSig, vpPx, m_srRoomAtr * atrVal, "H4", wTier) == 0)
                h4WallProbe = true;
            }
-         ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH;
-         double reScale = 1.0; bool effAllowPyr = true; string vpWhy = "";
-         if(!EvaluateSizingAndVpGuard(trendSig, vpPx, adxNow, true, (h4WallProbe || isFibGoldenProbe || isStretchDeferredWave), effVpE, reScale, effAllowPyr, vpWhy))
-           {
-            string blkMsg = "Stage 7 VP (" + vpWhy + ")";
-            RecordReentryRefusal(trendSig, "reentry_pullback", active.WaveId(), blkMsg);
-            PrintFormat("iziWave: 🚫 Same-wave re-entry %s hard-blocked by Stage 7 VP: %s", SignalToString(trendSig), vpWhy);
-            if(m_bus != NULL)
-               m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, trendSig, active.WaveId(), vpPx, 0.0, "VP", blkMsg);
-            return false;
-           }
          if(isStretchDeferredWave)
             ctx.entryReason = "stretch-deferred " + ctx.entryReason;
-         double swSl = ResolveEntryStop(trendSig, vpPx, ctx.stopPrice, atrVal);
-         if(m_trades.OnSignal(trendSig, atrVal, swSl, (entryMode == 1), fixedLots,
-                              false, entryMode, 1.0, 0.0, ctx.entryReason, true, reScale))
+         string dummyRef = "", vpWhy = "";
+         double reScale = 1.0; ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH; bool effAllowPyr = true;
+         if(ExecuteManagedEntry(active, trendSig, vpPx, ctx.stopPrice, atrVal,
+                                true, (h4WallProbe || isFibGoldenProbe || isStretchDeferredWave), false,
+                                (entryMode == 1), fixedLots, entryMode, 1.0, 0.0,
+                                ctx.entryReason,
+                                isStretchDeferredWave ? "STRETCH_PULLBACK" : "PULLBACK",
+                                "reentry_pullback",
+                                dummyRef, reScale, effVpE, effAllowPyr, vpWhy))
            {
             if(isFibGoldenProbe)
               {
                m_fibProbeWaveId = active.WaveId();
                GlobalVariableSet(FibProbeWaveKey(), (double)m_fibProbeWaveId);
               }
-            m_trades.SetActiveWave(active.WaveId());
             ClearStretchDeferInternal();
             PrintFormat("iziWave: 🚀 %s: Opened %s (scale=%.2fx, VP=%s%s) on wave #%I64d at %.2f (SL=%.2f)",
                         isStretchDeferredWave ? "STRETCH-DEFERRED PULLBACK" : "SAME-WAVE RE-ENTRY",
                         SignalToString(trendSig), reScale, CStage7VolumeProfile::EnergyToString(effVpE),
                         h4WallProbe ? ", H4 wall probe" : "", active.WaveId(), vpPx, ctx.stopPrice);
-            if(m_bus != NULL)
-               m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, trendSig, active.WaveId(), vpPx, reScale,
-                                isStretchDeferredWave ? "STRETCH_PULLBACK" : "PULLBACK", ctx.entryReason);
             return true;
            }
-         else
+         else if(dummyRef == "")
             active.OnEntryRejected(trendSig);
         }
       return false;
+     }
+
+   // Unified Continuous Entry Orchestrator (2 Clean Paths: Deferred Flip WAITING_BREAK -> Wave Continuation)
+   bool TryContinuousEntries(SEntryContext &ctx, CStrategy *active, double atrVal,
+                             double fixedLots, int entryMode)
+     {
+      if(!m_enabled || m_pipeline == NULL || m_trades == NULL || active == NULL) return false;
+      if(m_trades.OpenCount() > 0 || !m_pipeline.m_stage4.IsEnabled()) return false;
+      bool chopProbe = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
+      if(TryWaitingBreakout(ctx, active, atrVal, fixedLots, entryMode, chopProbe))
+         return true;
+      return TryWaveContinuation(ctx, active, atrVal, fixedLots, entryMode, chopProbe);
      }
   };
 

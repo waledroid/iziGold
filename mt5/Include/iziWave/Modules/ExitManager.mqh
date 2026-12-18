@@ -217,13 +217,32 @@ public:
            }
 
          string m15ExitReason = "";
-         if(CExitRideModule::EvaluateM15ExtendedWallExit(
-               m_srZones, isBuy, currentPx, oldestOpenPx, atrVal, basketPnl,
-               m_trades.SrM15WatcherArmedKeyPub(), m_trades.SrM15WatcherPeakKeyPub(), m_trades.SrM15WatcherFarKeyPub(),
-               m_trades.SrExitPriceKeyPub(), m_trades.SrReentryArmedKeyPub(), m_trades.SrReentryDirKeyPub(),
-               m15ExitReason, effM15ExtMinAtr, waveOriginPx, effM15WaveMinAtr,
-               effM15EntryMinAtr, effM15RetAtr, effM15RetRejAtr,
-               useFibM15, fibExtNow, minFibExt, minProfitPx, fibRetNow, minFibRet, fibConfTag))
+         SSrWallWatchCfg m15Cfg;
+         m15Cfg.Reset();
+         m15Cfg.tiers             = "M15";
+         m15Cfg.isM15Mode         = true;
+         m15Cfg.addsOnly          = false;
+         m15Cfg.armedKey          = m_trades.SrM15WatcherArmedKeyPub();
+         m15Cfg.peakKey           = m_trades.SrM15WatcherPeakKeyPub();
+         m15Cfg.farKey            = m_trades.SrM15WatcherFarKeyPub();
+         m15Cfg.srExitPriceKey    = m_trades.SrExitPriceKeyPub();
+         m15Cfg.srReentryArmedKey = m_trades.SrReentryArmedKeyPub();
+         m15Cfg.srReentryDirKey   = m_trades.SrReentryDirKeyPub();
+         m15Cfg.minAdvAtr         = effM15ExtMinAtr;
+         m15Cfg.waveOriginPx      = waveOriginPx;
+         m15Cfg.minWaveTravelAtr  = effM15WaveMinAtr;
+         m15Cfg.minEntryAdvAtr    = effM15EntryMinAtr;
+         m15Cfg.retraceAtr        = effM15RetAtr;
+         m15Cfg.retraceRejectAtr  = effM15RetRejAtr;
+         m15Cfg.useFibArm         = useFibM15;
+         m15Cfg.fibExtPct         = fibExtNow;
+         m15Cfg.minFibExtPct      = minFibExt;
+         m15Cfg.minProfitPrice    = minProfitPx;
+         m15Cfg.fibRetracePct     = fibRetNow;
+         m15Cfg.minFibRetrace     = minFibRet;
+         m15Cfg.fibConfTag        = fibConfTag;
+         if(CExitRideModule::EvaluateUnifiedSrWallExit(
+               m_srZones, m15Cfg, isBuy, currentPx, oldestOpenPx, atrVal, basketPnl, m15ExitReason))
            {
             m15ExitReason = "[" + m_activeRegime + "] " + m15ExitReason;
             m_trades.CloseAll(m15ExitReason);
@@ -275,12 +294,21 @@ public:
             else
                effH1MinProfitPx = (hasH1Conf ? 0.40 : 0.65) * initRH1;
            }
-         if(CExitRideModule::EvaluateSrWallWatcherExit(
-               m_srZones, m_srTiers, isBuy, currentPx, atrVal, basketPnl,
-               m_trades.SrWatcherArmedKeyPub(), m_trades.SrWatcherPeakKeyPub(), m_trades.SrWatcherFarKeyPub(),
-               m_trades.SrExitPriceKeyPub(), m_trades.SrReentryArmedKeyPub(), m_trades.SrReentryDirKeyPub(),
-               srExitReason, m_plExitSrH4Only, m_plExitSrAddsOnly,
-               oldestOpenPx, effH1MinProfitAtr, effH1MinProfitPx))
+         SSrWallWatchCfg srCfg;
+         srCfg.Reset();
+         srCfg.tiers             = m_plExitSrH4Only ? "H4" : m_srTiers;
+         srCfg.isM15Mode         = false;
+         srCfg.addsOnly          = m_plExitSrAddsOnly;
+         srCfg.armedKey          = m_trades.SrWatcherArmedKeyPub();
+         srCfg.peakKey           = m_trades.SrWatcherPeakKeyPub();
+         srCfg.farKey            = m_trades.SrWatcherFarKeyPub();
+         srCfg.srExitPriceKey    = m_trades.SrExitPriceKeyPub();
+         srCfg.srReentryArmedKey = m_trades.SrReentryArmedKeyPub();
+         srCfg.srReentryDirKey   = m_trades.SrReentryDirKeyPub();
+         srCfg.h1MinProfitAtr    = effH1MinProfitAtr;
+         srCfg.h1MinProfitPrice  = effH1MinProfitPx;
+         if(CExitRideModule::EvaluateUnifiedSrWallExit(
+               m_srZones, srCfg, isBuy, currentPx, oldestOpenPx, atrVal, basketPnl, srExitReason))
            {
             if(m_plExitSrAddsOnly)
               {

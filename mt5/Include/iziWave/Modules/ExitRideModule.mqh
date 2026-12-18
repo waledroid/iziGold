@@ -11,6 +11,66 @@
 #include <iziWave/UiApi.mqh>
 #include <iziWave/SrZones.mqh>
 
+struct SSrWallWatchCfg
+  {
+   string tiers;
+   bool   isM15Mode;
+   bool   addsOnly;
+   string armedKey;
+   string peakKey;
+   string farKey;
+   string srExitPriceKey;
+   string srReentryArmedKey;
+   string srReentryDirKey;
+   // M15 ATR fallback & wave-origin arming
+   double minAdvAtr;
+   double waveOriginPx;
+   double minWaveTravelAtr;
+   double minEntryAdvAtr;
+   // H1 profit floor
+   double h1MinProfitAtr;
+   double h1MinProfitPrice;
+   // Rejection thresholds
+   double retraceAtr;
+   double retraceRejectAtr;
+   // Stage 8 Fib-guided arming & dip trigger (M15)
+   bool   useFibArm;
+   double fibExtPct;
+   double minFibExtPct;
+   double minProfitPrice;
+   double fibRetracePct;
+   double minFibRetrace;
+   string fibConfTag;
+
+   void Reset()
+     {
+      tiers             = "";
+      isM15Mode         = false;
+      addsOnly          = false;
+      armedKey          = "";
+      peakKey           = "";
+      farKey            = "";
+      srExitPriceKey    = "";
+      srReentryArmedKey = "";
+      srReentryDirKey   = "";
+      minAdvAtr         = 2.50;
+      waveOriginPx      = 0.0;
+      minWaveTravelAtr  = 2.00;
+      minEntryAdvAtr    = 0.75;
+      h1MinProfitAtr    = 0.75;
+      h1MinProfitPrice  = 0.0;
+      retraceAtr        = 0.35;
+      retraceRejectAtr  = 0.30;
+      useFibArm         = false;
+      fibExtPct         = -1.0;
+      minFibExtPct      = 1.00;
+      minProfitPrice    = 0.0;
+      fibRetracePct     = -1.0;
+      minFibRetrace     = 0.0;
+      fibConfTag        = "";
+     }
+  };
+
 class CExitRideModule
   {
 private:
@@ -31,175 +91,43 @@ private:
      }
 
 public:
-   // 1. S/R Wall Watcher & Quick Reversal Exit (0.30 ATR proximity -> 0.30-0.35 ATR rejection).
-   //    Returns true if a rejection exit should fire (adds-only or full basket per caller).
-   //    For non-H4 (H1) walls in full-basket mode, requires >= h1MinProfitAtr (0.75 ATR) peak
-   //    profit travel from oldestOpenPx (and curAdv > 0) so early intraday H1 noise never closes
-   //    the base runner at breakeven before the trade has had room to expand.
-   static bool EvaluateSrWallWatcherExit(CSrZoneSet *srZones, string srTiers,
-                                         bool isBuy, double currentPx, double atr_value, double basketProfit,
-                                         string srWatcherArmedKey, string srWatcherPeakKey, string srWatcherFarKey,
-                                         string srExitPriceKey, string srReentryArmedKey, string srReentryDirKey,
-                                         string &outExitReason,
-                                         bool h4Only = false, bool addsOnly = false,
-                                         double oldestOpenPx = 0.0, double h1MinProfitAtr = 0.75,
-                                         double h1MinProfitPrice = 0.0)
+   // 1. Unified S/R Wall Watcher Exit (single state machine for H4, H1, and M15 walls):
+   //    Step A: Detect opposing wall within 0.30 ATR -> arm (applying tier/Fib gate) & save farEdge.
+   //    Step B: Keep peakPx fresh while pushing into wall; disarm cleanly past farEdge + 0.30 ATR.
+   //    Step C: On rejection pullback off peakPx (while basketProfit > 0 & tier profit floor met),
+   //            close basket (or adds-only) and arm Stage 4 Breakout Re-Entry at peakPx.
+   static bool EvaluateUnifiedSrWallExit(CSrZoneSet *srZones, const SSrWallWatchCfg &cfg,
+                                         bool isBuy, double currentPx, double oldestOpenPx,
+                                         double atr_value, double basketProfit,
+                                         string &outExitReason)
      {
       outExitReason = "";
-      if(srZones == NULL || atr_value <= 0.0) return false;
+      if(srZones == NULL || atr_value <= 0.0 || cfg.tiers == "") return false;
+      if(cfg.isM15Mode && oldestOpenPx <= 0.0) return false;
 
-      string activeTiers = h4Only ? "H4" : srTiers;
-      ENUM_SIGNAL pdir = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
-      string wallTier = "";
-      double wallEdge = 0.0, farEdge = 0.0;
-      int srVerdict = srZones.VerdictWithEdge(pdir, currentPx, 0.30 * atr_value, activeTiers, wallTier, wallEdge, farEdge);
-
-      // Arm or update watcher when price approaches within 0.30 ATR or enters wall
-      if(srVerdict == 0)
-        {
-         double armed = GlobalVariableGet(srWatcherArmedKey);
-         if(armed < 0.5)
-           {
-            GlobalVariableSet(srWatcherArmedKey, EncodeWallTier(wallTier));
-            GlobalVariableSet(srWatcherPeakKey, currentPx);
-            GlobalVariableSet(srWatcherFarKey, farEdge);
-            PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ S/R Watcher ARMED at %s wall (edge=%.2f, price=%.2f within 0.30 ATR, scope=%s)",
-                        wallTier, wallEdge, currentPx, addsOnly ? "adds-only" : "full-basket");
-           }
-         else
-           {
-            double peakPx = GlobalVariableGet(srWatcherPeakKey);
-            if(isBuy && currentPx > peakPx)
-               GlobalVariableSet(srWatcherPeakKey, currentPx);
-            else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx))
-               GlobalVariableSet(srWatcherPeakKey, currentPx);
-           }
-        }
-
-      // Disarm watcher if clean breakout occurs (cleared far edge beyond 0.30 ATR radius)
-      double armedCode = GlobalVariableGet(srWatcherArmedKey);
-      if(armedCode >= 0.5)
-        {
-         double far = GlobalVariableGet(srWatcherFarKey);
-         if(far > 0.0)
-           {
-            bool broken = isBuy ? (currentPx > far + 0.30 * atr_value) : (currentPx < far - 0.30 * atr_value);
-            if(broken)
-              {
-               string armedTier = (wallTier != "") ? wallTier : DecodeWallTier(armedCode);
-               GlobalVariableSet(srWatcherArmedKey, 0);
-               armedCode = 0.0;
-               PrintFormat("TradeManager: [Module 4: ExitRide] 🚀 Clean breakout past %s wall! Price %.2f cleared far edge %.2f + 0.30 ATR — Watcher disarmed",
-                           armedTier, currentPx, far);
-              }
-           }
-        }
-
-      // Quick reversal exit check
-      if(armedCode >= 0.5)
-        {
-         double peakPx = GlobalVariableGet(srWatcherPeakKey);
-         if(peakPx > 0.0)
-           {
-            double retrace = isBuy ? (peakPx - currentPx) : (currentPx - peakPx);
-            double curO = iOpen(_Symbol, _Period, 0);
-            double curC = iClose(_Symbol, _Period, 0);
-            bool rejectingCandle = isBuy ? (curC < curO) : (curC > curO);
-
-            bool triggerReversal = (retrace >= 0.35 * atr_value) ||
-                                   (rejectingCandle && retrace >= 0.30 * atr_value);
-
-            string exitTier = (wallTier != "") ? wallTier : DecodeWallTier(armedCode);
-            bool isH4Wall = (exitTier == "H4");
-            bool profitGateOk = (basketProfit > 0.0);
-            if(!isH4Wall && !addsOnly && (h1MinProfitPrice > 0.0 || h1MinProfitAtr > 0.0) && oldestOpenPx > 0.0)
-              {
-               double peakAdv = isBuy ? (peakPx - oldestOpenPx) : (oldestOpenPx - peakPx);
-               double curAdv  = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
-               double reqH1Px = (h1MinProfitPrice > 0.0) ? h1MinProfitPrice : (h1MinProfitAtr * atr_value);
-               profitGateOk = profitGateOk && (peakAdv >= reqH1Px) && (curAdv > 0.0);
-              }
-
-            if(triggerReversal && profitGateOk)
-              {
-               GlobalVariableSet(srWatcherArmedKey, 0);
-               if(!addsOnly)
-                 {
-                  // Arm Breakout Re-Entry at peakPx (the actual wall peak that rejected price, not the lower retraced exit)
-                  double rearmPx = (peakPx > 0.0) ? peakPx : currentPx;
-                  GlobalVariableSet(srExitPriceKey, rearmPx);
-                  GlobalVariableSet(srReentryArmedKey, 1.0);
-                  GlobalVariableSet(srReentryDirKey, (double)pdir);
-                 }
-
-               outExitReason = StringFormat("S/R wall (%s) reversal exit (%s): retraced %.2f ATR from peak %.2f",
-                                            exitTier, addsOnly ? "adds-only" : "full", retrace / atr_value, peakPx);
-               PrintFormat("TradeManager: [Module 4: ExitRide] 🛑 %s — %s",
-                           outExitReason,
-                           addsOnly ? "closing pyramid adds only, keeping 0.03 base runner"
-                                    : StringFormat("closing basket | Re-entry armed above peak %.2f", peakPx));
-               return true;
-              }
-           }
-        }
-      return false;
-     }
-
-   // 1b. Extended-Wave M15 S/R Wall Exit (full basket + arms Stage 4 breakout re-entry):
-   //     - Arms ONLY when price enters within 0.30 ATR of an opposing M15 S/R wall (not already
-   //       cleanly past farEdge) AND EITHER:
-   //         (a) Current-wave travel from actual wave start (originPrice) >= minWaveTravelAtr
-   //             (default 2.00 ATR, live-configurable via config/strategy.json) AND the open
-   //             trade itself has at least +0.75 ATR profit cushion (basketProfit > 0), OR
-   //         (b) Fallback when waveOriginPx is unavailable: entry-to-wall advance >= minAdvAtr (2.50 ATR).
-   //     - NEVER exits on first touch: tracks peakPx while pushing into/through the M15 wall.
-   //     - Clean breakout past farEdge + 0.30 ATR disarms watcher so real breakouts keep riding.
-   //     - Exits ONLY when price retraces back off peakPx (>= 0.35 ATR, or >= 0.30 ATR on a
-   //       rejecting candle) while basketProfit > 0 — closes full basket & arms Stage 4 re-entry.
-   static bool EvaluateM15ExtendedWallExit(CSrZoneSet *srZones,
-                                           bool isBuy, double currentPx, double oldestOpenPx,
-                                           double atr_value, double basketProfit,
-                                           string m15ArmedKey, string m15PeakKey, string m15FarKey,
-                                           string srExitPriceKey, string srReentryArmedKey, string srReentryDirKey,
-                                           string &outExitReason,
-                                           double minAdvAtr = 2.50,
-                                           double waveOriginPx = 0.0,
-                                           double minWaveTravelAtr = 2.00,
-                                           double minEntryAdvAtr = 0.75,
-                                           double retraceAtr = 0.35,
-                                           double retraceRejectAtr = 0.30,
-                                           bool   useFibArm = false,
-                                           double fibExtPct = -1.0,
-                                           double minFibExtPct = 1.00,
-                                           double minProfitPrice = 0.0,
-                                           double fibRetracePct = -1.0,
-                                           double minFibRetrace = 0.0,
-                                           string fibConfTag = "")
-     {
-      outExitReason = "";
-      if(srZones == NULL || atr_value <= 0.0 || oldestOpenPx <= 0.0) return false;
-      double reqAtr          = (minAdvAtr > 0.0) ? minAdvAtr : 2.50;
-      double reqWaveAtr      = (minWaveTravelAtr > 0.0) ? minWaveTravelAtr : 2.00;
-      double reqEntryAtr     = (minEntryAdvAtr > 0.0) ? minEntryAdvAtr : 0.75;
-      double reqRetrace      = (retraceAtr > 0.0) ? retraceAtr : 0.35;
-      double reqRetraceRej   = (retraceRejectAtr > 0.0) ? retraceRejectAtr : 0.30;
+      double reqAtr        = (cfg.minAdvAtr > 0.0) ? cfg.minAdvAtr : 2.50;
+      double reqWaveAtr    = (cfg.minWaveTravelAtr > 0.0) ? cfg.minWaveTravelAtr : 2.00;
+      double reqEntryAtr   = (cfg.minEntryAdvAtr > 0.0) ? cfg.minEntryAdvAtr : 0.75;
+      double reqRetrace    = (cfg.retraceAtr > 0.0) ? cfg.retraceAtr : 0.35;
+      double reqRetraceRej = (cfg.retraceRejectAtr > 0.0) ? cfg.retraceRejectAtr : 0.30;
 
       ENUM_SIGNAL pdir = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
       string wallTier = "";
       double wallEdge = 0.0, farEdge = 0.0;
-      int srVerdict = srZones.VerdictWithEdge(pdir, currentPx, 0.30 * atr_value, "M15", wallTier, wallEdge, farEdge);
+      int srVerdict = srZones.VerdictWithEdge(pdir, currentPx, 0.30 * atr_value, cfg.tiers, wallTier, wallEdge, farEdge);
 
-      double totalAdv     = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
-      double waveTotalAdv = (waveOriginPx > 0.0)
-                            ? (isBuy ? (currentPx - waveOriginPx) : (waveOriginPx - currentPx))
+      double totalAdv     = (oldestOpenPx > 0.0) ? (isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx)) : 0.0;
+      double waveTotalAdv = (cfg.waveOriginPx > 0.0)
+                            ? (isBuy ? (currentPx - cfg.waveOriginPx) : (cfg.waveOriginPx - currentPx))
                             : 0.0;
-      double armed        = GlobalVariableGet(m15ArmedKey);
+      double armedCode    = GlobalVariableGet(cfg.armedKey);
 
-      // Arm when entering 0.30 ATR of an opposing M15 wall once the ACTUAL current wave has
-      // traveled >= minWaveTravelAtr (2.0 ATR) from originPrice AND entry advance >= 0.75 ATR.
-      if(srVerdict == 0)
+      // Step A: Arm watcher when price enters within 0.30 ATR of an opposing wall
+      if(srVerdict == 0 && armedCode < 0.5)
         {
-         if(armed < 0.5)
+         bool shouldArm = true;
+         bool waveArmedOk = false;
+         if(cfg.isM15Mode)
            {
             bool alreadyPastFar = (farEdge > 0.0) &&
                                   (isBuy ? (currentPx > farEdge + 0.15 * atr_value)
@@ -208,116 +136,124 @@ public:
             double distBeforeZone = isBuy ? (zoneTrigger - oldestOpenPx)  : (oldestOpenPx - zoneTrigger);
             bool   entryArmedOk   = (!alreadyPastFar &&
                                      distBeforeZone >= reqAtr * atr_value && totalAdv >= reqAtr * atr_value);
-
-            double waveWallDist   = (waveOriginPx > 0.0)
-                                    ? (isBuy ? (wallEdge - waveOriginPx) : (waveOriginPx - wallEdge))
+            double waveWallDist   = (cfg.waveOriginPx > 0.0)
+                                    ? (isBuy ? (wallEdge - cfg.waveOriginPx) : (cfg.waveOriginPx - wallEdge))
                                     : 0.0;
-            bool   waveArmedOk    = (!alreadyPastFar && waveOriginPx > 0.0 && basketProfit > 0.0 &&
-                                     totalAdv >= reqEntryAtr * atr_value &&
-                                     waveWallDist >= reqWaveAtr * atr_value &&
-                                     waveTotalAdv >= reqWaveAtr * atr_value);
-
-            bool   fibProfitOk    = (minProfitPrice > 0.0) ? (totalAdv >= minProfitPrice)
-                                                           : (totalAdv >= reqEntryAtr * atr_value);
-            bool   fibArmedOk     = (useFibArm && !alreadyPastFar && basketProfit > 0.0 &&
-                                     fibExtPct >= minFibExtPct && fibProfitOk);
-
-            bool   shouldArm      = useFibArm ? fibArmedOk : (waveArmedOk || entryArmedOk);
-            if(shouldArm)
-              {
-               GlobalVariableSet(m15ArmedKey, 1.0);
-               GlobalVariableSet(m15PeakKey, currentPx);
-               GlobalVariableSet(m15FarKey, farEdge);
-               armed = 1.0;
-               if(useFibArm)
-                  PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Fib Wall Watcher ARMED (Fib ext=%.1f%% >= %.1f%%, adv=+%.2f ATR%s | edge=%.2f, px=%.2f)",
-                              fibExtPct * 100.0, minFibExtPct * 100.0, totalAdv / atr_value,
-                              (fibConfTag != "" ? " [M15xFib " + fibConfTag + "]" : ""), wallEdge, currentPx);
-               else if(waveArmedOk)
-                  PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Wave Wall Watcher ARMED (wave=+%.2f ATR >= %.2f from wave start %.2f, entry=+%.2f ATR >= %.2f | edge=%.2f, px=%.2f)",
-                              waveTotalAdv / atr_value, reqWaveAtr, waveOriginPx, totalAdv / atr_value, reqEntryAtr, wallEdge, currentPx);
-               else
-                  PrintFormat("TradeManager: [Module 4: ExitRide] 👁️ M15 Extended Watcher ARMED (adv=+%.2f ATR, distToWallZone=%.2f ATR >= %.2f | edge=%.2f, px=%.2f)",
-                              totalAdv / atr_value, distBeforeZone / atr_value, reqAtr, wallEdge, currentPx);
-              }
+            waveArmedOk = (!alreadyPastFar && cfg.waveOriginPx > 0.0 && basketProfit > 0.0 &&
+                           totalAdv >= reqEntryAtr * atr_value &&
+                           waveWallDist >= reqWaveAtr * atr_value &&
+                           waveTotalAdv >= reqWaveAtr * atr_value);
+            bool fibProfitOk = (cfg.minProfitPrice > 0.0) ? (totalAdv >= cfg.minProfitPrice)
+                                                          : (totalAdv >= reqEntryAtr * atr_value);
+            bool fibArmedOk  = (cfg.useFibArm && !alreadyPastFar && basketProfit > 0.0 &&
+                                cfg.fibExtPct >= cfg.minFibExtPct && fibProfitOk);
+            shouldArm = cfg.useFibArm ? fibArmedOk : (waveArmedOk || entryArmedOk);
            }
+
+         if(shouldArm)
+           {
+            armedCode = cfg.isM15Mode ? 1.0 : EncodeWallTier(wallTier);
+            GlobalVariableSet(cfg.armedKey, armedCode);
+            GlobalVariableSet(cfg.peakKey, currentPx);
+            GlobalVariableSet(cfg.farKey, farEdge);
+            if(cfg.isM15Mode)
+              {
+               if(cfg.useFibArm)
+                  PrintFormat("TradeManager: [ExitRide] 👁️ M15 Fib Wall Watcher ARMED (Fib ext=%.1f%% >= %.1f%%, adv=+%.2f ATR%s | edge=%.2f, px=%.2f)",
+                              cfg.fibExtPct * 100.0, cfg.minFibExtPct * 100.0, totalAdv / atr_value,
+                              (cfg.fibConfTag != "" ? " [M15xFib " + cfg.fibConfTag + "]" : ""), wallEdge, currentPx);
+               else
+                  PrintFormat("TradeManager: [ExitRide] 👁️ M15 Wall Watcher ARMED (wave=+%.2f ATR, entry=+%.2f ATR | edge=%.2f, px=%.2f)",
+                              waveTotalAdv / atr_value, totalAdv / atr_value, wallEdge, currentPx);
+              }
+            else
+               PrintFormat("TradeManager: [ExitRide] 👁️ S/R Watcher ARMED at %s wall (edge=%.2f, price=%.2f within 0.30 ATR, scope=%s)",
+                           wallTier, wallEdge, currentPx, cfg.addsOnly ? "adds-only" : "full-basket");
+           }
+        }
+
+      if(armedCode < 0.5) return false;
+
+      // Step B: Track live peakPx & disarm cleanly on breakout past farEdge + 0.30 ATR
+      double peakPx = GlobalVariableGet(cfg.peakKey);
+      if(isBuy && currentPx > peakPx)
+        { peakPx = currentPx; GlobalVariableSet(cfg.peakKey, peakPx); }
+      else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx))
+        { peakPx = currentPx; GlobalVariableSet(cfg.peakKey, peakPx); }
+
+      double far = GlobalVariableGet(cfg.farKey);
+      if(far > 0.0)
+        {
+         bool broken = isBuy ? (currentPx > far + 0.30 * atr_value) : (currentPx < far - 0.30 * atr_value);
+         if(broken)
+           {
+            string brkTier = cfg.isM15Mode ? "M15" : ((wallTier != "") ? wallTier : DecodeWallTier(armedCode));
+            GlobalVariableSet(cfg.armedKey, 0.0);
+            PrintFormat("TradeManager: [ExitRide] 🚀 Clean breakout past %s wall! Price %.2f cleared far edge %.2f + 0.30 ATR — Watcher disarmed",
+                        brkTier, currentPx, far);
+            return false;
+           }
+        }
+
+      // Step C: Rejection pullback trigger (profit-gated + tier profit floor)
+      if(peakPx <= 0.0) return false;
+      double retrace = isBuy ? (peakPx - currentPx) : (currentPx - peakPx);
+      double curO = iOpen(_Symbol, _Period, 0);
+      double curC = iClose(_Symbol, _Period, 0);
+      bool rejectingCandle = isBuy ? (curC < curO) : (curC > curO);
+
+      bool fibRetTrigger = (cfg.isM15Mode && cfg.useFibArm && cfg.minFibRetrace > 0.0 &&
+                            cfg.fibRetracePct >= cfg.minFibRetrace);
+      bool triggerReversal = (retrace >= reqRetrace * atr_value) ||
+                             (rejectingCandle && retrace >= reqRetraceRej * atr_value) ||
+                             fibRetTrigger;
+      if(!triggerReversal) return false;
+
+      string exitTier = cfg.isM15Mode ? "M15" : ((wallTier != "") ? wallTier : DecodeWallTier(armedCode));
+      bool profitGateOk = (basketProfit > 0.0);
+      if(!cfg.isM15Mode && exitTier != "H4" && !cfg.addsOnly &&
+         (cfg.h1MinProfitPrice > 0.0 || cfg.h1MinProfitAtr > 0.0) && oldestOpenPx > 0.0)
+        {
+         double peakAdv = isBuy ? (peakPx - oldestOpenPx) : (oldestOpenPx - peakPx);
+         double reqH1Px = (cfg.h1MinProfitPrice > 0.0) ? cfg.h1MinProfitPrice : (cfg.h1MinProfitAtr * atr_value);
+         profitGateOk = profitGateOk && (peakAdv >= reqH1Px) && (totalAdv > 0.0);
+        }
+      if(!profitGateOk) return false;
+
+      GlobalVariableSet(cfg.armedKey, 0.0);
+      if(!cfg.addsOnly)
+        {
+         double rearmPx = (peakPx > 0.0) ? peakPx : currentPx;
+         GlobalVariableSet(cfg.srExitPriceKey, rearmPx);
+         GlobalVariableSet(cfg.srReentryArmedKey, 1.0);
+         GlobalVariableSet(cfg.srReentryDirKey, (double)pdir);
+        }
+
+      if(cfg.isM15Mode)
+        {
+         if(cfg.useFibArm)
+            outExitReason = StringFormat("M15 S/R wall rejection (Fib %.0f%%%s, entry +%.2f ATR, retraced %.2f ATR from peak %.2f)",
+                                         cfg.fibExtPct * 100.0,
+                                         (cfg.fibConfTag != "" ? " x " + cfg.fibConfTag : ""),
+                                         totalAdv / atr_value, retrace / atr_value, peakPx);
+         else if(cfg.waveOriginPx > 0.0)
+            outExitReason = StringFormat("M15 S/R wall rejection (wave +%.2f ATR, entry +%.2f ATR, retraced %.2f ATR from peak %.2f)",
+                                         waveTotalAdv / atr_value, totalAdv / atr_value, retrace / atr_value, peakPx);
          else
-           {
-            double peakPx = GlobalVariableGet(m15PeakKey);
-            if(isBuy && currentPx > peakPx)
-               GlobalVariableSet(m15PeakKey, currentPx);
-            else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx))
-               GlobalVariableSet(m15PeakKey, currentPx);
-           }
+            outExitReason = StringFormat("M15 S/R wall rejection (extended +%.2f ATR, retraced %.2f ATR from peak %.2f)",
+                                         totalAdv / atr_value, retrace / atr_value, peakPx);
         }
-
-      // If armed and price continues advancing past wall edge, keep peakPx fresh
-      if(armed >= 0.5)
+      else
         {
-         double peakPx = GlobalVariableGet(m15PeakKey);
-         if(isBuy && currentPx > peakPx)
-            GlobalVariableSet(m15PeakKey, currentPx);
-         else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx))
-            GlobalVariableSet(m15PeakKey, currentPx);
-
-         // Disarm on clean breakout past farEdge + 0.30 ATR
-         double far = GlobalVariableGet(m15FarKey);
-         if(far > 0.0)
-           {
-            bool broken = isBuy ? (currentPx > far + 0.30 * atr_value) : (currentPx < far - 0.30 * atr_value);
-            if(broken)
-              {
-               GlobalVariableSet(m15ArmedKey, 0.0);
-               armed = 0.0;
-               PrintFormat("TradeManager: [Module 4: ExitRide] 🚀 Clean breakout past M15 wall! Price %.2f cleared far edge %.2f + 0.30 ATR — M15 Watcher disarmed",
-                           currentPx, far);
-              }
-           }
+         outExitReason = StringFormat("S/R wall (%s) reversal exit (%s): retraced %.2f ATR from peak %.2f",
+                                      exitTier, cfg.addsOnly ? "adds-only" : "full", retrace / atr_value, peakPx);
         }
 
-      // Retrace-back rejection trigger (ONLY after arming inside 0.30 ATR of the M15 wall)
-      if(armed >= 0.5)
-        {
-         double peakPx = GlobalVariableGet(m15PeakKey);
-         if(peakPx > 0.0)
-           {
-            double retrace = isBuy ? (peakPx - currentPx) : (currentPx - peakPx);
-            double curO = iOpen(_Symbol, _Period, 0);
-            double curC = iClose(_Symbol, _Period, 0);
-            bool rejectingCandle = isBuy ? (curC < curO) : (curC > curO);
-
-            bool fibRetTrigger = (useFibArm && minFibRetrace > 0.0 && fibRetracePct >= minFibRetrace);
-            bool triggerReversal = (retrace >= reqRetrace * atr_value) ||
-                                   (rejectingCandle && retrace >= reqRetraceRej * atr_value) ||
-                                   fibRetTrigger;
-
-            if(triggerReversal && basketProfit > 0.0)
-              {
-               GlobalVariableSet(m15ArmedKey, 0.0);
-               // Arm Breakout Re-Entry at peakPx (must break past the rejecting peak, never re-enter under it)
-               double rearmPx = (peakPx > 0.0) ? peakPx : currentPx;
-               GlobalVariableSet(srExitPriceKey, rearmPx);
-               GlobalVariableSet(srReentryArmedKey, 1.0);
-               GlobalVariableSet(srReentryDirKey, (double)pdir);
-
-               if(useFibArm)
-                  outExitReason = StringFormat("M15 S/R wall rejection (Fib %.0f%%%s, entry +%.2f ATR, retraced %.2f ATR from peak %.2f)",
-                                               fibExtPct * 100.0,
-                                               (fibConfTag != "" ? " x " + fibConfTag : ""),
-                                               totalAdv / atr_value, retrace / atr_value, peakPx);
-               else if(waveOriginPx > 0.0)
-                  outExitReason = StringFormat("M15 S/R wall rejection (wave +%.2f ATR, entry +%.2f ATR, retraced %.2f ATR from peak %.2f)",
-                                               waveTotalAdv / atr_value, totalAdv / atr_value, retrace / atr_value, peakPx);
-               else
-                  outExitReason = StringFormat("M15 S/R wall rejection (extended +%.2f ATR, retraced %.2f ATR from peak %.2f)",
-                                               totalAdv / atr_value, retrace / atr_value, peakPx);
-               PrintFormat("TradeManager: [Module 4: ExitRide] 🛑 %s — closing full basket | Breakout re-entry armed above peak %.2f",
-                           outExitReason, rearmPx);
-               return true;
-              }
-           }
-        }
-      return false;
+      PrintFormat("TradeManager: [ExitRide] 🛑 %s — %s",
+                  outExitReason,
+                  cfg.addsOnly ? "closing pyramid adds only, keeping base runner"
+                               : StringFormat("closing basket | Re-entry armed above peak %.2f", peakPx));
+      return true;
      }
 
    // 2. Wide Banker Pyramid TP Harvest (+1.75/+1.50 ATR) & independent +0.50 ATR Breakeven Lock.

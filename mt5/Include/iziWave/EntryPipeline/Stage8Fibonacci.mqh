@@ -306,18 +306,8 @@ public:
            }
         }
 
-      if(w.wavePeakTravelAtr >= 3.50 && f.curRetracePct >= 0.382)
-        {
-         double curAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
-         if(curAdv >= 0.50 * atrVal)
-           {
-            GlobalVariableSet(fibArmedKey, 0.0);
-            GlobalVariableSet(fibPeakKey, 0.0);
-            outReason = StringFormat("Fib 38.2%% runner giveback (wave %.2f ATR, retrace=%.1f%%)",
-                                     w.wavePeakTravelAtr, f.curRetracePct * 100.0);
-            return true;
-           }
-        }
+      // Closed-bar 38.2% wave giveback is handled in one single place:
+      // CExitRideModule::EvaluateWaveRetracementExit() (zero intra-bar duplicate).
       return false;
      }
 

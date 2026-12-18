@@ -412,8 +412,8 @@ def test_stage43_breakout_reentry_three_level_escalation():
     assert "m_fibEngine.State().curExtPct >= 1.618" in dec_mgr
     assert "wBrk.wavePeakTravelAtr >= 3.50" in dec_mgr
     assert 'VerdictWithEdge(armedDir, checkPx, m_srRoomAtr * atrVal, "H4,H1,M15", wallTier, wallEdge, wallFar)' in dec_mgr
-    assert "double reqBufAtr   = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);" in dec_mgr
-    assert "double reqBodyRat  = waveExtended ? 0.45 : 0.0;" in dec_mgr
+    assert "double reqBufAtr  = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);" in dec_mgr
+    assert "double reqBodyRat = waveExtended ? 0.45 : 0.0;" in dec_mgr
     assert "S/R breakout re-entry [extended probe: %s]" in dec_mgr
 
 
@@ -456,8 +456,9 @@ def test_fib_guided_three_regime_m15_wall_arming():
     assert "(hasM15Conf ? 0.40 : 0.65) * initR" in exit_mgr
     assert "(hasM15Conf ? 0.60 : 0.85) * initR" in exit_mgr
     assert "IsSrWallConfluent(mLo, mHi, atrVal, fm, fibConfTag)" in exit_mgr
-    assert "bool   shouldArm      = useFibArm ? fibArmedOk : (waveArmedOk || entryArmedOk);" in exit_ride
-    assert "bool fibRetTrigger = (useFibArm && minFibRetrace > 0.0 && fibRetracePct >= minFibRetrace);" in exit_ride
+    assert "shouldArm = cfg.useFibArm ? fibArmedOk : (waveArmedOk || entryArmedOk);" in exit_ride
+    assert "bool fibRetTrigger = (cfg.isM15Mode && cfg.useFibArm && cfg.minFibRetrace > 0.0 &&" in exit_ride
+    assert "cfg.fibRetracePct >= cfg.minFibRetrace);" in exit_ride
 
 
 def test_full_five_subsystem_fib_upgrade_wiring():
@@ -490,8 +491,12 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "peakFibExt >= 2.00 && fibRetracePct >= 0.382" in exit_ride
     assert "peakFibExt >= 1.272 && fibRetracePct >= 0.382" in exit_ride
 
-    # 4. 3-Regime InitialR + H1xFib Wall Exit
-    assert "double h1MinProfitPrice = 0.0" in exit_ride
+    # 4. 2-Regime (+ Chop-Adaptive) InitialR + H1xFib Wall Exit inside unified S/R watcher
+    assert "struct SSrWallWatchCfg" in exit_ride
+    assert "static bool EvaluateUnifiedSrWallExit(" in exit_ride
+    assert "EvaluateM15ExtendedWallExit" not in exit_ride
+    assert "EvaluateSrWallWatcherExit" not in exit_ride
+    assert "double h1MinProfitPrice;" in exit_ride
     assert "effH1MinProfitPx = (hasH1Conf ? 0.60 : 0.85) * initRH1;" in exit_mgr
     assert "effH1MinProfitPx = (hasH1Conf ? 0.40 : 0.65) * initRH1;" in exit_mgr
 
@@ -505,6 +510,14 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "if(!bankerDone)\n         return false;" in stage8_src
     assert "post-harvest shelf SL -> 161.8%% (%.2f, 2-floor cushion)" in stage8_src
     assert "post-harvest shelf SL -> 127.2%% (%.2f, 2-floor cushion)" in stage8_src
+    # Single closed-bar 38.2% giveback (duplicate intra-bar copy removed from Stage8)
+    assert "Fib 38.2%% runner giveback" not in stage8_src
+
+    # 6. Simplified 2-path DecisionManager (ExecuteManagedEntry + WAITING_BREAK + TryWaveContinuation)
+    assert "bool ExecuteManagedEntry(" in dec_mgr
+    assert "bool TryWaitingBreakout(" in dec_mgr
+    assert "bool TryWaveContinuation(" in dec_mgr
+    assert "m_srClearance.TrySignal" not in dec_mgr
 
     # Safety rails remain strictly non-Fib
     assert "CFibEngineModule" not in risk_src
