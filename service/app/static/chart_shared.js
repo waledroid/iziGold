@@ -300,6 +300,63 @@
         label: "Breakeven",
       };
     }
+
+    /**
+     * Validate a candidate SL price against side-of-market live price.
+     * Returns { ok: boolean, error: string }.
+     */
+    static validatePrice(slPx, meta) {
+      if (!meta) return { ok: false, error: "No active trade." };
+      if (!isFiniteNum(slPx) || slPx <= 0) {
+        return { ok: false, error: "Invalid SL price." };
+      }
+      const livePx = Number(meta.livePx || 0);
+      if (isFiniteNum(livePx) && livePx > 0) {
+        if (meta.dir === "BUY" && slPx >= livePx) {
+          return { ok: false, error: "BUY SL must be below " + livePx.toFixed(2) };
+        }
+        if (meta.dir === "SELL" && slPx <= livePx) {
+          return { ok: false, error: "SELL SL must be above " + livePx.toFixed(2) };
+        }
+      }
+      return { ok: true, error: "" };
+    }
+
+    /**
+     * Estimate basket USD P/L if stopped at slPx.
+     * XAUUSD = 100 oz/lot, BTCUSD = 1 BTC/lot.
+     */
+    static estimatePnl(slPx, meta) {
+      if (!meta || !isFiniteNum(slPx) || !isFiniteNum(meta.avgEntry) || !isFiniteNum(meta.totLots)) {
+        return null;
+      }
+      const sym = String(meta.sym || "XAUUSD").toUpperCase();
+      const contractSize = sym.indexOf("BTC") >= 0 ? 1 : 100;
+      const delta = meta.dir === "BUY" ? (slPx - meta.avgEntry) : (meta.avgEntry - slPx);
+      return delta * meta.totLots * contractSize;
+    }
+
+    /**
+     * Pick initial SL line placement when opening interactive drag mode:
+     * current broker SL if set, otherwise avgEntry (if valid side) or slight offset from livePx.
+     */
+    static initialPrice(meta) {
+      if (!meta) return 0;
+      const curSl = Number(meta.curSl || 0);
+      if (isFiniteNum(curSl) && curSl > 0 && IziMoveSlMath.validatePrice(curSl, meta).ok) {
+        return curSl;
+      }
+      const avgEntry = Number(meta.avgEntry || 0);
+      if (isFiniteNum(avgEntry) && avgEntry > 0 && IziMoveSlMath.validatePrice(avgEntry, meta).ok) {
+        return avgEntry;
+      }
+      const livePx = Number(meta.livePx || 0);
+      if (isFiniteNum(livePx) && livePx > 0) {
+        const step = String(meta.sym || "").toUpperCase().indexOf("BTC") >= 0 ? 150 : 3.0;
+        return meta.dir === "BUY" ? (livePx - step) : (livePx + step);
+      }
+      return avgEntry > 0 ? avgEntry : 0;
+    }
   }
 
   function formatRegimeLabel(raw) {
@@ -671,11 +728,436 @@
     }
   }
 
+  /**
+   * Shared Interactive Drag-to-Move SL Controller for Webapp (:9000) & Telegram Mini-App (:9101).
+   * Lets users drag the SL line directly on Lightweight Charts (mouse + touch) or tap anywhere
+   * on the chart to reposition SL, with live price + estimated USD P/L, BE/+50% snap chips,
+   * side-of-market guard, and one-tap Apply / Cancel.
+   */
+  class IziSlDragger {
+    constructor(opts) {
+      this.opts = opts || {};
+      this.container = this.opts.container || null;
+      this.chart = this.opts.chart || null;
+      this.series = this.opts.series || null;
+      this.compact = !!this.opts.compact;
+      this.active = false;
+      this.dragging = false;
+      this.submitting = false;
+      this.meta = null;
+      this.targetPx = 0;
+      this._pointerId = null;
+      this._clickHandler = null;
+      this._rangeHandler = null;
+      this._keyHandler = null;
+      this._resizeHandler = null;
+      this._els = null;
+      IziSlDragger._ensureStyles();
+    }
+
+    static _ensureStyles() {
+      if (typeof document === "undefined" || document.getElementById("izi-sl-dragger-styles")) return;
+      const st = document.createElement("style");
+      st.id = "izi-sl-dragger-styles";
+      st.textContent = [
+        ".izi-sld-root{position:absolute;inset:0;pointer-events:none;z-index:12;user-select:none;-webkit-user-select:none;overflow:hidden;}",
+        ".izi-sld-old{position:absolute;left:0;right:56px;height:0;border-top:1px dashed rgba(251,113,133,0.45);pointer-events:none;display:none;}",
+        ".izi-sld-old-lbl{position:absolute;left:8px;top:-15px;font:600 9px 'JetBrains Mono',monospace;color:rgba(251,113,133,0.75);background:rgba(13,17,26,0.72);padding:1px 4px;border-radius:3px;}",
+        ".izi-sld-hit{position:absolute;left:0;right:0;height:44px;margin-top:-22px;pointer-events:auto;cursor:ns-resize;touch-action:none;display:flex;align-items:center;}",
+        ".izi-sld-line{position:absolute;left:0;right:0;top:50%;height:2px;background:#f59e0b;box-shadow:0 0 10px rgba(245,158,11,0.65);pointer-events:none;transition:background 0.1s;}",
+        ".izi-sld-hit.is-profit .izi-sld-line{background:#10b981;box-shadow:0 0 10px rgba(16,185,129,0.65);}",
+        ".izi-sld-hit.is-risk .izi-sld-line{background:#fb7185;box-shadow:0 0 10px rgba(251,113,133,0.65);}",
+        ".izi-sld-hit.is-invalid .izi-sld-line{background:#ef4444;box-shadow:0 0 12px rgba(239,68,68,0.85);height:2px;}",
+        ".izi-sld-grip{position:relative;margin-left:8px;z-index:2;padding:3px 8px;border-radius:999px;font:700 10px 'JetBrains Mono',monospace;letter-spacing:0.03em;color:#0b0f19;background:#f59e0b;box-shadow:0 2px 8px rgba(0,0,0,0.55);white-space:nowrap;}",
+        ".izi-sld-hit.is-profit .izi-sld-grip{background:#10b981;color:#041a12;}",
+        ".izi-sld-hit.is-risk .izi-sld-grip{background:#fb7185;color:#1f070c;}",
+        ".izi-sld-hit.is-invalid .izi-sld-grip{background:#ef4444;color:#fff;}",
+        ".izi-sld-tag{position:relative;margin-left:auto;margin-right:6px;z-index:2;padding:3px 8px;border-radius:6px;font:700 11px 'JetBrains Mono',monospace;color:#fff;background:rgba(13,17,26,0.92);border:1.5px solid #f59e0b;box-shadow:0 2px 10px rgba(0,0,0,0.6);white-space:nowrap;}",
+        ".izi-sld-hit.is-profit .izi-sld-tag{border-color:#10b981;color:#6ee7b7;}",
+        ".izi-sld-hit.is-risk .izi-sld-tag{border-color:#fb7185;color:#fda4af;}",
+        ".izi-sld-hit.is-invalid .izi-sld-tag{border-color:#ef4444;color:#fecaca;background:rgba(127,29,29,0.92);}",
+        ".izi-sld-bar{position:absolute;top:8px;left:50%;transform:translateX(-50%);pointer-events:auto;display:flex;align-items:center;gap:5px;padding:5px 7px;border-radius:10px;background:rgba(13,17,26,0.94);border:1px solid rgba(245,197,66,0.45);box-shadow:0 6px 20px rgba(0,0,0,0.65);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);max-width:calc(100% - 16px);flex-wrap:wrap;justify-content:center;}",
+        ".izi-sld-bar.compact{top:6px;padding:4px 6px;gap:4px;}",
+        ".izi-sld-msg{font:600 10px 'JetBrains Mono',monospace;color:#cbd5e1;padding:0 4px;white-space:nowrap;}",
+        ".izi-sld-msg.err{color:#fb7185;}",
+        ".izi-sld-btn{border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.06);color:#f8fafc;border-radius:6px;padding:4px 8px;font:700 11px 'Plus Jakarta Sans',system-ui,sans-serif;cursor:pointer;line-height:1.2;white-space:nowrap;transition:all 0.12s;}",
+        ".izi-sld-bar.compact .izi-sld-btn{padding:4px 7px;font-size:10px;}",
+        ".izi-sld-btn:hover:not(:disabled){background:rgba(255,255,255,0.14);}",
+        ".izi-sld-btn:disabled{opacity:0.4;cursor:not-allowed;}",
+        ".izi-sld-btn-apply{background:#10b981;border-color:#10b981;color:#041a12;font-weight:800;}",
+        ".izi-sld-btn-apply:hover:not(:disabled){background:#34d399;border-color:#34d399;}",
+        ".izi-sld-btn-cancel{background:rgba(244,63,94,0.15);border-color:rgba(244,63,94,0.4);color:#fda4af;}",
+        ".izi-sld-btn-cancel:hover:not(:disabled){background:rgba(244,63,94,0.28);}"
+      ].join("\n");
+      document.head.appendChild(st);
+    }
+
+    _haptic(kind) {
+      try {
+        const hf = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.HapticFeedback;
+        if (!hf) return;
+        if (kind === "select" && hf.selectionChanged) hf.selectionChanged();
+        else if (hf.impactOccurred) hf.impactOccurred(kind || "light");
+      } catch (e) {}
+    }
+
+    isActive() {
+      return !!this.active;
+    }
+
+    setChart(chart, series, container) {
+      if (chart) this.chart = chart;
+      if (series) this.series = series;
+      if (container) this.container = container;
+    }
+
+    _buildDom() {
+      if (this._els || !this.container) return;
+      const root = document.createElement("div");
+      root.className = "izi-sld-root";
+
+      const oldLine = document.createElement("div");
+      oldLine.className = "izi-sld-old";
+      const oldLbl = document.createElement("span");
+      oldLbl.className = "izi-sld-old-lbl";
+      oldLbl.textContent = "OLD SL";
+      oldLine.appendChild(oldLbl);
+      root.appendChild(oldLine);
+
+      const hit = document.createElement("div");
+      hit.className = "izi-sld-hit";
+      const line = document.createElement("div");
+      line.className = "izi-sld-line";
+      const grip = document.createElement("span");
+      grip.className = "izi-sld-grip";
+      grip.textContent = "⇅ DRAG SL";
+      const tag = document.createElement("span");
+      tag.className = "izi-sld-tag";
+      hit.appendChild(line);
+      hit.appendChild(grip);
+      hit.appendChild(tag);
+      root.appendChild(hit);
+
+      const bar = document.createElement("div");
+      bar.className = "izi-sld-bar" + (this.compact ? " compact" : "");
+      const msg = document.createElement("span");
+      msg.className = "izi-sld-msg";
+      const btnBe = document.createElement("button");
+      btnBe.type = "button";
+      btnBe.className = "izi-sld-btn";
+      btnBe.textContent = "BE";
+      btnBe.title = "Snap SL to Breakeven";
+      const btnHalf = document.createElement("button");
+      btnHalf.type = "button";
+      btnHalf.className = "izi-sld-btn";
+      btnHalf.textContent = "+50%";
+      btnHalf.title = "Snap SL to +50% profit";
+      const btnApply = document.createElement("button");
+      btnApply.type = "button";
+      btnApply.className = "izi-sld-btn izi-sld-btn-apply";
+      btnApply.textContent = "✓ Apply";
+      const btnType = document.createElement("button");
+      btnType.type = "button";
+      btnType.className = "izi-sld-btn";
+      btnType.textContent = "⌨";
+      btnType.title = "Type exact SL price";
+      if (typeof this.opts.onOpenModal !== "function") btnType.style.display = "none";
+      const btnCancel = document.createElement("button");
+      btnCancel.type = "button";
+      btnCancel.className = "izi-sld-btn izi-sld-btn-cancel";
+      btnCancel.textContent = "✕";
+      btnCancel.title = "Cancel (Esc)";
+
+      bar.appendChild(msg);
+      bar.appendChild(btnBe);
+      bar.appendChild(btnHalf);
+      bar.appendChild(btnApply);
+      bar.appendChild(btnType);
+      bar.appendChild(btnCancel);
+      root.appendChild(bar);
+
+      this.container.appendChild(root);
+
+      const self = this;
+      btnBe.addEventListener("click", function (e) { e.stopPropagation(); self._snapPreset("be"); });
+      btnHalf.addEventListener("click", function (e) { e.stopPropagation(); self._snapPreset("half"); });
+      btnApply.addEventListener("click", function (e) { e.stopPropagation(); self._apply(); });
+      btnCancel.addEventListener("click", function (e) { e.stopPropagation(); self.close(); });
+      btnType.addEventListener("click", function (e) {
+        e.stopPropagation();
+        const px = self.targetPx;
+        self.close();
+        if (typeof self.opts.onOpenModal === "function") self.opts.onOpenModal(px);
+      });
+
+      const onDown = function (e) {
+        if (!self.active || self.submitting) return;
+        e.preventDefault();
+        e.stopPropagation();
+        self.dragging = true;
+        self._pointerId = e.pointerId;
+        try { hit.setPointerCapture(e.pointerId); } catch (err) {}
+        self._setChartInteract(false);
+        self._updateFromClientY(e.clientY);
+      };
+      const onMove = function (e) {
+        if (!self.dragging || (self._pointerId != null && e.pointerId !== self._pointerId)) return;
+        e.preventDefault();
+        self._updateFromClientY(e.clientY);
+      };
+      const onUp = function (e) {
+        if (!self.dragging) return;
+        self.dragging = false;
+        try { if (self._pointerId != null) hit.releasePointerCapture(self._pointerId); } catch (err) {}
+        self._pointerId = null;
+        self._setChartInteract(true);
+        self._haptic("select");
+      };
+      hit.addEventListener("pointerdown", onDown);
+      hit.addEventListener("pointermove", onMove);
+      hit.addEventListener("pointerup", onUp);
+      hit.addEventListener("pointercancel", onUp);
+
+      this._els = { root, oldLine, oldLbl, hit, line, grip, tag, bar, msg, btnBe, btnHalf, btnApply, btnType, btnCancel };
+    }
+
+    _setChartInteract(enabled) {
+      if (!this.chart || typeof this.chart.applyOptions !== "function") return;
+      try {
+        this.chart.applyOptions({
+          handleScroll: enabled ? { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true } : false,
+          handleScale: enabled ? { axisPressedMouseMove: true, mouseWheel: true, pinch: true } : false,
+        });
+      } catch (e) {}
+    }
+
+    _updateFromClientY(clientY) {
+      if (!this.container || !this.series || typeof this.series.coordinateToPrice !== "function") return;
+      const rect = this.container.getBoundingClientRect();
+      const y = Math.max(8, Math.min(rect.height - 8, clientY - rect.top));
+      const px = this.series.coordinateToPrice(y);
+      if (isFiniteNum(px) && px > 0) {
+        this.targetPx = Math.round(px * 100) / 100;
+        this._render();
+      }
+    }
+
+    _snapPreset(preset) {
+      if (!this.meta) return;
+      const res = IziMoveSlMath.computePreset(preset, this.meta);
+      if (!res.ok) {
+        this._setError(res.error);
+        return;
+      }
+      this.targetPx = Math.round(res.price * 100) / 100;
+      this._haptic("select");
+      this._render();
+    }
+
+    _setError(text) {
+      if (!this._els) return;
+      this._els.msg.textContent = text;
+      this._els.msg.classList.add("err");
+    }
+
+    _render() {
+      if (!this.active || !this._els || !this.series || !this.container) return;
+      const meta = this.meta;
+      if (!meta) { this.close(); return; }
+
+      const rect = this.container.getBoundingClientRect();
+      const h = rect.height || 300;
+      const els = this._els;
+
+      // 1. Old SL ghost line
+      const curSl = Number(meta.curSl || 0);
+      if (isFiniteNum(curSl) && curSl > 0) {
+        const yOld = this.series.priceToCoordinate(curSl);
+        if (yOld != null && yOld >= 4 && yOld <= h - 4) {
+          els.oldLine.style.display = "block";
+          els.oldLine.style.top = yOld.toFixed(1) + "px";
+          els.oldLbl.textContent = "OLD SL " + curSl.toFixed(2);
+        } else {
+          els.oldLine.style.display = "none";
+        }
+      } else {
+        els.oldLine.style.display = "none";
+      }
+
+      // 2. Draggable New SL line position (clamped to chart viewport so handle stays grabbable)
+      let yNew = this.series.priceToCoordinate(this.targetPx);
+      let offEdge = false;
+      if (yNew == null || !isFiniteNum(yNew)) {
+        yNew = h * 0.5;
+        offEdge = true;
+      } else if (yNew < 44) {
+        yNew = 44;
+        offEdge = true;
+      } else if (yNew > h - 24) {
+        yNew = h - 24;
+        offEdge = true;
+      }
+      els.hit.style.top = yNew.toFixed(1) + "px";
+
+      // 3. Validity + estimated USD P/L readout
+      const val = IziMoveSlMath.validatePrice(this.targetPx, meta);
+      const est = IziMoveSlMath.estimatePnl(this.targetPx, meta);
+      const estStr = (est != null && isFiniteNum(est))
+        ? ((est >= 0 ? "+$" : "-$") + Math.abs(est).toFixed(2))
+        : "";
+
+      els.hit.classList.remove("is-profit", "is-risk", "is-invalid");
+      if (!val.ok) {
+        els.hit.classList.add("is-invalid");
+        els.grip.textContent = "⚠ INVALID";
+        els.tag.textContent = "SL " + this.targetPx.toFixed(2);
+        els.msg.textContent = val.error;
+        els.msg.classList.add("err");
+      } else {
+        const tol = String(meta.sym || "").toUpperCase().indexOf("BTC") >= 0 ? 5 : 0.15;
+        const isBe = Math.abs(this.targetPx - Number(meta.avgEntry || 0)) <= tol;
+        if (est != null && est > 0.05) {
+          els.hit.classList.add("is-profit");
+        } else if (!isBe && est != null && est < -0.05) {
+          els.hit.classList.add("is-risk");
+        }
+        els.grip.textContent = offEdge ? "⇅ DRAG SL" : (isBe ? "⇅ BE SL" : "⇅ DRAG SL");
+        els.tag.textContent = "NEW SL " + this.targetPx.toFixed(2) + (estStr ? " · " + estStr : "");
+        els.msg.classList.remove("err");
+        els.msg.textContent = this.submitting
+          ? "Sending…"
+          : (this.compact ? (meta.dir + " · Drag or tap") : (meta.sym + " " + meta.dir + " · Drag line or tap chart"));
+      }
+
+      // Enable/disable +50% button based on profit
+      const halfRes = IziMoveSlMath.computePreset("half", meta);
+      els.btnHalf.disabled = this.submitting || !halfRes.ok;
+      els.btnBe.disabled = this.submitting || !IziMoveSlMath.validatePrice(Number(meta.avgEntry || 0), meta).ok;
+      els.btnApply.disabled = this.submitting || !val.ok;
+    }
+
+    async _apply() {
+      if (!this.active || this.submitting || !this.meta) return;
+      const val = IziMoveSlMath.validatePrice(this.targetPx, this.meta);
+      if (!val.ok) {
+        this._setError(val.error);
+        return;
+      }
+      if (typeof this.opts.onApply !== "function") return;
+      this.submitting = true;
+      this._haptic("medium");
+      this._render();
+      try {
+        const res = await this.opts.onApply(this.targetPx, this.meta);
+        if (res && res.ok === false) {
+          this.submitting = false;
+          this._render();
+          this._setError(res.error || "Move SL failed");
+          return;
+        }
+        this.close();
+      } catch (err) {
+        this.submitting = false;
+        this._render();
+        this._setError("Network error");
+      }
+    }
+
+    open(meta) {
+      if (!meta || !this.container || !this.chart || !this.series) return false;
+      this.meta = Object.assign({}, meta);
+      this.targetPx = Math.round(IziMoveSlMath.initialPrice(this.meta) * 100) / 100;
+      this.submitting = false;
+      this.active = true;
+      this._buildDom();
+      this._els.root.style.display = "block";
+
+      const self = this;
+      if (!this._clickHandler && typeof this.chart.subscribeClick === "function") {
+        this._clickHandler = function (param) {
+          if (!self.active || self.dragging || self.submitting) return;
+          if (!param || !param.point || !isFiniteNum(param.point.y)) return;
+          const px = self.series.coordinateToPrice(param.point.y);
+          if (isFiniteNum(px) && px > 0) {
+            self.targetPx = Math.round(px * 100) / 100;
+            self._haptic("select");
+            self._render();
+          }
+        };
+        try { this.chart.subscribeClick(this._clickHandler); } catch (e) {}
+      }
+      if (!this._rangeHandler && this.chart.timeScale) {
+        this._rangeHandler = function () {
+          if (self.active) requestAnimationFrame(function () { self._render(); });
+        };
+        try { this.chart.timeScale().subscribeVisibleLogicalRangeChange(this._rangeHandler); } catch (e) {}
+      }
+      if (!this._keyHandler) {
+        this._keyHandler = function (e) {
+          if (!self.active) return;
+          if (e.key === "Escape") { e.preventDefault(); self.close(); }
+          else if (e.key === "Enter") { e.preventDefault(); self._apply(); }
+        };
+        window.addEventListener("keydown", this._keyHandler);
+      }
+      if (!this._resizeHandler) {
+        this._resizeHandler = function () {
+          if (self.active) requestAnimationFrame(function () { self._render(); });
+        };
+        window.addEventListener("resize", this._resizeHandler);
+      }
+
+      this._render();
+      if (typeof this.opts.onStateChange === "function") this.opts.onStateChange(true);
+      return true;
+    }
+
+    syncMeta(meta) {
+      if (!this.active) return;
+      if (!meta || (this.meta && meta.sym !== this.meta.sym)) {
+        this.close();
+        return;
+      }
+      this.meta = Object.assign({}, meta);
+      if (!this.dragging) this._render();
+    }
+
+    close() {
+      if (!this.active && !this._els) return;
+      this.active = false;
+      this.dragging = false;
+      this.submitting = false;
+      this._pointerId = null;
+      this._setChartInteract(true);
+      if (this._els && this._els.root) {
+        this._els.root.style.display = "none";
+      }
+      if (this._clickHandler && this.chart && typeof this.chart.unsubscribeClick === "function") {
+        try { this.chart.unsubscribeClick(this._clickHandler); } catch (e) {}
+      }
+      this._clickHandler = null;
+      if (this._rangeHandler && this.chart && this.chart.timeScale) {
+        try { this.chart.timeScale().unsubscribeVisibleLogicalRangeChange(this._rangeHandler); } catch (e) {}
+      }
+      this._rangeHandler = null;
+      if (this._keyHandler) {
+        window.removeEventListener("keydown", this._keyHandler);
+        this._keyHandler = null;
+      }
+      if (this._resizeHandler) {
+        window.removeEventListener("resize", this._resizeHandler);
+        this._resizeHandler = null;
+      }
+      if (typeof this.opts.onStateChange === "function") this.opts.onStateChange(false);
+    }
+  }
+
   global.IziShared = {
     VolumeProfile: IziVolumeProfile,
     FibOverlay: IziFibOverlay,
     Viewport: IziChartViewport,
     MoveSlMath: IziMoveSlMath,
+    SlDragger: IziSlDragger,
     formatRegimeLabel: formatRegimeLabel,
     formatWallLabel: formatWallLabel,
     selectSixWalls: selectSixWalls,

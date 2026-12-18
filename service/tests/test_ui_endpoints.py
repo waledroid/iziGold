@@ -202,6 +202,30 @@ def test_api_move_sl_custom_price_and_heartbeat_dispatch(client):
     assert "topFillColor" not in js
 
 
+def test_interactive_drag_sl_wiring_webapp_and_miniapp(client):
+    """Verify shared interactive drag-to-move SL controller is wired on both Webapp & Mini-App."""
+    shared = client.get("/static/chart_shared.js").text
+    dash_html = client.get("/static/dashboard.html").text
+    dash_js = client.get("/static/dashboard.js").text
+    mini_html = client.get("/static/miniapp.html").text
+
+    assert "class IziSlDragger" in shared
+    assert "SlDragger: IziSlDragger" in shared
+    assert "static validatePrice(" in shared
+    assert "static estimatePnl(" in shared
+    assert "static initialPrice(" in shared
+    assert "coordinateToPrice(" in shared
+    assert "setPointerCapture(" in shared
+
+    assert 'onclick="toggleMoveSlDrag()"' in dash_html
+    assert "new window.IziShared.SlDragger(" in dash_js
+    assert "function toggleMoveSlDrag()" in dash_js
+
+    assert 'onclick="toggleMoveSlDrag()"' in mini_html
+    assert "new window.IziShared.SlDragger(" in mini_html
+    assert "window.toggleMoveSlDrag = toggleMoveSlDrag;" in mini_html
+
+
 def test_vocabs_page_serves_and_navs_link_it(client):
     r = client.get("/vocabs")
     assert r.status_code == 200

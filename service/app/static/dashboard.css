@@ -498,10 +498,11 @@ body {
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.btn-move-sl:hover:not(:disabled) {
+.btn-move-sl:hover:not(:disabled),
+.btn-move-sl.active:not(:disabled) {
   background: #f5c542;
   color: #0b0f19;
-  box-shadow: 0 0 12px rgba(245, 197, 66, 0.4);
+  box-shadow: 0 0 12px rgba(245, 197, 66, 0.45);
 }
 .btn-move-sl:disabled {
   opacity: 0.35;

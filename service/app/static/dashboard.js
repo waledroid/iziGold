@@ -539,6 +539,7 @@ async function state(){
     const activePosList = _activeAsset === 'BTCUSD' ? btcPositions : goldPositions;
     if($('moveSlBtn')) $('moveSlBtn').disabled = activePosList.length === 0;
     if($('closeAll')) $('closeAll').disabled = posCount === 0;
+    if(_slDragger && _slDragger.isActive()) _slDragger.syncMeta(_activeBasketMeta());
 
     updateChartStatusHud();
   } catch(e) {
@@ -681,6 +682,60 @@ async function quickOpenOrder(dir){
 }
 
 let _moveSlCtx = null;
+let _slDragger = null;
+
+function _ensureSlDragger(){
+  if(!window.IziShared || !window.IziShared.SlDragger) return null;
+  if(!_slDragger){
+    _slDragger = new window.IziShared.SlDragger({
+      container: $('chartWrap'),
+      chart: chart,
+      series: candleSeries,
+      compact: false,
+      onOpenModal: (prefillPx) => {
+        openMoveSlModal(prefillPx);
+      },
+      onStateChange: (active) => {
+        const btn = $('moveSlBtn');
+        if(btn){
+          btn.classList.toggle('active', !!active);
+          btn.textContent = active ? 'Cancel SL' : 'Move SL';
+        }
+      },
+      onApply: async (slPx, meta) => {
+        const r = await postJson('/api/move-sl', { symbol: meta.sym, mode: 'price', sl_price: slPx });
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){
+          return { ok: false, error: d.detail || ('Error ' + r.status) };
+        }
+        setTimeout(() => { state(); refreshChartAndTrades(); }, 1000);
+        return { ok: true };
+      }
+    });
+  } else {
+    _slDragger.setChart(chart, candleSeries, $('chartWrap'));
+  }
+  return _slDragger;
+}
+
+function toggleMoveSlDrag(){
+  const dragger = _ensureSlDragger();
+  if(!dragger){
+    openMoveSlModal();
+    return;
+  }
+  if(dragger.isActive()){
+    dragger.close();
+    return;
+  }
+  const meta = _activeBasketMeta();
+  if(!meta){
+    alert(`No open ${_activeAsset} trade to adjust SL.`);
+    return;
+  }
+  if(typeof closeDockDrawer === 'function') closeDockDrawer();
+  dragger.open(meta);
+}
 
 function _activeBasketMeta(){
   const sym = (_activeAsset || 'XAUUSD').toUpperCase();
@@ -703,7 +758,7 @@ function _activeBasketMeta(){
   return { sym, dir, count: positions.length, totLots, avgEntry, livePx, curSl };
 }
 
-function openMoveSlModal(){
+function openMoveSlModal(prefillPx){
   const meta = _activeBasketMeta();
   if(!meta){
     alert(`No open ${_activeAsset} trade to adjust SL.`);
@@ -720,9 +775,10 @@ function openMoveSlModal(){
   const inp = $('moveSlPriceInput');
   const hint = $('moveSlHint');
   if(inp){
-    // Pre-fill smart suggestion: midpoint if in profit, else avg entry (or current SL)
     const inProfit = meta.livePx > 0 && (meta.dir === 'BUY' ? meta.livePx > meta.avgEntry : meta.livePx < meta.avgEntry);
-    const suggested = inProfit ? ((meta.avgEntry + meta.livePx) / 2) : meta.avgEntry;
+    const suggested = (Number.isFinite(Number(prefillPx)) && Number(prefillPx) > 0)
+      ? Number(prefillPx)
+      : (inProfit ? ((meta.avgEntry + meta.livePx) / 2) : meta.avgEntry);
     inp.value = suggested > 0 ? suggested.toFixed(2) : '';
   }
   if(hint){
@@ -815,6 +871,7 @@ async function submitMoveSl(){
 }
 
 function resetChartForAssetSwitch(){
+  if(_slDragger && _slDragger.isActive()) _slDragger.close();
   clearChartPriceLines(_srLines);
   clearChartPriceLines(_previewLines);
   clearChartPriceLines(_basketLines);

@@ -203,7 +203,7 @@
 
       <!-- Bottom 4-Button Execution Dock (Evenly Distributed Under Chart) -->
       <div class="chart-exec-bar" id="chartExecBar">
-        <button type="button" id="moveSlBtn" class="btn-move-sl" onclick="openMoveSlModal()" title="Move Stop Loss on Active Trade" disabled>Move SL</button>
+        <button type="button" id="moveSlBtn" class="btn-move-sl" onclick="toggleMoveSlDrag()" title="Drag Stop Loss line directly on chart" disabled>Move SL</button>
         <button type="button" id="tabBuyBtn" class="btn-quick-buy" onclick="quickOpenOrder('BUY')">Buy</button>
         <button type="button" id="tabSellBtn" class="btn-quick-sell" onclick="quickOpenOrder('SELL')">Sell</button>
         <button type="button" id="closeAll" class="btn-flat" onclick="closeAllPos()" title="Close Open Deals" disabled>Flat</button>

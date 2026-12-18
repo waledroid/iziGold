@@ -651,9 +651,11 @@ body {
   border: 1px solid rgba(245, 197, 66, 0.42);
   color: #f5c542;
 }
-.btn-move-sl:hover:not(:disabled) {
+.btn-move-sl:hover:not(:disabled),
+.btn-move-sl.active:not(:disabled) {
   background: #f5c542;
   color: #0b0f19;
+  box-shadow: 0 0 12px rgba(245, 197, 66, 0.45);
 }
 .btn-buy {
   background: rgba(16, 185, 129, 0.15);
@@ -1234,7 +1236,7 @@ body {
 <!-- 6. Bottom 4-Button Evenly Distributed Execution Dock (Move SL | Buy | Sell | Flat) -->
 <div id="tradeDock">
   <div class="trade-btns">
-    <button type="button" id="moveSlBtn" class="trade-action-btn btn-move-sl" onclick="openMoveSlModal()" title="Move Stop Loss on Active Trade" disabled>
+    <button type="button" id="moveSlBtn" class="trade-action-btn btn-move-sl" onclick="toggleMoveSlDrag()" title="Drag Stop Loss line directly on chart" disabled>
       Move SL
     </button>
     <button type="button" id="btnBuy" class="trade-action-btn btn-buy" onclick="executeTrade('BUY')">
@@ -2312,6 +2314,7 @@ body {
     if (posSection) posSection.classList.toggle("is-flat", valid.length === 0);
     if (moveSlBtn) moveSlBtn.disabled = (valid.length === 0);
     if (flatBtn) flatBtn.disabled = (valid.length === 0);
+    if (_slDragger && _slDragger.isActive()) _slDragger.syncMeta(_activeBasketMeta());
     if (tabOpenBadge) {
       tabOpenBadge.textContent = valid.length;
       tabOpenBadge.classList.toggle("has-open", valid.length > 0);
@@ -2826,6 +2829,7 @@ body {
   // ---- Market Switcher (Gold vs Bitcoin) ----
   function switchAsset(sym) {
     if (sym === currentSymbol) return;
+    if (_slDragger && _slDragger.isActive()) _slDragger.close();
     currentSymbol = sym;
 
     var btnGold = document.getElementById("btnGold");
@@ -2919,7 +2923,67 @@ body {
       .catch(function () { showToast("Offline"); });
   }
 
-  // ---- Move SL Modal (Matches localhost:9000) ----
+  // ---- Interactive Chart Drag-to-Move SL (Shared IziSlDragger) + Modal Fallback ----
+  var _slDragger = null;
+
+  function _ensureSlDragger() {
+    if (!window.IziShared || !window.IziShared.SlDragger) return null;
+    var wrap = document.getElementById("chartWrap");
+    if (!_slDragger) {
+      _slDragger = new window.IziShared.SlDragger({
+        container: wrap,
+        chart: chart,
+        series: series,
+        compact: true,
+        onOpenModal: function (prefillPx) {
+          openMoveSlModal(prefillPx);
+        },
+        onStateChange: function (active) {
+          var btn = document.getElementById("moveSlBtn");
+          if (btn) {
+            btn.classList.toggle("active", !!active);
+            btn.textContent = active ? "Cancel SL" : "Move SL";
+          }
+        },
+        onApply: function (slPx, meta) {
+          return fetch("/api/action", {
+            method: "POST",
+            headers: Object.assign({ "Content-Type": "application/json" }, initHeaders()),
+            body: JSON.stringify({ action: "move_sl", symbol: meta.sym, mode: "price", sl_price: slPx })
+          })
+            .then(function (r) { return r.json().catch(function () { return {}; }); })
+            .then(function (res) {
+              if (res && res.ok) {
+                showToast(res.message || ("SL → " + slPx.toFixed(2)));
+                setTimeout(loadLive, 800);
+                return { ok: true };
+              }
+              return { ok: false, error: (res && (res.message || res.detail)) || "Failed" };
+            });
+        }
+      });
+    } else {
+      _slDragger.setChart(chart, series, wrap);
+    }
+    return _slDragger;
+  }
+
+  function toggleMoveSlDrag() {
+    var dragger = _ensureSlDragger();
+    if (!dragger) {
+      openMoveSlModal();
+      return;
+    }
+    if (dragger.isActive()) {
+      dragger.close();
+      return;
+    }
+    var meta = _activeBasketMeta();
+    if (!meta) return;
+    try { selectTab("chart"); } catch (e) {}
+    dragger.open(meta);
+  }
+
   function _activeBasketMeta() {
     if (!Array.isArray(_livePositions) || !_livePositions.length) return null;
     var dir = String(_livePositions[0].direction || "BUY").toUpperCase();
@@ -2936,7 +3000,7 @@ body {
     return { sym: currentSymbol, dir: dir, count: _livePositions.length, totLots: totLots, avgEntry: avgEntry, livePx: livePx, curSl: curSl };
   }
 
-  function openMoveSlModal() {
+  function openMoveSlModal(prefillPx) {
     var meta = _activeBasketMeta();
     if (!meta) return;
     var modal = document.getElementById("moveSlModal");
@@ -2953,7 +3017,9 @@ body {
     if (elC) elC.textContent = meta.curSl > 0 ? meta.curSl.toFixed(2) : "None";
     if (inp) {
       var inProfit = meta.livePx > 0 && (meta.dir === "BUY" ? meta.livePx > meta.avgEntry : meta.livePx < meta.avgEntry);
-      var sug = inProfit ? ((meta.avgEntry + meta.livePx) / 2) : meta.avgEntry;
+      var sug = (Number.isFinite(Number(prefillPx)) && Number(prefillPx) > 0)
+        ? Number(prefillPx)
+        : (inProfit ? ((meta.avgEntry + meta.livePx) / 2) : meta.avgEntry);
       inp.value = sug > 0 ? sug.toFixed(2) : "";
     }
     if (hint) {
@@ -3467,6 +3533,7 @@ body {
   window.switchAsset = switchAsset;
   window.focusDealOnChart = focusDealOnChart;
   window.togglePause = togglePause;
+  window.toggleMoveSlDrag = toggleMoveSlDrag;
   window.openMoveSlModal = openMoveSlModal;
   window.closeMoveSlModal = closeMoveSlModal;
   window.fillMoveSlPreset = fillMoveSlPreset;
