@@ -66,6 +66,13 @@ public:
 
    void Init() {}
 
+   static bool IsBtcSymbol()
+     {
+      string sym = _Symbol;
+      StringToUpper(sym);
+      return (StringFind(sym, "BTC") >= 0);
+     }
+
    // Layer A (Fib Filter) flags
    bool UseShadowLog()         const { return m_shadowLog.IsEnabled(); }
    bool UsePullbackGolden()    const { return IsEnabled() && m_pullbackGoldenZone.IsEnabled(); }
@@ -293,7 +300,10 @@ public:
             if(isBuy && currentPx > peakPx)      { peakPx = currentPx; GlobalVariableSet(fibPeakKey, peakPx); }
             else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx)) { peakPx = currentPx; GlobalVariableSet(fibPeakKey, peakPx); }
 
-            double rejAtr = (f.ActiveExtensionTargetCluster() >= 2) ? 0.25 : 0.32;
+            bool isBtcExt = IsBtcSymbol();
+            double rejAtr = isBtcExt
+                            ? ((f.ActiveExtensionTargetCluster() >= 2) ? 0.30 : 0.38)
+                            : ((f.ActiveExtensionTargetCluster() >= 2) ? 0.25 : 0.32);
             double retrace = isBuy ? (peakPx - currentPx) : (currentPx - peakPx);
             if(retrace >= rejAtr * atrVal)
               {
@@ -348,7 +358,7 @@ public:
       return true;
      }
 
-   // B2. 2-Regime Structural Fib Stop-Loss (replaces blind fixed ATR SL when Fib Trade SL is ON)
+   // B2. Market-Aware 2-Regime Structural Fib Stop-Loss (separate Gold vs BTC wick safety rails)
    double ComputeFibStopLoss(bool isBuy, double entryPx, double baseSl, double atrVal,
                              string activeRegime, const SFibState &f, string &outTag) const
      {
@@ -356,27 +366,30 @@ public:
       if(!UseFibSl() || !f.valid || entryPx <= 0.0 || atrVal <= 0.0)
          return baseSl;
 
+      bool isBtc = IsBtcSymbol();
       double anchor = 0.0;
       double bufAtr = 0.20, minAtr = 1.00, maxAtr = 1.85;
       string anchorName = "";
 
       if(activeRegime == "wave_rider")
         {
-         // Wide structural runner stop: Swing A + 0.25 ATR cushion, clamped [1.25, 2.25] ATR
+         // Wide structural runner stop: Swing A + market-aware wick cushion
+         //   Gold: +0.25 ATR [1.25, 2.25] | BTC: +0.40 ATR [1.50, 2.75]
          anchor     = (f.retAnchorA > 0.0) ? f.retAnchorA : f.ret786;
          anchorName = (f.retAnchorA > 0.0) ? "SwingA" : "F78.6";
-         bufAtr     = 0.25;
-         minAtr     = 1.25;
-         maxAtr     = 2.25;
+         bufAtr     = isBtc ? 0.40 : 0.25;
+         minAtr     = isBtc ? 1.50 : 1.25;
+         maxAtr     = isBtc ? 2.75 : 2.25;
         }
       else
         {
-         // Hybrid Runner balanced stop: F 78.6% (fallback Swing A) + 0.20 ATR, clamped [1.00, 1.85] ATR
+         // Hybrid Runner balanced stop: F 78.6% (fallback Swing A) + market-aware wick cushion
+         //   Gold: +0.20 ATR [1.00, 1.85] | BTC: +0.35 ATR [1.25, 2.40]
          anchor     = (f.ret786 > 0.0) ? f.ret786 : f.retAnchorA;
          anchorName = (f.ret786 > 0.0) ? "F78.6" : "SwingA";
-         bufAtr     = 0.20;
-         minAtr     = 1.00;
-         maxAtr     = 1.85;
+         bufAtr     = isBtc ? 0.35 : 0.20;
+         minAtr     = isBtc ? 1.25 : 1.00;
+         maxAtr     = isBtc ? 2.40 : 1.85;
         }
 
       if(anchor <= 0.0) return baseSl;
@@ -394,8 +407,8 @@ public:
       if((isBuy && finalSl >= entryPx) || (!isBuy && finalSl <= entryPx))
          return baseSl;
 
-      outTag = StringFormat("FibSL[%s/%s]=%.2f (%.2f ATR)",
-                            activeRegime, anchorName, finalSl, clampedDist / atrVal);
+      outTag = StringFormat("FibSL[%s/%s/%s]=%.2f (%.2f ATR)",
+                            isBtc ? "BTC" : "XAU", activeRegime, anchorName, finalSl, clampedDist / atrVal);
       return finalSl;
      }
 

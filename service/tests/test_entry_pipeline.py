@@ -558,3 +558,25 @@ def test_fib_engine_daily_ops_hardening_and_tg_command(client):
     redacted_reply = handle_command("fib", app, redacted=True)
     assert isinstance(redacted_reply, str)
     assert "$42.50" not in redacted_reply and "Fib Full" in redacted_reply
+
+
+def test_market_aware_fib_sl_and_btc_extension_pullback():
+    """Verify separate Gold vs BTC Fib SL wick buffers/guardrails and wider BTC extension pullback."""
+    stage8 = (ROOT / "mt5" / "Include" / "iziWave" / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
+
+    # Symbol detector
+    assert "static bool IsBtcSymbol()" in stage8
+    assert 'StringFind(sym, "BTC") >= 0' in stage8
+
+    # Market-aware Fib SL guardrails (hybrid_runner & wave_rider)
+    assert "bufAtr     = isBtc ? 0.40 : 0.25;" in stage8
+    assert "minAtr     = isBtc ? 1.50 : 1.25;" in stage8
+    assert "maxAtr     = isBtc ? 2.75 : 2.25;" in stage8
+    assert "bufAtr     = isBtc ? 0.35 : 0.20;" in stage8
+    assert "minAtr     = isBtc ? 1.25 : 1.00;" in stage8
+    assert "maxAtr     = isBtc ? 2.40 : 1.85;" in stage8
+    assert 'FibSL[%s/%s/%s]=%.2f (%.2f ATR)' in stage8
+
+    # Wider BTC peak-rejection pullback in EvaluateExtensionExit
+    assert "? ((f.ActiveExtensionTargetCluster() >= 2) ? 0.30 : 0.38)" in stage8
+    assert ": ((f.ActiveExtensionTargetCluster() >= 2) ? 0.25 : 0.32);" in stage8
