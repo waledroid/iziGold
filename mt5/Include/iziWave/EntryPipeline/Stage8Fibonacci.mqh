@@ -412,8 +412,10 @@ public:
       return finalSl;
      }
 
-   // B3. Fib-Driven Pyramid Trigger (replaces fixed +0.75/+1.25 ATR with 100% & 127.2% breakouts!)
-   //     Strictly winners-only: requires totalAdv >= 0.40 ATR before any add can fire.
+   // B3. Fib-Driven Pyramid Trigger ("Next Fib Step Ahead" with >= 0.40 ATR minimum spacing)
+   //     Walks forward Fib milestones [61.8%, 78.6%, 100%, 127.2%] so early flips (~30-45%)
+   //     don't have to wait +2 ATR for 100% while Add #1 -> Add #2 stay cleanly spaced (>= 0.40 ATR)
+   //     and strictly winners-only (>= +0.40 ATR) with protective internal SLs (E0+0.25 / Add#1).
    bool EvaluateFibPyramidTrigger(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
                                   double totalAdv, bool add1Fired, bool add2Fired,
                                   double add1EntryPx, bool allowAdd1, bool allowAdd2,
@@ -434,20 +436,53 @@ public:
          if(past161) return false;
         }
 
-      // Add #1: clears 100% structural swing equality (fallback +0.75 ATR if ext1000 already behind entry)
+      double esgn    = isBuy ? 1.0 : -1.0;
+      bool   hasBase = (f.extAnchorC > 0.0 && f.extBaseRange > 0.0);
+      double lvl618  = hasBase ? (f.extAnchorC + esgn * 0.618 * f.extBaseRange) : 0.0;
+      double lvl786  = hasBase ? (f.extAnchorC + esgn * 0.786 * f.extBaseRange) : 0.0;
+      double lvl1000 = f.ext1000;
+      double lvl1272 = f.ext1272;
+
+      double minStep = 0.40 * atrVal;
+      double minRoom = 0.30 * atrVal;
+
+      // Add #1: first Fib step >= +0.40 ATR ahead of entry with >= 0.30 ATR room to 161.8%
+      //         (fallback +0.75 ATR winner if no Fib step sits in that window)
       if(allowAdd1 && !add1Fired)
         {
-         bool useExt100 = (f.ext1000 > 0.0) &&
-                          (isBuy ? (f.ext1000 > oldestOpenPx + 0.30 * atrVal)
-                                 : (f.ext1000 < oldestOpenPx - 0.30 * atrVal));
-         bool hitAdd1 = useExt100
-                        ? (isBuy ? (currentPx >= f.ext1000) : (currentPx <= f.ext1000))
+         double cands1[4] = { lvl618, lvl786, lvl1000, lvl1272 };
+         string lbls1[4]  = { "61.8%", "78.6%", "100%", "127.2%" };
+         double target1   = 0.0;
+         string target1Lbl = "";
+         for(int i = 0; i < 4; i++)
+           {
+            double lv = cands1[i];
+            if(lv <= 0.0) continue;
+            bool farEnough = isBuy ? (lv >= oldestOpenPx + minStep) : (lv <= oldestOpenPx - minStep);
+            if(!farEnough) continue;
+            if(f.ext1618 > 0.0)
+              {
+               double rm = isBuy ? (f.ext1618 - lv) : (lv - f.ext1618);
+               if(rm < minRoom) continue;
+              }
+            target1    = lv;
+            target1Lbl = lbls1[i];
+            break;
+           }
+
+         bool hitAdd1 = (target1 > 0.0)
+                        ? (isBuy ? (currentPx >= target1) : (currentPx <= target1))
                         : (totalAdv >= 0.75 * atrVal);
          if(hitAdd1)
            {
+            if(f.ext1618 > 0.0)
+              {
+               double room161 = isBuy ? (f.ext1618 - currentPx) : (currentPx - f.ext1618);
+               if(room161 < minRoom) return false;
+              }
             outSlot = 1;
-            // Tuck Add #1 internal SL behind F61.8 or E0 + 0.20 ATR (strictly protecting E0)
-            double minLock = isBuy ? (oldestOpenPx + 0.20 * atrVal) : (oldestOpenPx - 0.20 * atrVal);
+            // Tuck Add #1 internal SL at E0 + 0.25 ATR (or F61.8 if further in profit, strictly protecting E0)
+            double minLock = isBuy ? (oldestOpenPx + 0.25 * atrVal) : (oldestOpenPx - 0.25 * atrVal);
             double fibSl   = minLock;
             if(f.ret618 > 0.0)
               {
@@ -455,35 +490,55 @@ public:
                if(!isBuy && f.ret618 < minLock && f.ret618 > currentPx + 0.25 * atrVal) fibSl = f.ret618;
               }
             outInternalSl = fibSl;
-            outTag = useExt100 ? StringFormat("Fib 100%% breakout (%.2f)", f.ext1000)
-                               : "Fib Add#1 (+0.75 ATR winner)";
+            outTag = (target1 > 0.0) ? StringFormat("Fib %s breakout (%.2f)", target1Lbl, target1)
+                                     : "Fib Add#1 (+0.75 ATR winner)";
             return true;
            }
         }
 
-      // Add #2: clears 127.2% extension with >= 0.30 ATR clear runway to 161.8%
+      // Add #2: next Fib step >= +0.40 ATR past Add #1 with >= 0.30 ATR clear runway to 161.8%
+      //         Internal SL at Add #1 entry so a reversal never turns a winning basket negative.
       if(allowAdd2 && add1Fired && !add2Fired && add1EntryPx > 0.0)
         {
-         bool pastAdd1 = isBuy ? (currentPx > add1EntryPx + 0.20 * atrVal)
-                               : (currentPx < add1EntryPx - 0.20 * atrVal);
-         bool useExt127 = (f.ext1272 > 0.0) &&
-                          (isBuy ? (f.ext1272 > add1EntryPx + 0.20 * atrVal)
-                                 : (f.ext1272 < add1EntryPx - 0.20 * atrVal));
-         bool hitAdd2 = pastAdd1 && (useExt127
-                        ? (isBuy ? (currentPx >= f.ext1272) : (currentPx <= f.ext1272))
-                        : (totalAdv >= 1.25 * atrVal));
+         bool pastAdd1 = isBuy ? (currentPx >= add1EntryPx + minStep)
+                               : (currentPx <= add1EntryPx - minStep);
+         if(!pastAdd1) return false;
+
+         double cands2[3] = { lvl786, lvl1000, lvl1272 };
+         string lbls2[3]  = { "78.6%", "100%", "127.2%" };
+         double target2   = 0.0;
+         string target2Lbl = "";
+         for(int i = 0; i < 3; i++)
+           {
+            double lv = cands2[i];
+            if(lv <= 0.0) continue;
+            bool farEnough = isBuy ? (lv >= add1EntryPx + minStep) : (lv <= add1EntryPx - minStep);
+            if(!farEnough) continue;
+            if(f.ext1618 > 0.0)
+              {
+               double rm = isBuy ? (f.ext1618 - lv) : (lv - f.ext1618);
+               if(rm < minRoom) continue;
+              }
+            target2    = lv;
+            target2Lbl = lbls2[i];
+            break;
+           }
+
+         bool hitAdd2 = (target2 > 0.0)
+                        ? (isBuy ? (currentPx >= target2) : (currentPx <= target2))
+                        : (totalAdv >= 1.25 * atrVal);
          if(hitAdd2)
            {
             // Enforce clear room to 161.8% ceiling
             if(f.ext1618 > 0.0)
               {
                double room161 = isBuy ? (f.ext1618 - currentPx) : (currentPx - f.ext1618);
-               if(room161 < 0.30 * atrVal) return false;
+               if(room161 < minRoom) return false;
               }
             outSlot       = 2;
             outInternalSl = add1EntryPx; // Protect basket net positive at Add #1 entry
-            outTag        = useExt127 ? StringFormat("Fib 127.2%% breakout (%.2f)", f.ext1272)
-                                      : "Fib Add#2 (+1.25 ATR winner)";
+            outTag        = (target2 > 0.0) ? StringFormat("Fib %s Add#2 (%.2f)", target2Lbl, target2)
+                                            : "Fib Add#2 (+1.25 ATR winner)";
             return true;
            }
         }

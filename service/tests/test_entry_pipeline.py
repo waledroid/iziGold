@@ -580,3 +580,21 @@ def test_market_aware_fib_sl_and_btc_extension_pullback():
     # Wider BTC peak-rejection pullback in EvaluateExtensionExit
     assert "? ((f.ActiveExtensionTargetCluster() >= 2) ? 0.30 : 0.38)" in stage8
     assert ": ((f.ActiveExtensionTargetCluster() >= 2) ? 0.25 : 0.32);" in stage8
+
+
+def test_fib_next_step_pyramid_ladder_and_breakout_unlock():
+    """Verify Next-Fib-Step pyramid ladder (61.8/78.6/100/127.2% with 0.40 ATR spacing) and chop breakout unlock."""
+    stage8 = (ROOT / "mt5" / "Include" / "iziWave" / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
+    pyr_mgr = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
+
+    assert "double lvl618  = hasBase ? (f.extAnchorC + esgn * 0.618 * f.extBaseRange) : 0.0;" in stage8
+    assert "double lvl786  = hasBase ? (f.extAnchorC + esgn * 0.786 * f.extBaseRange) : 0.0;" in stage8
+    assert "double minStep = 0.40 * atrVal;" in stage8
+    assert "double minRoom = 0.30 * atrVal;" in stage8
+    assert 'string lbls1[4]  = { "61.8%", "78.6%", "100%", "127.2%" };' in stage8
+    assert 'string lbls2[3]  = { "78.6%", "100%", "127.2%" };' in stage8
+    assert "oldestOpenPx + 0.25 * atrVal" in stage8
+
+    assert "bool fibExhausted    = (fp.curExtPct >= 1.618);" in pyr_mgr
+    assert "bool breakoutCleared = (totalAdv >= 0.40 * atrVal && fp.curExtPct >= 0.618 && fp.curExtPct < 1.618);" in pyr_mgr
+    assert "!breakoutCleared;" in pyr_mgr

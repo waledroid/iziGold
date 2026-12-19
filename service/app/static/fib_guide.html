@@ -214,8 +214,9 @@
         <h3 style="color:var(--blue);">📏 Ruler #1: Forward Ladder (Targets Ahead)</h3>
         <p>Starts at <b>Swing A (0%)</b> using the <b>previous wave's height = 100%</b>.</p>
         <ul class="step-list" id="extSteps">
-          <li data-min="100" data-max="127.2"><span class="step-lvl" style="color:#38bdf8;">F 100%</span><span class="step-act">Pyramid Add #1 (+0.04)</span></li>
-          <li data-min="127.2" data-max="161.8"><span class="step-lvl" style="color:#38bdf8;">F 127.2%</span><span class="step-act">Pyramid Add #2 (+0.03)</span></li>
+          <li data-min="61.8" data-max="100"><span class="step-lvl" style="color:#38bdf8;">F 61.8% / 78.6%</span><span class="step-act">Early Add #1 (+0.04, ≥0.40 ATR ahead)</span></li>
+          <li data-min="100" data-max="127.2"><span class="step-lvl" style="color:#38bdf8;">F 100%</span><span class="step-act">Next Step Add #1 or Add #2 (≥0.40 ATR spaced)</span></li>
+          <li data-min="127.2" data-max="161.8"><span class="step-lvl" style="color:#38bdf8;">F 127.2%</span><span class="step-act">Late Add #2 (+0.03, ≥0.30 ATR before 161.8%)</span></li>
           <li data-min="161.8" data-max="200"><span class="step-lvl" style="color:#f5c542;">F 161.8%</span><span class="step-act">Banker Harvest + Lock BE + Wave Rider</span></li>
           <li data-min="200" data-max="261.8"><span class="step-lvl" style="color:#a78bfa;">F 200%</span><span class="step-act">TP Watch / Post-Harvest SL → 127.2%</span></li>
           <li data-min="261.8" data-max="999"><span class="step-lvl" style="color:#f43f5e;">F 261.8%</span><span class="step-act">Climax TP Watch / Runner SL → 161.8%</span></li>
@@ -380,14 +381,19 @@ function render() {
     lDesc.textContent = "Add #2 (+0.03 lots) can fire here (with internal SL at Add #1) as long as pyramids aren't locked and >= 0.30 ATR room to 161.8%.";
   } else if (liveV >= 100) {
     lPill.className = "status-pill pill-green";
-    lPill.textContent = "PYRAMID ADD #1 ZONE (100%)";
+    lPill.textContent = "PYRAMID STEP — F 100%";
     lTitle.textContent = "Matched Prior Wave (F 100%) — Next: F 127.2%";
-    lDesc.textContent = "Breakout confirmed! Add #1 (+0.04 lots) fires here with its own tight internal SL protecting your entry. Base runner SL stays untouched.";
+    lDesc.textContent = "Add #1 (on mid-range entries) or Add #2 (if Add #1 fired at 61.8%/78.6%) fires cleanly spaced >= 0.40 ATR apart with protective internal SL.";
+  } else if (liveV >= 61.8) {
+    lPill.className = "status-pill pill-green";
+    lPill.textContent = "EARLY PYRAMID STEP (" + liveV + "%)";
+    lTitle.textContent = "Cleared F 61.8% — Next Step: F 78.6% / F 100%";
+    lDesc.textContent = "For early flips, Add #1 (+0.04 lots) can fire right here (once >= 0.40 ATR ahead of entry, SL locked at E0 + 0.25 ATR), unlocking stale Bar-0 chop probes!";
   } else {
     lPill.className = "status-pill pill-blue";
     lPill.textContent = "BUILDING WAVE (" + liveV + "%)";
-    lTitle.textContent = "Next Fib Milestone Ahead: F 100% (" + fmtPx(100) + ")";
-    lDesc.textContent = "Trade is riding cleanly with its original structural Fib SL untouched. Watch for F 100% breakout to unlock Add #1.";
+    lTitle.textContent = "Next Fib Milestone Ahead: F 61.8% (" + fmtPx(61.8) + ")";
+    lDesc.textContent = "Trade is riding cleanly with its original structural Fib SL untouched. Watch for F 61.8% / 78.6% (>= +0.40 ATR) to unlock Add #1.";
   }
 
   // Highlight active rows in checklists

@@ -104,11 +104,31 @@ public:
       if(!m_plAllowAdd1 && !m_plAllowAdd2) return;
       if(m_risk != NULL && !m_risk.InTradingWindow()) return;
 
-      // Lock pyramids in prior-3-wave chop probe, EXHAUSTED/CHOP wave categories, or LOW VP energy
-      bool waveLocked = (m_waveInfo != NULL &&
-                         (m_waveInfo.IsPriorChopProbe() ||
+      // Pyramid wave lock:
+      // - When Fib Pyramids is ON: exhaustion is governed by Fib >= 161.8% (not fixed 3.5 ATR Bar-0 EXHAUSTED),
+      //   and stale Bar-0 chop/priorChopProbe unlocks once a winning breakout clears Fib 61.8% (+0.40 ATR).
+      // - When Fib Pyramids is OFF: legacy chop/EXHAUSTED lock remains intact.
+      bool fibPyrMode = (m_pipeline != NULL && m_fibEngine != NULL &&
+                         m_pipeline.m_stage8.UseFibPyramids() && m_fibEngine.State().valid);
+      bool waveLocked = false;
+      if(m_waveInfo != NULL)
+        {
+         if(fibPyrMode)
+           {
+            SFibState fp = m_fibEngine.State();
+            bool fibExhausted    = (fp.curExtPct >= 1.618);
+            bool breakoutCleared = (totalAdv >= 0.40 * atrVal && fp.curExtPct >= 0.618 && fp.curExtPct < 1.618);
+            bool chopStillLocked = (m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP) &&
+                                   !breakoutCleared;
+            waveLocked = (fibExhausted || chopStillLocked);
+           }
+         else
+           {
+            waveLocked = (m_waveInfo.IsPriorChopProbe() ||
                           m_waveInfo.Category() == WAVE_CAT_EXHAUSTED ||
-                          m_waveInfo.Category() == WAVE_CAT_CHOP));
+                          m_waveInfo.Category() == WAVE_CAT_CHOP);
+           }
+        }
       if(waveLocked || m_vpEnergyLevel <= 0) return;
 
       if(m_plVpNoPocAdds && m_vpPocPrice > 0.0)
