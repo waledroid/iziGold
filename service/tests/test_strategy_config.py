@@ -524,13 +524,9 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "SFibState" not in risk_src
 
 
-def test_trade_manager_probe_lot_floor_scales_with_lot_scale():
-    """Verify 0.65x probes and probation lots are not overwritten back up to 0.03 by minBaseFloor."""
+def test_trade_manager_probe_lot_floor_is_0_03():
+    """Verify all probes keep the 0.03 minimum lot floor on balances >= $200."""
     from pathlib import Path
     tm_src = (Path(__file__).resolve().parents[2] / "mt5" / "Include" / "iziWave" / "TradeManager.mqh").read_text(encoding="utf-8")
-    assert "if(effLotScale < 0.999)" in tm_src
-    assert "minBaseFloor = ClampToVolume(minBaseFloor * effLotScale);" in tm_src
-    # Probation branch must not fall through into minBaseFloor bump
-    prob_idx = tm_src.index("if(probationLots > 0.0)")
-    else_idx = tm_src.index("else\n        {\n         double balanceNow", prob_idx)
-    assert else_idx > prob_idx
+    assert "double minBaseFloor = (balanceNow >= 200.0) ? 0.03 : ((balanceNow > 100.0) ? 0.02 : 0.01);" in tm_src
+    assert "minBaseFloor = ClampToVolume(minBaseFloor * effLotScale);" not in tm_src

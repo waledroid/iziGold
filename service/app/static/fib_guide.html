@@ -144,7 +144,7 @@
 
   <div class="answer-banner">
     <b>Short answer to your question: YES!</b> When HalfTrend flips, iziWave uses <b>TWO Fib rulers together</b>:
-    <br>1) <span class="hl-f">Ruler #1 — Forward Extension (Blue/Green):</span> Measures how far the <b>new wave</b> has already moved from the turning point (<b>Swing A = 0%</b>) compared to the <b>previous wave's full height (= 100%)</b>. That gives your <b>starting % at entry</b> (e.g. 34% = early, 76% = mid-range) AND your <b>targets ahead</b> (100%, 127.2%, 161.8%, 200%, 261.8%).
+    <br>1) <span class="hl-f">Ruler #1 — Forward Ladder (Blue/Green):</span> Measures how far the <b>new wave</b> has already moved from the turning point (<b>Swing A = 0%</b>) compared to the <b>previous wave's full height (= 100%)</b>. That gives your <b>starting % at entry</b> (e.g. 34% = early, 76% = mid-range), your <b>Next-Fib-Step Pyramid Adds</b> (<b>61.8% → 78.6% → 100% → 127.2%</b>, spaced ≥ 0.40 ATR apart), and your <b>Harvest / Trend Targets</b> (<b>161.8% → 200% → 261.8%</b>).
     <br>2) <span class="hl-b">Ruler #2 — Pullback Retracement (Gold/Red):</span> Once the wave climbs to a peak (<b>B</b>), measures how far price <b>pulls back</b> toward Swing A — giving the <b>Golden Pocket (38.2%–61.8%)</b> and your <b>Fib Stop-Loss (78.6% or Swing A)</b>.
   </div>
 
@@ -158,11 +158,11 @@
 
       <div class="presets">
         <button class="preset" onclick="applyPreset(34, 34)">1. Early Flip (34%)</button>
-        <button class="preset" onclick="applyPreset(76, 76)">2. Mid-Range Probe (76%)</button>
-        <button class="preset" onclick="applyPreset(34, 108)">3. Breakout → Add #1 (108%)</button>
-        <button class="preset" onclick="applyPreset(34, 170)">4. Harvest &amp; Wave Rider (170%)</button>
-        <button class="preset" onclick="applyPreset(34, 52, 115)">5. Pullback to Golden Pocket</button>
-        <button class="preset" onclick="applyPreset(168, 168)">6. Climax Flip Deferred (168%)</button>
+        <button class="preset" onclick="applyPreset(34, 68)">2. Early Add #1 @ 61.8%</button>
+        <button class="preset" onclick="applyPreset(34, 108)">3. Both Adds Active (108%)</button>
+        <button class="preset" onclick="applyPreset(76, 108)">4. Mid-Range Probe → Add #1 @ 100%</button>
+        <button class="preset" onclick="applyPreset(34, 170)">5. Harvest &amp; Wave Rider (170%)</button>
+        <button class="preset" onclick="applyPreset(34, 52, 115)">6. Golden Pocket Pullback</button>
       </div>
 
       <div class="svg-box">
@@ -190,9 +190,10 @@
 
       <div class="legend">
         <span><i class="dot" style="background:#64748b;"></i> Previous Wave (100% ruler)</span>
-        <span><i class="dot" style="background:#38bdf8;"></i> Forward Fib Targets (100%–261.8%)</span>
-        <span><i class="dot" style="background:rgba(245,197,66,0.6);"></i> Golden Pocket (38.2%–61.8% pullback)</span>
-        <span><i class="dot" style="background:#f43f5e;"></i> Fib Stop-Loss (78.6% / Swing A)</span>
+        <span><i class="dot" style="background:#38bdf8;"></i> Forward Fib Steps (61.8%–261.8%)</span>
+        <span><i class="dot" style="background:#10b981;"></i> Pyramid Adds (+0.04 / +0.03)</span>
+        <span><i class="dot" style="background:rgba(245,197,66,0.6);"></i> Golden Pocket (38.2%–61.8%)</span>
+        <span><i class="dot" style="background:#f43f5e;"></i> Fib SL (78.6% / Swing A)</span>
       </div>
     </div>
 
@@ -206,8 +207,19 @@
 
       <div class="status-card" id="liveStatusCard">
         <div class="status-pill pill-blue" id="livePill">RIDING EARLY WAVE</div>
-        <div class="status-big" id="liveTitle">Next Milestone Ahead: F 100% (Add #1)</div>
-        <div class="status-desc" id="liveDesc">Base runner keeps its structural Fib SL untouched while waiting for price to break F 100%.</div>
+        <div class="status-big" id="liveTitle">Next Milestone Ahead: F 61.8% (Add #1)</div>
+        <div class="status-desc" id="liveDesc">Base runner keeps its structural Fib SL untouched while waiting for price to break F 61.8%.</div>
+      </div>
+
+      <div class="ruler-box" style="border-color:rgba(16,185,129,0.35);">
+        <h3 style="color:var(--green);">⚡ Live Next-Fib-Step Pyramid Plan (0.40 ATR spaced)</h3>
+        <p>Automatically picks the next Fib step ≥ <b>+0.40 ATR</b> ahead (with ≥ 0.30 ATR room before 161.8%).</p>
+        <ul class="step-list" id="pyrPlanList">
+          <li id="pyrBaseRow"><span class="step-lvl" style="color:#e5e7eb;">Base (0.03)</span><span class="step-act" id="pyrBaseTxt">Entry 34% · Original Fib SL untouched</span></li>
+          <li id="pyrAdd1Row"><span class="step-lvl" style="color:#10b981;">Add #1 (+0.04)</span><span class="step-act" id="pyrAdd1Txt">F 61.8% · Internal SL: Entry + 0.25 ATR</span></li>
+          <li id="pyrAdd2Row"><span class="step-lvl" style="color:#38bdf8;">Add #2 (+0.03)</span><span class="step-act" id="pyrAdd2Txt">F 100% · Internal SL: Add #1 entry</span></li>
+          <li id="pyrHarvRow"><span class="step-lvl" style="color:#f5c542;">Harvest</span><span class="step-act" id="pyrHarvTxt">F 161.8% · Close adds + Lock BE + Wave Rider</span></li>
+        </ul>
       </div>
 
       <div class="ruler-box">
@@ -227,7 +239,7 @@
         <h3 style="color:var(--gold);">🔁 Ruler #2: Pullback &amp; Stop-Loss (Behind Price)</h3>
         <p>Measures pullback from <b>Wave Peak (B)</b> back toward <b>Swing A</b>.</p>
         <ul class="step-list" id="retSteps">
-          <li id="retGpRow"><span class="step-lvl" style="color:#f5c542;">38.2%–61.8%</span><span class="step-act">Golden Pocket (pullback probe 0.02)</span></li>
+          <li id="retGpRow"><span class="step-lvl" style="color:#f5c542;">38.2%–61.8%</span><span class="step-act">Golden Pocket (pullback probe 0.03)</span></li>
           <li id="retSlRow"><span class="step-lvl" style="color:#f43f5e;">78.6% (+buf)</span><span class="step-act" id="slRuleText">Gold SL: +0.20 ATR [1.00–1.85]</span></li>
           <li id="retSwingARow"><span class="step-lvl" style="color:#fb7185;">Swing A (100%)</span><span class="step-act" id="slWrText">Wave Rider SL: +0.25 ATR [1.25–2.25]</span></li>
         </ul>
@@ -291,10 +303,36 @@ function fmtPx(pct) {
   return isXau ? px.toFixed(1) : px.toFixed(0);
 }
 
+function computePyramidPlan(entryV) {
+  // Demo reference wave = 2.0 ATR -> 0.40 ATR = 20%, 0.30 ATR = 15%, 0.25 ATR = 12.5%
+  const minStep = 20;
+  const minRoom = 15;
+  if (entryV >= 161.8) return { add1: null, add2: null, add1Sl: null, add2Sl: null };
+  const cands1 = [61.8, 78.6, 100, 127.2];
+  let add1 = null;
+  for (const lv of cands1) {
+    if (lv >= entryV + minStep && (161.8 - lv) >= minRoom) { add1 = lv; break; }
+  }
+  let add2 = null;
+  if (add1 !== null) {
+    const cands2 = [78.6, 100, 127.2];
+    for (const lv of cands2) {
+      if (lv >= add1 + minStep && (161.8 - lv) >= minRoom) { add2 = lv; break; }
+    }
+  }
+  return {
+    add1,
+    add2,
+    add1Sl: add1 !== null ? +(entryV + 12.5).toFixed(1) : null,
+    add2Sl: add2 !== null ? add1 : null
+  };
+}
+
 function render() {
   const entryV = Number(document.getElementById("slEntry").value);
   const liveV = Number(document.getElementById("slLive").value);
   if (peakPct < Math.max(entryV, liveV)) peakPct = Math.max(entryV, liveV);
+  const plan = computePyramidPlan(entryV);
 
   document.getElementById("entryPctLbl").textContent = entryV + "% (" + fmtPx(entryV) + ")";
   document.getElementById("livePctLbl").textContent = liveV + "% (" + fmtPx(liveV) + ")";
@@ -321,17 +359,17 @@ function render() {
     ePill.className = "status-pill pill-red";
     ePill.textContent = "CLIMAX DEFERRED — WAIT FOR PULLBACK";
     eTitle.textContent = "Flip Already Stretched (" + entryV + "% ≥ 161.8%)";
-    eDesc.textContent = "Too late to chase at market. iziWave skips the flip and waits for a Golden Pocket (38.2%–61.8%) pullback probe (0.02 lots).";
+    eDesc.textContent = "Too late to chase at market. iziWave skips the flip and waits for a Golden Pocket (38.2%–61.8%) pullback probe (0.03 lots).";
   } else if (entryV >= 100) {
     ePill.className = "status-pill pill-amber";
-    ePill.textContent = "EXTENDED PROBE — 0.02 LOTS";
+    ePill.textContent = "EXTENDED PROBE — 0.03 LOTS";
     eTitle.textContent = "Extended Flip at " + entryV + "% (100%–161.8%)";
-    eDesc.textContent = "Already matched the prior wave before flipping. Enters small (0.02 probe, pyramids locked) so you catch breakouts with 35% less risk.";
+    eDesc.textContent = "Already matched the prior wave before flipping. Enters as a 0.03 probe (pyramids locked until breakout) so you catch breakouts safely.";
   } else if (entryV >= 50) {
     ePill.className = "status-pill pill-amber";
-    ePill.textContent = "MID-RANGE PROBE — 0.02 LOTS";
+    ePill.textContent = "MID-RANGE PROBE — 0.03 LOTS";
     eTitle.textContent = "Mid-Range Flip at " + entryV + "% (50%–78.6%)";
-    eDesc.textContent = "Price already retraced over half of the prior wave before flipping (just like today's BTC 76% entry). Starts with a cautious 0.02 probe.";
+    eDesc.textContent = "Price already retraced over half of the prior wave before flipping (just like today's BTC 76% entry). Starts with a 0.03 probe (pyramids locked).";
   } else {
     ePill.className = "status-pill pill-green";
     ePill.textContent = "NORMAL ENTRY — 0.03 LOTS";
@@ -358,7 +396,7 @@ function render() {
     lPill.className = "status-pill pill-amber";
     lPill.textContent = "GOLDEN POCKET PULLBACK (" + retracePct + "%)";
     lTitle.textContent = "Healthy Pullback Into 38.2%–61.8% Zone";
-    lDesc.textContent = "If you were flat (or waiting after a climax defer), a bounce candle here triggers a 0.02 Golden Pocket pullback probe!";
+    lDesc.textContent = "If you were flat (or waiting after a climax defer), a bounce candle here triggers a 0.03 Golden Pocket pullback probe!";
   } else if (liveV >= 261.8) {
     lPill.className = "status-pill pill-red";
     lPill.textContent = "WAVE RIDER — CLIMAX 261.8%";
@@ -396,6 +434,28 @@ function render() {
     lDesc.textContent = "Trade is riding cleanly with its original structural Fib SL untouched. Watch for F 61.8% / 78.6% (>= +0.40 ATR) to unlock Add #1.";
   }
 
+  // Update live Next-Fib-Step Pyramid Plan card
+  const add1Active = (plan.add1 !== null && peakPct >= plan.add1 && liveV < 161.8);
+  const add2Active = (plan.add2 !== null && peakPct >= plan.add2 && liveV < 161.8);
+  const harvested  = (peakPct >= 161.8);
+  document.getElementById("pyrBaseTxt").textContent =
+    entryV >= 161.8 ? "Deferred (≥161.8%) · waiting Golden Pocket"
+                    : "Entry " + entryV + "% (" + fmtPx(entryV) + ") · Original Fib SL untouched";
+  document.getElementById("pyrAdd1Txt").textContent =
+    plan.add1 !== null
+      ? "F " + plan.add1 + "% (" + fmtPx(plan.add1) + ") · SL @ E0+0.25 ATR" + (harvested ? " ✓ Harvested" : (add1Active ? " ✓ ACTIVE" : ""))
+      : "Skipped (no ≥0.40 ATR step before 161.8%)";
+  document.getElementById("pyrAdd2Txt").textContent =
+    plan.add2 !== null
+      ? "F " + plan.add2 + "% (" + fmtPx(plan.add2) + ") · SL @ Add #1" + (harvested ? " ✓ Harvested" : (add2Active ? " ✓ ACTIVE" : ""))
+      : "Skipped (keeps ≥0.30 ATR room before 161.8%)";
+  document.getElementById("pyrHarvTxt").textContent =
+    "F 161.8% (" + fmtPx(161.8) + ") · Close adds + Lock BE" + (harvested ? " ✓ DONE" : "");
+  document.getElementById("pyrBaseRow").classList.toggle("hit", entryV < 161.8 && !add1Active && !harvested);
+  document.getElementById("pyrAdd1Row").classList.toggle("hit", add1Active && !add2Active);
+  document.getElementById("pyrAdd2Row").classList.toggle("hit", add2Active);
+  document.getElementById("pyrHarvRow").classList.toggle("hit", harvested);
+
   // Highlight active rows in checklists
   document.querySelectorAll("#extSteps li").forEach(li => {
     const mn = Number(li.dataset.min), mx = Number(li.dataset.max);
@@ -405,13 +465,15 @@ function render() {
   document.getElementById("retSlRow").classList.toggle("hit", hitSl && !isWaveRider);
   document.getElementById("retSwingARow").classList.toggle("hit", hitSl && isWaveRider);
 
-  drawSvg(entryV, liveV, peakPct, retraceFrac);
+  drawSvg(entryV, liveV, peakPct, retraceFrac, plan);
 }
 
-function drawSvg(entryV, liveV, pkV, retraceFrac) {
+function drawSvg(entryV, liveV, pkV, retraceFrac, plan) {
   const svg = document.getElementById("fibSvg");
   const isBuy = (dir === "BUY");
   const y0 = pctToY(0);
+  const y618 = pctToY(61.8);
+  const y786 = pctToY(78.6);
   const y100 = pctToY(100);
   const y127 = pctToY(127.2);
   const y161 = pctToY(161.8);
@@ -475,12 +537,35 @@ function drawSvg(entryV, liveV, pkV, retraceFrac) {
   out += `<rect x="612" y="${(y0 - 9).toFixed(1)}" width="130" height="18" rx="4" fill="#111827" stroke="#94a3b8" stroke-width="0.9"/>`;
   out += `<text x="618" y="${(y0 + 4).toFixed(1)}" fill="#e5e7eb" font-size="10.5" font-weight="800" font-family="JetBrains Mono, monospace">Swing A 0% · ${fmtPx(0)}</text>`;
 
-  // Extension ladder lines
+  // Extension ladder lines (including early 61.8% & 78.6% pyramid steps)
+  out += extLine(y618, "F 61.8%", fmtPx(61.8), "#38bdf8", "2 4", plan && plan.add1 === 61.8 && liveV >= 61.8 && liveV < 78.6);
+  out += extLine(y786, "F 78.6%", fmtPx(78.6), "#38bdf8", "2 4", plan && (plan.add1 === 78.6 || plan.add2 === 78.6) && liveV >= 78.6 && liveV < 100);
   out += extLine(y100, "F 100%", fmtPx(100), "#38bdf8", "4 3", liveV >= 100 && liveV < 127.2);
   out += extLine(y127, "F 127.2%", fmtPx(127.2), "#38bdf8", "4 3", liveV >= 127.2 && liveV < 161.8);
   out += extLine(y161, "F 161.8%", fmtPx(161.8), "#f5c542", "5 2", liveV >= 161.8 && liveV < 200);
   out += extLine(y200, "F 200%", fmtPx(200), "#a78bfa", "4 3", liveV >= 200 && liveV < 261.8);
   out += extLine(y261, "F 261.8%", fmtPx(261.8), "#f43f5e", "4 3", liveV >= 261.8);
+
+  // Dynamic Next-Fib-Step Add #1 & Add #2 markers on the chart
+  if (plan && plan.add1 !== null) {
+    const ya1 = pctToY(plan.add1);
+    const hit1 = pkV >= plan.add1;
+    const c1 = hit1 ? "#10b981" : "#38bdf8";
+    out += `<rect x="468" y="${(ya1 - 10).toFixed(1)}" width="134" height="20" rx="5" fill="#0b0f19" stroke="${c1}" stroke-width="${hit1 ? 1.6 : 1}" opacity="${hit1 ? 1 : 0.78}"/>`;
+    out += `<text x="535" y="${(ya1 + 4).toFixed(1)}" fill="${c1}" font-size="10" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">${hit1 ? "✓ " : ""}ADD #1 (+0.04) @ ${plan.add1}%</text>`;
+    if (hit1 && pkV < 161.8 && plan.add1Sl !== null) {
+      const ysl1 = pctToY(plan.add1Sl);
+      out += `<line x1="310" y1="${ysl1.toFixed(1)}" x2="598" y2="${ysl1.toFixed(1)}" stroke="#10b981" stroke-width="1" stroke-dasharray="3 3" opacity="0.75"/>`;
+      out += `<text x="315" y="${(ysl1 - 3).toFixed(1)}" fill="#34d399" font-size="9.5" font-weight="700" font-family="JetBrains Mono, monospace">Add #1 Internal SL (E0 + 0.25 ATR)</text>`;
+    }
+  }
+  if (plan && plan.add2 !== null) {
+    const ya2 = pctToY(plan.add2);
+    const hit2 = pkV >= plan.add2;
+    const c2 = hit2 ? "#10b981" : "#38bdf8";
+    out += `<rect x="468" y="${(ya2 - 10).toFixed(1)}" width="134" height="20" rx="5" fill="#0b0f19" stroke="${c2}" stroke-width="${hit2 ? 1.6 : 1}" opacity="${hit2 ? 1 : 0.78}"/>`;
+    out += `<text x="535" y="${(ya2 + 4).toFixed(1)}" fill="${c2}" font-size="10" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">${hit2 ? "✓ " : ""}ADD #2 (+0.03) @ ${plan.add2}%</text>`;
+  }
 
   // Previous Wave measurement bracket (0% <-> 100%)
   out += `<line x1="46" y1="${y0.toFixed(1)}" x2="46" y2="${y100.toFixed(1)}" stroke="#38bdf8" stroke-width="2"/>`;

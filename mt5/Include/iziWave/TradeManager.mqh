@@ -794,15 +794,10 @@ public:
          if(minAllowed > 0 && lots < minAllowed) lots = minAllowed;
          lots = ClampToVolume(lots);
         }
-      else
-        {
-         double balanceNow   = AccountInfoDouble(ACCOUNT_BALANCE);
-         double minBaseFloor = (balanceNow >= 200.0) ? 0.03 : ((balanceNow > 100.0) ? 0.02 : 0.01);
-         if(effLotScale < 0.999)
-            minBaseFloor = ClampToVolume(minBaseFloor * effLotScale);
-         if(lots > 0.0 && lots < minBaseFloor)
-            lots = ClampToVolume(minBaseFloor);
-        }
+      double balanceNow   = AccountInfoDouble(ACCOUNT_BALANCE);
+      double minBaseFloor = (balanceNow >= 200.0) ? 0.03 : ((balanceNow > 100.0) ? 0.02 : 0.01);
+      if(lots > 0.0 && lots < minBaseFloor)
+         lots = ClampToVolume(minBaseFloor);
       if(lots <= 0) return false;
 
       ulong t0 = GetTickCount64();
