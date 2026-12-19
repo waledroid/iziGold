@@ -1,59 +1,38 @@
 {
-  "auto_regime": true,
-  "default_regime": "hybrid_runner",
+  "auto_regime": false,
+  "default_regime": "iziwave_core",
   "switch_only_when_flat": true,
   "auto_rules": {
-    "CHOP": "hybrid_runner",
-    "IMPULSE": "hybrid_runner",
-    "TREND": "hybrid_runner",
-    "EXHAUSTED": "wave_rider",
-    "UNKNOWN": "hybrid_runner",
-    "prior_chop_probe": "hybrid_runner"
+    "CHOP": "iziwave_core",
+    "IMPULSE": "iziwave_core",
+    "TREND": "iziwave_core",
+    "EXHAUSTED": "iziwave_core",
+    "UNKNOWN": "iziwave_core",
+    "prior_chop_probe": "iziwave_core"
   },
   "regimes": {
-    "wave_rider": {
-      "label": "Wave-Rider (Extended Trend Runner)",
-      "description": "Ride extended trends (>= 161.8% Fib) on a single clean runner (no pyramid adds) with untouched wide Fib SL, full-basket S/R wall exits, and 161.8%/200%/261.8% Fib rejection + 38.2% retracement guard.",
-      "overrides": {
-        "stage5_pyramid_adds": false,
-        "stage6_exit_ride": true,
-        "stage6_exit_ride.sr_wall_watcher": true,
-        "stage6_exit_ride.sr_wall_watcher.adds_only": false,
-        "stage6_exit_ride.sr_wall_watcher.h4_only": false,
-        "stage6_exit_ride.sr_wall_watcher.m15_extended": true,
-        "stage6_exit_ride.banker_harvest": false,
-        "stage6_exit_ride.half_atr_breakeven": false,
-        "stage6_exit_ride.trend_trail": false,
-        "stage6_exit_ride.trend_trail.bar_close_only": true,
-        "stage6_exit_ride.trend_trail.wide_1_5_atr": true,
-        "stage6_exit_ride.wave_retracement": true,
-        "stage6_exit_ride.wave_retracement.ema21_reversal": true,
-        "stage6_exit_ride.wave_retracement.atr_reversal_cap": true,
-        "stage6_exit_ride.ht_flip_exit": true
-      }
-    },
-    "hybrid_runner": {
-      "label": "Hybrid Runner (Default — Chop-Adaptive + Pyramids)",
-      "description": "Default regime for normal & choppy waves: automatically uses 0.65x probe, pyramid lock & early M15 S/R wall banking in chop; scales on clean breakouts (100% & 127.2% Fib), harvests adds at 161.8% (+ BE), and rides the free runner with a 2-floor Fib cushion.",
+    "iziwave_core": {
+      "label": "iziWave Core (Unified Fib + NO-SL Pyramids + Fearless Runner)",
+      "description": "Single unified regime (Option D): clean 0.03 flip entries, ADX>=20 NO-SL Fib pyramids (0.04+0.03), fast adds-only quick-bank at 100% Fib/+0.65 ATR or +0.85 ATR keeping original Fib SL untouched, and closed-bar 38.2% giveback (>=200% Fib) or HalfTrend flip exits.",
       "overrides": {
         "stage5_pyramid_adds": true,
         "stage5_pyramid_adds.ema55_gate": true,
         "stage5_pyramid_adds.sr_pyramid_guard": true,
         "stage5_pyramid_adds.add1": true,
         "stage5_pyramid_adds.add2": true,
-        "stage5_pyramid_adds.internal_sl_ladder": true,
+        "stage5_pyramid_adds.internal_sl_ladder": false,
         "stage6_exit_ride": true,
-        "stage6_exit_ride.sr_wall_watcher": true,
+        "stage6_exit_ride.sr_wall_watcher": false,
         "stage6_exit_ride.sr_wall_watcher.adds_only": false,
         "stage6_exit_ride.sr_wall_watcher.h4_only": false,
-        "stage6_exit_ride.sr_wall_watcher.m15_extended": true,
+        "stage6_exit_ride.sr_wall_watcher.m15_extended": false,
         "stage6_exit_ride.banker_harvest": true,
         "stage6_exit_ride.half_atr_breakeven": false,
         "stage6_exit_ride.trend_trail": false,
         "stage6_exit_ride.trend_trail.bar_close_only": true,
-        "stage6_exit_ride.trend_trail.wide_1_5_atr": true,
+        "stage6_exit_ride.trend_trail.wide_1_5_atr": false,
         "stage6_exit_ride.wave_retracement": true,
-        "stage6_exit_ride.wave_retracement.ema21_reversal": true,
+        "stage6_exit_ride.wave_retracement.ema21_reversal": false,
         "stage6_exit_ride.wave_retracement.atr_reversal_cap": true,
         "stage6_exit_ride.ht_flip_exit": true
       }

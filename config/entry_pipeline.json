@@ -70,36 +70,36 @@
     "sr_pyramid_guard": true,
     "add1": true,
     "add2": true,
-    "internal_sl_ladder": true
+    "internal_sl_ladder": false
   },
   "stage6_exit_ride": {
     "enabled": true,
     "sr_wall_watcher": {
-      "enabled": true,
+      "enabled": false,
       "adds_only": false,
       "h4_only": false,
-      "m15_extended": true
+      "m15_extended": false
     },
     "banker_harvest": true,
     "half_atr_breakeven": false,
     "trend_trail": {
       "enabled": false,
       "bar_close_only": true,
-      "wide_1_5_atr": true
+      "wide_1_5_atr": false
     },
     "wave_retracement": {
       "enabled": true,
-      "ema21_reversal": true,
+      "ema21_reversal": false,
       "atr_reversal_cap": true
     },
     "ht_flip_exit": true
   },
   "stage7_volume_profile": {
     "enabled": true,
-    "outside_va": true,
-    "skip_hvn": true,
-    "no_poc_adds": true,
-    "apply_to_reentries": true,
+    "outside_va": false,
+    "skip_hvn": false,
+    "no_poc_adds": false,
+    "apply_to_reentries": false,
     "draw_chart": false
   },
   "stage8_fibonacci": {
@@ -107,7 +107,7 @@
     "shadow_log": true,
     "pullback_golden_zone": true,
     "sr_confluence": true,
-    "ext_exit_161": true,
+    "ext_exit_161": false,
     "pyramid_ext_guard": true,
     "flip_retrace_sizing": true,
     "draw_chart": true,

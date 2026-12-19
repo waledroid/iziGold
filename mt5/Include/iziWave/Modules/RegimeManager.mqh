@@ -62,26 +62,16 @@ private:
      {
       m_profileCount = 0;
       AddOrUpdateProfile(
-         "wave_rider",
-         "stage5_pyramid_adds=0,stage6_exit_ride=1,"
-         "stage6_exit_ride.sr_wall_watcher=1,stage6_exit_ride.sr_wall_watcher.adds_only=0,"
-         "stage6_exit_ride.sr_wall_watcher.h4_only=0,stage6_exit_ride.sr_wall_watcher.m15_extended=1,"
-         "stage6_exit_ride.banker_harvest=0,stage6_exit_ride.half_atr_breakeven=0,"
-         "stage6_exit_ride.trend_trail=0,stage6_exit_ride.trend_trail.bar_close_only=1,"
-         "stage6_exit_ride.trend_trail.wide_1_5_atr=1,stage6_exit_ride.wave_retracement=1,"
-         "stage6_exit_ride.wave_retracement.ema21_reversal=1,"
-         "stage6_exit_ride.wave_retracement.atr_reversal_cap=1,stage6_exit_ride.ht_flip_exit=1");
-      AddOrUpdateProfile(
-         "hybrid_runner",
+         "iziwave_core",
          "stage5_pyramid_adds=1,stage5_pyramid_adds.ema55_gate=1,"
          "stage5_pyramid_adds.sr_pyramid_guard=1,stage5_pyramid_adds.add1=1,"
-         "stage5_pyramid_adds.add2=1,stage5_pyramid_adds.internal_sl_ladder=1,"
-         "stage6_exit_ride=1,stage6_exit_ride.sr_wall_watcher=1,"
+         "stage5_pyramid_adds.add2=1,stage5_pyramid_adds.internal_sl_ladder=0,"
+         "stage6_exit_ride=1,stage6_exit_ride.sr_wall_watcher=0,"
          "stage6_exit_ride.sr_wall_watcher.adds_only=0,stage6_exit_ride.sr_wall_watcher.h4_only=0,"
-         "stage6_exit_ride.sr_wall_watcher.m15_extended=1,stage6_exit_ride.banker_harvest=1,"
+         "stage6_exit_ride.sr_wall_watcher.m15_extended=0,stage6_exit_ride.banker_harvest=1,"
          "stage6_exit_ride.half_atr_breakeven=0,stage6_exit_ride.trend_trail=0,"
-         "stage6_exit_ride.trend_trail.bar_close_only=1,stage6_exit_ride.trend_trail.wide_1_5_atr=1,"
-         "stage6_exit_ride.wave_retracement=1,stage6_exit_ride.wave_retracement.ema21_reversal=1,"
+         "stage6_exit_ride.trend_trail.bar_close_only=1,stage6_exit_ride.trend_trail.wide_1_5_atr=0,"
+         "stage6_exit_ride.wave_retracement=1,stage6_exit_ride.wave_retracement.ema21_reversal=0,"
          "stage6_exit_ride.wave_retracement.atr_reversal_cap=1,stage6_exit_ride.ht_flip_exit=1");
      }
 
@@ -188,9 +178,13 @@ private:
 
    string ResolveTargetRegime(const SWaveState &wave, string &whyOut) const
      {
-      // Simplified 2-Regime Fib Auto-Regime (hybrid_runner + wave_rider):
-      //   - Default: hybrid_runner (automatically chop-safe via 0.65x probe, pyramid lock & early M15 wall)
-      //   - Promote UP to wave_rider at >= 161.8% Fib extension; hold down to 145% (anti-flap hysteresis)
+      // Unified single-regime mode (iziwave_core default): stay locked on the configured profile
+      if(m_profileCount <= 1 || (m_ruleExhausted == m_ruleTrend && m_ruleChop == m_ruleTrend))
+        {
+         whyOut = "unified regime (" + m_ruleTrend + ")";
+         return m_ruleTrend;
+        }
+      // Custom multi-profile hysteresis fallback (e.g. if user configures wave_rider in regimes.json):
       bool fibRegimeOn = (m_pipeline != NULL && m_fibEngine != NULL &&
                           m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid &&
                           m_fibEngine.State().curExtPct >= 0.0);
@@ -204,10 +198,10 @@ private:
            }
          if(m_activeRegime == m_ruleExhausted && fibExt >= 1.45)
            {
-            whyOut = StringFormat("Fib %.0f%% hold wave_rider (>=145%% hysteresis)", fibExt * 100.0);
+            whyOut = StringFormat("Fib %.0f%% hold %s (>=145%% hysteresis)", fibExt * 100.0, m_ruleExhausted);
             return m_ruleExhausted;
            }
-         whyOut = StringFormat("Fib %.0f%% hybrid_runner", fibExt * 100.0);
+         whyOut = StringFormat("Fib %.0f%% %s", fibExt * 100.0, m_ruleTrend);
          return (wave.barsAlive <= 5) ? m_ruleImpulse : m_ruleTrend;
         }
       switch(wave.category)
@@ -234,7 +228,9 @@ private:
      {
       int idx = FindProfileIndex(targetName);
       if(idx < 0)
-         idx = FindProfileIndex("hybrid_runner");
+         idx = FindProfileIndex("iziwave_core");
+      if(idx < 0 && m_profileCount > 0)
+         idx = 0;
       if(idx < 0 || m_pipeline == NULL) return false;
 
       string prev = m_activeRegime;
@@ -287,17 +283,17 @@ public:
         m_profileCount(0),
         m_autoRegime(false),
         m_switchOnlyWhenFlat(true),
-        m_activeRegime("hybrid_runner"),
-        m_manualRegime("hybrid_runner"),
+        m_activeRegime("iziwave_core"),
+        m_manualRegime("iziwave_core"),
         m_deferredRegime(""),
         m_pipelineDirty(false),
         m_pendingAutoEval(false),
-        m_ruleChop("hybrid_runner"),
-        m_ruleImpulse("hybrid_runner"),
-        m_ruleTrend("hybrid_runner"),
-        m_ruleExhausted("wave_rider"),
-        m_ruleUnknown("hybrid_runner"),
-        m_rulePriorChopProbe("hybrid_runner"),
+        m_ruleChop("iziwave_core"),
+        m_ruleImpulse("iziwave_core"),
+        m_ruleTrend("iziwave_core"),
+        m_ruleExhausted("iziwave_core"),
+        m_ruleUnknown("iziwave_core"),
+        m_rulePriorChopProbe("iziwave_core"),
         m_lastRulesCsv(""),
         m_lastProfilesCsv("")
      {
@@ -352,7 +348,7 @@ public:
            {
             string prev = m_activeRegime;
             m_deferredRegime = "";
-            m_activeRegime   = (m_manualRegime != "") ? m_manualRegime : "hybrid_runner";
+            m_activeRegime   = (m_manualRegime != "") ? m_manualRegime : "iziwave_core";
             restoredManualOut = true;
             if(prev != m_activeRegime)
                EmitRegimeChanged(prev, m_activeRegime, "manual restore");

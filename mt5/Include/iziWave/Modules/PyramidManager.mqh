@@ -104,32 +104,32 @@ public:
       if(!m_plAllowAdd1 && !m_plAllowAdd2) return;
       if(m_risk != NULL && !m_risk.InTradingWindow()) return;
 
-      // Pyramid wave lock:
-      // - When Fib Pyramids is ON: exhaustion is governed by Fib >= 161.8% (not fixed 3.5 ATR Bar-0 EXHAUSTED),
-      //   and stale Bar-0 chop/priorChopProbe unlocks once a winning breakout clears Fib 61.8% (+0.40 ATR).
-      // - When Fib Pyramids is OFF: legacy chop/EXHAUSTED lock remains intact.
+      // Option D Fast NO-SL Fib Pyramids:
+      // - ADX >= 20 trend strength required; hard exhaustion ceiling at Fib >= 127.2%.
+      // - Chop / priorChopProbe / VP-LOW locks are bypassed in Fib mode so pyramids fire on winners >= +0.25/+0.30 ATR.
+      // - When Fib Pyramids is OFF: legacy chop/EXHAUSTED/VP lock remains intact.
       bool fibPyrMode = (m_pipeline != NULL && m_fibEngine != NULL &&
                          m_pipeline.m_stage8.UseFibPyramids() && m_fibEngine.State().valid);
-      bool waveLocked = false;
-      if(m_waveInfo != NULL)
+      if(fibPyrMode)
         {
-         if(fibPyrMode)
+         if(m_fibEngine.State().curExtPct >= 1.272) return;
+         if(m_risk != NULL)
            {
-            SFibState fp = m_fibEngine.State();
-            bool fibExhausted    = (fp.curExtPct >= 1.618);
-            bool breakoutCleared = (totalAdv >= 0.40 * atrVal && fp.curExtPct >= 0.618 && fp.curExtPct < 1.618);
-            bool chopStillLocked = (m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP) &&
-                                   !breakoutCleared;
-            waveLocked = (fibExhausted || chopStillLocked);
+            double adxNow = m_risk.GetCurrentAdx();
+            if(adxNow > 0.0 && adxNow < 20.0) return;
            }
-         else
+        }
+      else
+        {
+         bool waveLocked = false;
+         if(m_waveInfo != NULL)
            {
             waveLocked = (m_waveInfo.IsPriorChopProbe() ||
                           m_waveInfo.Category() == WAVE_CAT_EXHAUSTED ||
                           m_waveInfo.Category() == WAVE_CAT_CHOP);
            }
+         if(waveLocked || m_vpEnergyLevel <= 0) return;
         }
-      if(waveLocked || m_vpEnergyLevel <= 0) return;
 
       if(m_plVpNoPocAdds && m_vpPocPrice > 0.0)
         {
@@ -141,8 +141,9 @@ public:
       if(!m_trades.CheckSpreadWithinAtrBudget(atrVal, spWhy)) return;
 
       int beforeCount = m_trades.OpenCount();
-      double add1Vol = m_trades.ComputeAdd1Volume(m_vpEnergyLevel == 1);
-      double add2Vol = m_trades.ComputeAdd2Volume(m_vpEnergyLevel == 1);
+      bool halfPyr = (!fibPyrMode && m_vpEnergyLevel == 1);
+      double add1Vol = m_trades.ComputeAdd1Volume(halfPyr);
+      double add2Vol = m_trades.ComputeAdd2Volume(halfPyr);
       double lastEntry = m_trades.LastEntryPrice();
 
       bool effAllowAdd2 = m_plAllowAdd2;
@@ -202,10 +203,11 @@ public:
         }
      }
 
-   // Bar-close VP LOW LIFO peel (profit-only: never locks in a loss during a VA dip)
+   // Bar-close VP LOW LIFO peel (disabled in Fib-pyramid Option D mode)
    bool MaybePeelOnVpLow(bool isColdStart, bool stage7Enabled, ENUM_VP_ENERGY barVpE)
      {
       if(!m_enabled || isColdStart || !stage7Enabled || m_trades == NULL) return false;
+      if(m_pipeline != NULL && m_pipeline.m_stage8.UseFibPyramids()) return false;
       if(m_trades.OpenCount() <= 1 || barVpE != VP_ENERGY_LOW) return false;
       bool peeled = m_trades.PeelNewestAdd("VP LOW energy peel", true);
       if(peeled && m_bus != NULL)

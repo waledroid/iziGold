@@ -11,14 +11,11 @@
 //     5. flip_retrace_sizing  : Stage 3 early (<50%) 1.0x vs mid-range (50-78.6%) 0.65x probe
 //
 //   LAYER B: Fib Trade (`stage8_fibonacci.fib_trade.enabled` — INDEPENDENT of Fib Filter!)
-//     1. fib_sl       : 2-regime Fib Stop-Loss (hybrid=balanced 78.6%/A [1.00-1.85 ATR],
-//                       wave_rider=wide SwingA [1.25-2.25 ATR])
-//     2. fib_pyramids : Replaces fixed +0.75/+1.25 ATR with Add #1 @ 100% breakout &
-//                       Add #2 @ 127.2% breakout (winners only, internal SL behind prior Fib)
-//     3. fib_tp       : Clean 2-regime Fib Take-Profit & Post-Harvest 2-Floor Cushion:
-//                       - hybrid_runner : Base SL untouched until adds harvest @ 161.8% (+ BE),
-//                                         post-harvest free runner 2-floor cushion (200->127.2, 261.8->161.8)
-//                       - wave_rider    : Base SL untouched; exits on 161.8%/200%/261.8% rejection or 38.2% giveback
+//     1. fib_sl       : Unified Fib 78.6% Stop-Loss (XAU [1.00-1.85 ATR], BTC [1.25-2.40 ATR])
+//     2. fib_pyramids : Option D Fast NO-SL Pyramids — Add #1 (+0.04 @ 50/61.8/78.6/100%, >=+0.25 ATR) &
+//                       Add #2 (+0.03 @ 61.8/78.6/100/127.2%, >=+0.30 ATR), < 127.2%, ADX >= 20, shares Fib SL
+//     3. fib_tp       : Quick-Bank ALL adds ONLY @ 100% (+0.65 ATR) or +0.85 ATR while base runner keeps
+//                       its original Fib 78.6% SL untouched (Option D) until closed-bar 38.2% giveback/HT flip
 #ifndef XAU_STAGE8_FIBONACCI_MQH
 #define XAU_STAGE8_FIBONACCI_MQH
 
@@ -383,7 +380,7 @@ public:
         }
       else
         {
-         // Hybrid Runner balanced stop: F 78.6% (fallback Swing A) + market-aware wick cushion
+         // Default / iziwave_core (and legacy hybrid_runner): balanced structural stop F 78.6%
          //   Gold: +0.20 ATR [1.00, 1.85] | BTC: +0.35 ATR [1.25, 2.40]
          anchor     = (f.ret786 > 0.0) ? f.ret786 : f.retAnchorA;
          anchorName = (f.ret786 > 0.0) ? "F78.6" : "SwingA";
@@ -412,10 +409,11 @@ public:
       return finalSl;
      }
 
-   // B3. Fib-Driven Pyramid Trigger ("Next Fib Step Ahead" with >= 0.40 ATR minimum spacing)
-   //     Walks forward Fib milestones [61.8%, 78.6%, 100%, 127.2%] so early flips (~30-45%)
-   //     don't have to wait +2 ATR for 100% while Add #1 -> Add #2 stay cleanly spaced (>= 0.40 ATR)
-   //     and strictly winners-only (>= +0.40 ATR) with protective internal SLs (E0+0.25 / Add#1).
+   // B3. Fib-Driven Fast NO-SL Pyramid Trigger ("Next Fib Step Ahead", Option D)
+   //     Walks forward Fib milestones so early flips add fast with NO tight internal SL
+   //     (adds share the base runner's structural Fib broker SL; ceiling strictly < 127.2%):
+   //       - Add #1 (+0.04): [50%, 61.8%, 78.6%, 100%] >= +0.25 ATR from entry (fallback +0.40 ATR)
+   //       - Add #2 (+0.03): [61.8%, 78.6%, 100%, 127.2%] >= +0.30 ATR past Add #1 (fallback +0.75 ATR)
    bool EvaluateFibPyramidTrigger(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
                                   double totalAdv, bool add1Fired, bool add2Fired,
                                   double add1EntryPx, bool allowAdd1, bool allowAdd2,
@@ -425,10 +423,12 @@ public:
       outSlot       = 0;
       outInternalSl = 0.0;
       outTag        = "";
-      if(!UseFibPyramids() || !f.valid || atrVal <= 0.0 || totalAdv < 0.40 * atrVal)
+      if(!UseFibPyramids() || !f.valid || atrVal <= 0.0 || totalAdv < 0.25 * atrVal)
          return false;
 
-      // Never add if already at or past primary 161.8% harvest target
+      // Hard ceiling: never add at or past Fib 127.2% or within 0.15 ATR of 161.8%
+      if(f.curExtPct >= 1.272)
+         return false;
       if(f.ext1618 > 0.0)
         {
          bool past161 = isBuy ? (currentPx >= f.ext1618 - 0.15 * atrVal)
@@ -438,27 +438,29 @@ public:
 
       double esgn    = isBuy ? 1.0 : -1.0;
       bool   hasBase = (f.extAnchorC > 0.0 && f.extBaseRange > 0.0);
+      double lvl500  = hasBase ? (f.extAnchorC + esgn * 0.500 * f.extBaseRange) : 0.0;
       double lvl618  = hasBase ? (f.extAnchorC + esgn * 0.618 * f.extBaseRange) : 0.0;
       double lvl786  = hasBase ? (f.extAnchorC + esgn * 0.786 * f.extBaseRange) : 0.0;
       double lvl1000 = f.ext1000;
       double lvl1272 = f.ext1272;
 
-      double minStep = 0.40 * atrVal;
-      double minRoom = 0.30 * atrVal;
+      double minStep1 = 0.25 * atrVal;
+      double minStep2 = 0.30 * atrVal;
+      double minRoom  = 0.30 * atrVal;
 
-      // Add #1: first Fib step >= +0.40 ATR ahead of entry with >= 0.30 ATR room to 161.8%
-      //         (fallback +0.75 ATR winner if no Fib step sits in that window)
+      // Add #1 (+0.04): first Fib step in [50%, 61.8%, 78.6%, 100%] >= +0.25 ATR ahead of entry
+      //                 with >= 0.30 ATR room to 161.8% (fallback +0.40 ATR winner)
       if(allowAdd1 && !add1Fired)
         {
-         double cands1[4] = { lvl618, lvl786, lvl1000, lvl1272 };
-         string lbls1[4]  = { "61.8%", "78.6%", "100%", "127.2%" };
+         double cands1[4] = { lvl500, lvl618, lvl786, lvl1000 };
+         string lbls1[4]  = { "50%", "61.8%", "78.6%", "100%" };
          double target1   = 0.0;
          string target1Lbl = "";
          for(int i = 0; i < 4; i++)
            {
             double lv = cands1[i];
             if(lv <= 0.0) continue;
-            bool farEnough = isBuy ? (lv >= oldestOpenPx + minStep) : (lv <= oldestOpenPx - minStep);
+            bool farEnough = isBuy ? (lv >= oldestOpenPx + minStep1) : (lv <= oldestOpenPx - minStep1);
             if(!farEnough) continue;
             if(f.ext1618 > 0.0)
               {
@@ -472,7 +474,7 @@ public:
 
          bool hitAdd1 = (target1 > 0.0)
                         ? (isBuy ? (currentPx >= target1) : (currentPx <= target1))
-                        : (totalAdv >= 0.75 * atrVal);
+                        : (totalAdv >= 0.40 * atrVal);
          if(hitAdd1)
            {
             if(f.ext1618 > 0.0)
@@ -480,39 +482,31 @@ public:
                double room161 = isBuy ? (f.ext1618 - currentPx) : (currentPx - f.ext1618);
                if(room161 < minRoom) return false;
               }
-            outSlot = 1;
-            // Tuck Add #1 internal SL at E0 + 0.25 ATR (or F61.8 if further in profit, strictly protecting E0)
-            double minLock = isBuy ? (oldestOpenPx + 0.25 * atrVal) : (oldestOpenPx - 0.25 * atrVal);
-            double fibSl   = minLock;
-            if(f.ret618 > 0.0)
-              {
-               if(isBuy && f.ret618 > minLock && f.ret618 < currentPx - 0.25 * atrVal) fibSl = f.ret618;
-               if(!isBuy && f.ret618 < minLock && f.ret618 > currentPx + 0.25 * atrVal) fibSl = f.ret618;
-              }
-            outInternalSl = fibSl;
-            outTag = (target1 > 0.0) ? StringFormat("Fib %s breakout (%.2f)", target1Lbl, target1)
-                                     : "Fib Add#1 (+0.75 ATR winner)";
+            outSlot       = 1;
+            outInternalSl = 0.0; // Option D: NO tight add SL (shares structural Fib broker SL)
+            outTag = (target1 > 0.0) ? StringFormat("Fib %s Add#1 (%.2f)", target1Lbl, target1)
+                                     : "Fib Add#1 (+0.40 ATR winner)";
             return true;
            }
         }
 
-      // Add #2: next Fib step >= +0.40 ATR past Add #1 with >= 0.30 ATR clear runway to 161.8%
-      //         Internal SL at Add #1 entry so a reversal never turns a winning basket negative.
+      // Add #2 (+0.03): next Fib step in [61.8%, 78.6%, 100%, 127.2%] >= +0.30 ATR past Add #1
+      //                 with >= 0.30 ATR room to 161.8% (fallback +0.75 ATR winner)
       if(allowAdd2 && add1Fired && !add2Fired && add1EntryPx > 0.0)
         {
-         bool pastAdd1 = isBuy ? (currentPx >= add1EntryPx + minStep)
-                               : (currentPx <= add1EntryPx - minStep);
+         bool pastAdd1 = isBuy ? (currentPx >= add1EntryPx + minStep2)
+                               : (currentPx <= add1EntryPx - minStep2);
          if(!pastAdd1) return false;
 
-         double cands2[3] = { lvl786, lvl1000, lvl1272 };
-         string lbls2[3]  = { "78.6%", "100%", "127.2%" };
+         double cands2[4] = { lvl618, lvl786, lvl1000, lvl1272 };
+         string lbls2[4]  = { "61.8%", "78.6%", "100%", "127.2%" };
          double target2   = 0.0;
          string target2Lbl = "";
-         for(int i = 0; i < 3; i++)
+         for(int i = 0; i < 4; i++)
            {
             double lv = cands2[i];
             if(lv <= 0.0) continue;
-            bool farEnough = isBuy ? (lv >= add1EntryPx + minStep) : (lv <= add1EntryPx - minStep);
+            bool farEnough = isBuy ? (lv >= add1EntryPx + minStep2) : (lv <= add1EntryPx - minStep2);
             if(!farEnough) continue;
             if(f.ext1618 > 0.0)
               {
@@ -526,19 +520,18 @@ public:
 
          bool hitAdd2 = (target2 > 0.0)
                         ? (isBuy ? (currentPx >= target2) : (currentPx <= target2))
-                        : (totalAdv >= 1.25 * atrVal);
+                        : (totalAdv >= 0.75 * atrVal);
          if(hitAdd2)
            {
-            // Enforce clear room to 161.8% ceiling
             if(f.ext1618 > 0.0)
               {
                double room161 = isBuy ? (f.ext1618 - currentPx) : (currentPx - f.ext1618);
                if(room161 < minRoom) return false;
               }
             outSlot       = 2;
-            outInternalSl = add1EntryPx; // Protect basket net positive at Add #1 entry
+            outInternalSl = 0.0; // Option D: NO tight add SL (shares structural Fib broker SL)
             outTag        = (target2 > 0.0) ? StringFormat("Fib %s Add#2 (%.2f)", target2Lbl, target2)
-                                            : "Fib Add#2 (+1.25 ATR winner)";
+                                            : "Fib Add#2 (+0.75 ATR winner)";
             return true;
            }
         }
@@ -603,68 +596,71 @@ public:
       return false;
      }
 
-   // B4b. Clean 2-Regime Fib Take-Profit, Banker Harvest & Post-Harvest Runner Trail
-   //      Extension peak watcher ALWAYS evaluates before SL ratchet return so
-   //      161.8% -> 200% -> 261.8% peak tracking is never starved above 161.8%!
+   // B4b. Unified Option D Fib Quick-Bank Adds & Fearless Runner Control
+   //      - Quick-Banks ONLY pyramid adds in profit at Fib >= 100% (+0.65 ATR) or +0.85 ATR failsafe,
+   //        leaving the base runner's original structural Fib SL untouched (outTargetSl = 0.0).
+   //      - Intra-bar Extension Watcher & 2-Floor Shelf Trail remain gated off in iziwave_core.
    int EvaluateFibTradeExit(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
                             double totalAdv, double basketProfit, int openCount, bool bankerDone,
                             string activeRegime, const SWaveState &w, const SFibState &f,
                             string fibArmedKey, string fibPeakKey,
-                            double &outTargetSl, string &outReason) const
+                            double &outTargetSl, string &outReason, double addsProfit = 0.0) const
      {
       outTargetSl = 0.0;
       outReason   = "";
       if(!UseFibTp() || !f.valid || atrVal <= 0.0 || oldestOpenPx <= 0.0 || basketProfit <= 0.0)
          return FIB_ACTION_NONE;
 
-      // --- REGIME 1: WAVE_RIDER (Pure Trend Runner: original broker SL untouched,
-      //     exits on 161.8% -> 200% -> 261.8% extension rejection or 38.2% giveback) ---
+      // Legacy wave_rider override (kept for custom multi-profile backcompat)
       if(activeRegime == "wave_rider")
         {
-         string wrReason = "";
-         if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
-                                  fibArmedKey, fibPeakKey, wrReason))
+         if(UseExtExit161())
            {
-            outReason = "[wave_rider] " + wrReason;
-            return FIB_ACTION_CLOSE_ALL;
+            string wrReason = "";
+            if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
+                                     fibArmedKey, fibPeakKey, wrReason))
+              {
+               outReason = "[wave_rider] " + wrReason;
+               return FIB_ACTION_CLOSE_ALL;
+              }
            }
          return FIB_ACTION_NONE;
         }
 
-      // --- REGIME 2: HYBRID_RUNNER (Banker Harvest adds -> Extension Watcher -> Post-Harvest 2-Floor Shelf) ---
-      if(!bankerDone && openCount > 1 && totalAdv >= 0.75 * atrVal)
+      // Quick-Bank ALL pyramid adds ONLY (base runner keeps its original Fib SL untouched — Option D)
+      if(!bankerDone && openCount > 1 && addsProfit > 0.0)
         {
-         bool harvest127Cluster = (f.ext1272 > 0.0 && f.ext1272Cluster >= 2) &&
-                                  (isBuy ? (currentPx >= f.ext1272) : (currentPx <= f.ext1272));
-         bool harvest161        = (f.ext1618 > 0.0) &&
-                                  (isBuy ? (currentPx >= f.ext1618 - 0.10 * atrVal)
-                                         : (currentPx <= f.ext1618 + 0.10 * atrVal));
-         bool fallbackHarvest   = (f.ext1618 <= 0.0 && totalAdv >= 1.75 * atrVal);
-         if(harvest127Cluster || harvest161 || fallbackHarvest)
+         bool qbFib  = (f.curExtPct >= 1.00 && totalAdv >= 0.65 * atrVal);
+         bool qbFail = (totalAdv >= 0.85 * atrVal);
+         if(qbFib || qbFail)
            {
-            outTargetSl = oldestOpenPx;
-            if(harvest127Cluster)
-               outReason = StringFormat("Fib Trade [hybrid_runner] Banker Harvest adds @ 127.2%% Cluster *%d (%.2f)",
-                                        f.ext1272Cluster, f.ext1272);
-            else if(harvest161)
-               outReason = StringFormat("Fib Trade [hybrid_runner] Banker Harvest adds @ 161.8%% (%.2f)", f.ext1618);
-            else
-               outReason = "Fib Trade [hybrid_runner] Banker Harvest adds (+1.75 ATR fallback)";
+            outTargetSl = 0.0; // Untouched runner Fib SL (Option D)
+            outReason   = qbFib
+               ? StringFormat("Fib Quick-Bank adds (Fib %.0f%%, +%.2f ATR) — runner keeps original Fib SL",
+                              f.curExtPct * 100.0, totalAdv / atrVal)
+               : StringFormat("Fib Quick-Bank adds (+%.2f ATR >= 0.85) — runner keeps original Fib SL",
+                              totalAdv / atrVal);
             return FIB_ACTION_HARVEST_ADDS;
            }
         }
 
-      // Always evaluate 161.8% -> 200% -> 261.8% peak watcher BEFORE post-harvest shelf SL!
-      string hyReason = "";
-      if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
-                               fibArmedKey, fibPeakKey, hyReason))
+      // Extension spike exit runs only if explicitly enabled (OFF by default in iziwave_core)
+      if(UseExtExit161())
         {
-         outReason = "[hybrid_runner] " + hyReason;
-         return FIB_ACTION_CLOSE_ALL;
+         string hyReason = "";
+         if(EvaluateExtensionExit(isBuy, currentPx, oldestOpenPx, atrVal, basketProfit, w, f,
+                                  fibArmedKey, fibPeakKey, hyReason))
+           {
+            outReason = "[" + activeRegime + "] " + hyReason;
+            return FIB_ACTION_CLOSE_ALL;
+           }
         }
-      if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f,
-                             outTargetSl, outReason, bankerDone))
-         return FIB_ACTION_TIGHTEN_SL;
+      if(activeRegime == "hybrid_runner")
+        {
+         if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f,
+                                outTargetSl, outReason, bankerDone))
+            return FIB_ACTION_TIGHTEN_SL;
+        }
       return FIB_ACTION_NONE;
      }
   };

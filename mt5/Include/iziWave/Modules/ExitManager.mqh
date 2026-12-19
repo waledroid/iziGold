@@ -67,7 +67,7 @@ public:
         m_plExitWaveAtrCap(true),
         m_plAllowAdd2(true),
         m_chopDefense(false),
-        m_activeRegime("hybrid_runner"),
+        m_activeRegime("iziwave_core"),
         m_waveEmaArmAtr(3.0),
         m_waveEmaRetAtr(1.0),
         m_waveCapArmAtr(5.0),
@@ -117,7 +117,19 @@ public:
       if(activeRegime != "") m_activeRegime = activeRegime;
      }
 
-   void SetActiveRegime(string reg) { if(reg != "") { m_activeRegime = (reg == "wave_rider") ? "wave_rider" : "hybrid_runner"; m_chopDefense = false; } }
+   void SetActiveRegime(string reg)
+     {
+      if(reg == "") return;
+      string k = reg;
+      StringTrimLeft(k);
+      StringTrimRight(k);
+      StringToLower(k);
+      if(k == "wave_rider" || k == "hybrid_runner" || k == "iziwave_core")
+         m_activeRegime = k;
+      else
+         m_activeRegime = "iziwave_core";
+      m_chopDefense = false;
+     }
 
    virtual void OnEvent(const SModuleEvent &evt) override
      {
@@ -341,10 +353,11 @@ public:
             bool   bankerDone = (GlobalVariableGet(m_trades.BankerHarvestedKeyPub()) >= 0.5);
             double targetSl   = 0.0;
             string ftReason   = "";
+            double addsPnl    = (openCount > 1) ? m_trades.AddsProfit(oldestTk) : 0.0;
             int action = m_pipeline.m_stage8.EvaluateFibTradeExit(
                isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, basketPnl, openCount, bankerDone,
                m_activeRegime, m_waveInfo.State(), fs,
-               m_trades.FibExtArmedKeyPub(), m_trades.FibExtPeakKeyPub(), targetSl, ftReason);
+               m_trades.FibExtArmedKeyPub(), m_trades.FibExtPeakKeyPub(), targetSl, ftReason, addsPnl);
 
             if(action == FIB_ACTION_CLOSE_ALL)
               {
@@ -356,9 +369,11 @@ public:
             else if(action == FIB_ACTION_HARVEST_ADDS)
               {
                int closedAdds = m_trades.CloseAddsOnly(oldestTk, ftReason);
-               m_trades.LockRunnerAtBreakeven();
+               if(targetSl > 0.0)
+                  m_trades.LockRunnerAtBreakeven();
                GlobalVariableSet(m_trades.BankerHarvestedKeyPub(), 1.0);
-               PrintFormat("ExitManager: 💰 %s (closed %d add legs, runner locked BE)", ftReason, closedAdds);
+               PrintFormat("ExitManager: 💰 %s (closed %d add legs, %s)",
+                           ftReason, closedAdds, (targetSl > 0.0 ? "runner locked BE" : "runner original Fib SL kept"));
                if(m_bus != NULL)
                   m_bus.EmitSimple(EVT_EXIT_TRIGGERED, m_id, dir, wid, currentPx, basketPnl, "FIB_HARVEST", ftReason);
               }

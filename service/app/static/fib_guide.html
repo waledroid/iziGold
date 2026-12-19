@@ -144,7 +144,7 @@
 
   <div class="answer-banner">
     <b>Short answer to your question: YES!</b> When HalfTrend flips, iziWave uses <b>TWO Fib rulers together</b>:
-    <br>1) <span class="hl-f">Ruler #1 — Forward Ladder (Blue/Green):</span> Measures how far the <b>new wave</b> has already moved from the turning point (<b>Swing A = 0%</b>) compared to the <b>previous wave's full height (= 100%)</b>. That gives your <b>starting % at entry</b> (e.g. 34% = early, 76% = mid-range), your <b>Next-Fib-Step Pyramid Adds</b> (<b>61.8% → 78.6% → 100% → 127.2%</b>, spaced ≥ 0.40 ATR apart), and your <b>Harvest / Trend Targets</b> (<b>161.8% → 200% → 261.8%</b>).
+    <br>1) <span class="hl-f">Ruler #1 — Forward Ladder (Blue/Green):</span> Measures how far the <b>new wave</b> has already moved from the turning point (<b>Swing A = 0%</b>) compared to the <b>previous wave's full height (= 100%)</b>. That gives your <b>starting % at entry</b> (e.g. 34% = early, 76% = mid-range), your <b>Fast NO-SL Fib Pyramids</b> (<b>50% → 61.8% → 78.6% → 100%</b>, ADX ≥ 20, spaced ≥ 0.25/0.30 ATR, &lt; 127.2%), your <b>Quick-Bank Adds Harvest</b> (<b>100% Fib +0.65 ATR</b> or <b>+0.85 ATR</b>), and your <b>Runner Exit Watch</b> (<b>200%</b> closed-bar 38.2% giveback or HalfTrend Flip).
     <br>2) <span class="hl-b">Ruler #2 — Pullback Retracement (Gold/Red):</span> Once the wave climbs to a peak (<b>B</b>), measures how far price <b>pulls back</b> toward Swing A — giving the <b>Golden Pocket (38.2%–61.8%)</b> and your <b>Fib Stop-Loss (78.6% or Swing A)</b>.
   </div>
 
@@ -153,15 +153,15 @@
     <div class="card">
       <div class="card-title">
         <span id="chartHeading">Live Visual Diagram — BUY Wave (Gold)</span>
-        <span id="regimePill" class="status-pill pill-blue" style="margin:0;">Regime: hybrid_runner</span>
+        <span id="regimePill" class="status-pill pill-blue" style="margin:0;">Regime: iziwave_core</span>
       </div>
 
       <div class="presets">
         <button class="preset" onclick="applyPreset(34, 34)">1. Early Flip (34%)</button>
-        <button class="preset" onclick="applyPreset(34, 68)">2. Early Add #1 @ 61.8%</button>
-        <button class="preset" onclick="applyPreset(34, 108)">3. Both Adds Active (108%)</button>
-        <button class="preset" onclick="applyPreset(76, 108)">4. Mid-Range Probe → Add #1 @ 100%</button>
-        <button class="preset" onclick="applyPreset(34, 170)">5. Harvest &amp; Wave Rider (170%)</button>
+        <button class="preset" onclick="applyPreset(34, 54)">2. Fast Add #1 @ 50%</button>
+        <button class="preset" onclick="applyPreset(34, 82)">3. Both Adds Active (82%)</button>
+        <button class="preset" onclick="applyPreset(76, 108)">4. Quick-Bank Adds @ 100%</button>
+        <button class="preset" onclick="applyPreset(34, 210)">5. Fearless Runner (210%)</button>
         <button class="preset" onclick="applyPreset(34, 52, 115)">6. Golden Pocket Pullback</button>
       </div>
 
@@ -212,13 +212,13 @@
       </div>
 
       <div class="ruler-box" style="border-color:rgba(16,185,129,0.35);">
-        <h3 style="color:var(--green);">⚡ Live Next-Fib-Step Pyramid Plan (0.40 ATR spaced)</h3>
-        <p>Automatically picks the next Fib step ≥ <b>+0.40 ATR</b> ahead (with ≥ 0.30 ATR room before 161.8%).</p>
+        <h3 style="color:var(--green);">⚡ Fast NO-SL Pyramid &amp; Quick-Bank Plan (Option D)</h3>
+        <p>Adds share the runner's structural Fib SL (no tight add SL), gated by <b>ADX ≥ 20</b> &amp; <b>&lt; 127.2%</b>, then Quick-Bank adds ONLY while the runner keeps its original Fib SL untouched.</p>
         <ul class="step-list" id="pyrPlanList">
           <li id="pyrBaseRow"><span class="step-lvl" style="color:#e5e7eb;">Base (0.03)</span><span class="step-act" id="pyrBaseTxt">Entry 34% · Original Fib SL untouched</span></li>
-          <li id="pyrAdd1Row"><span class="step-lvl" style="color:#10b981;">Add #1 (+0.04)</span><span class="step-act" id="pyrAdd1Txt">F 61.8% · Internal SL: Entry + 0.25 ATR</span></li>
-          <li id="pyrAdd2Row"><span class="step-lvl" style="color:#38bdf8;">Add #2 (+0.03)</span><span class="step-act" id="pyrAdd2Txt">F 100% · Internal SL: Add #1 entry</span></li>
-          <li id="pyrHarvRow"><span class="step-lvl" style="color:#f5c542;">Harvest</span><span class="step-act" id="pyrHarvTxt">F 161.8% · Close adds + Lock BE + Wave Rider</span></li>
+          <li id="pyrAdd1Row"><span class="step-lvl" style="color:#10b981;">Add #1 (+0.04)</span><span class="step-act" id="pyrAdd1Txt">F 50% (≥+0.25 ATR) · NO add SL (shares Fib SL)</span></li>
+          <li id="pyrAdd2Row"><span class="step-lvl" style="color:#38bdf8;">Add #2 (+0.03)</span><span class="step-act" id="pyrAdd2Txt">F 78.6% (≥+0.30 ATR) · NO add SL (shares Fib SL)</span></li>
+          <li id="pyrHarvRow"><span class="step-lvl" style="color:#f5c542;">Quick-Bank</span><span class="step-act" id="pyrHarvTxt">F 100% (+0.65 ATR) or +0.85 ATR · Close adds ONLY, runner keeps Fib SL</span></li>
         </ul>
       </div>
 
@@ -226,12 +226,10 @@
         <h3 style="color:var(--blue);">📏 Ruler #1: Forward Ladder (Targets Ahead)</h3>
         <p>Starts at <b>Swing A (0%)</b> using the <b>previous wave's height = 100%</b>.</p>
         <ul class="step-list" id="extSteps">
-          <li data-min="61.8" data-max="100"><span class="step-lvl" style="color:#38bdf8;">F 61.8% / 78.6%</span><span class="step-act">Early Add #1 (+0.04, ≥0.40 ATR ahead)</span></li>
-          <li data-min="100" data-max="127.2"><span class="step-lvl" style="color:#38bdf8;">F 100%</span><span class="step-act">Next Step Add #1 or Add #2 (≥0.40 ATR spaced)</span></li>
-          <li data-min="127.2" data-max="161.8"><span class="step-lvl" style="color:#38bdf8;">F 127.2%</span><span class="step-act">Late Add #2 (+0.03, ≥0.30 ATR before 161.8%)</span></li>
-          <li data-min="161.8" data-max="200"><span class="step-lvl" style="color:#f5c542;">F 161.8%</span><span class="step-act">Banker Harvest + Lock BE + Wave Rider</span></li>
-          <li data-min="200" data-max="261.8"><span class="step-lvl" style="color:#a78bfa;">F 200%</span><span class="step-act">TP Watch / Post-Harvest SL → 127.2%</span></li>
-          <li data-min="261.8" data-max="999"><span class="step-lvl" style="color:#f43f5e;">F 261.8%</span><span class="step-act">Climax TP Watch / Runner SL → 161.8%</span></li>
+          <li data-min="50" data-max="100"><span class="step-lvl" style="color:#38bdf8;">F 50% / 61.8% / 78.6%</span><span class="step-act">Fast Adds (+0.04 / +0.03, ADX ≥ 20, &lt; 127.2%)</span></li>
+          <li data-min="100" data-max="127.2"><span class="step-lvl" style="color:#38bdf8;">F 100% (+0.65 ATR)</span><span class="step-act">Quick-Bank ALL Adds Only (or +0.85 ATR anytime)</span></li>
+          <li data-min="127.2" data-max="200"><span class="step-lvl" style="color:#a78bfa;">F 127.2% → 161.8%</span><span class="step-act">Fearless 0.03 Runner (no S/R wall exits!)</span></li>
+          <li data-min="200" data-max="999"><span class="step-lvl" style="color:#f5c542;">F 200%+</span><span class="step-act">38.2% Closed-Bar Giveback Exit Watch (or HT Flip)</span></li>
         </ul>
       </div>
 
@@ -239,9 +237,9 @@
         <h3 style="color:var(--gold);">🔁 Ruler #2: Pullback &amp; Stop-Loss (Behind Price)</h3>
         <p>Measures pullback from <b>Wave Peak (B)</b> back toward <b>Swing A</b>.</p>
         <ul class="step-list" id="retSteps">
-          <li id="retGpRow"><span class="step-lvl" style="color:#f5c542;">38.2%–61.8%</span><span class="step-act">Golden Pocket (pullback probe 0.03)</span></li>
+          <li id="retGpRow"><span class="step-lvl" style="color:#f5c542;">38.2%–61.8%</span><span class="step-act">Golden Pocket (pullback probe 0.03 / 38.2% Exit after 200%)</span></li>
           <li id="retSlRow"><span class="step-lvl" style="color:#f43f5e;">78.6% (+buf)</span><span class="step-act" id="slRuleText">Gold SL: +0.20 ATR [1.00–1.85]</span></li>
-          <li id="retSwingARow"><span class="step-lvl" style="color:#fb7185;">Swing A (100%)</span><span class="step-act" id="slWrText">Wave Rider SL: +0.25 ATR [1.25–2.25]</span></li>
+          <li id="retSwingARow"><span class="step-lvl" style="color:#fb7185;">Original SL</span><span class="step-act" id="slWrText">Stays untouched after Quick-Bank (Option D)</span></li>
         </ul>
       </div>
     </div>
@@ -304,27 +302,28 @@ function fmtPx(pct) {
 }
 
 function computePyramidPlan(entryV) {
-  // Demo reference wave = 2.0 ATR -> 0.40 ATR = 20%, 0.30 ATR = 15%, 0.25 ATR = 12.5%
-  const minStep = 20;
+  // Option D: Demo reference wave = 2.0 ATR -> 0.25 ATR = 12.5%, 0.30 ATR = 15%, NO adds >= 127.2%
+  const minStep1 = 12.5;
+  const minStep2 = 15;
   const minRoom = 15;
-  if (entryV >= 161.8) return { add1: null, add2: null, add1Sl: null, add2Sl: null };
-  const cands1 = [61.8, 78.6, 100, 127.2];
+  if (entryV >= 127.2) return { add1: null, add2: null, add1Sl: null, add2Sl: null };
+  const cands1 = [50, 61.8, 78.6, 100];
   let add1 = null;
   for (const lv of cands1) {
-    if (lv >= entryV + minStep && (161.8 - lv) >= minRoom) { add1 = lv; break; }
+    if (lv >= entryV + minStep1 && lv < 127.2 && (161.8 - lv) >= minRoom) { add1 = lv; break; }
   }
   let add2 = null;
   if (add1 !== null) {
-    const cands2 = [78.6, 100, 127.2];
+    const cands2 = [61.8, 78.6, 100, 127.2];
     for (const lv of cands2) {
-      if (lv >= add1 + minStep && (161.8 - lv) >= minRoom) { add2 = lv; break; }
+      if (lv >= add1 + minStep2 && lv < 127.2 && (161.8 - lv) >= minRoom) { add2 = lv; break; }
     }
   }
   return {
     add1,
     add2,
-    add1Sl: add1 !== null ? +(entryV + 12.5).toFixed(1) : null,
-    add2Sl: add2 !== null ? add1 : null
+    add1Sl: null,
+    add2Sl: null
   };
 }
 
@@ -339,17 +338,16 @@ function render() {
   document.getElementById("chartHeading").textContent =
     "Live Visual Diagram — " + dir + " Wave (" + (asset === "XAU" ? "Gold / XAUUSD" : "Bitcoin / BTCUSD") + ")";
 
-  const isWaveRider = liveV >= 161.8;
   const regPill = document.getElementById("regimePill");
-  regPill.textContent = "Regime: " + (isWaveRider ? "wave_rider" : "hybrid_runner");
-  regPill.className = "status-pill " + (isWaveRider ? "pill-amber" : "pill-blue");
+  regPill.textContent = "Regime: iziwave_core (Unified Option D)";
+  regPill.className = "status-pill pill-blue";
   regPill.style.margin = "0";
 
   // Asset SL copy
   document.getElementById("slRuleText").textContent =
     asset === "XAU" ? "Gold SL: +0.20 ATR [1.00–1.85]" : "BTC SL: +0.35 ATR [1.25–2.40]";
   document.getElementById("slWrText").textContent =
-    asset === "XAU" ? "Gold WR SL: +0.25 ATR [1.25–2.25]" : "BTC WR SL: +0.40 ATR [1.50–2.75]";
+    "Option D: runner keeps original Fib SL untouched after Quick-Bank";
 
   // Entry decision card
   const ePill = document.getElementById("entryPill");
@@ -391,67 +389,57 @@ function render() {
     lPill.className = "status-pill pill-red";
     lPill.textContent = "STRUCTURE BROKEN (> 78.6% PULLBACK)";
     lTitle.textContent = "Pulled Back " + retracePct + "% From Peak B → Fib SL Zone";
-    lDesc.textContent = "Price retraced past 78.6% of the wave. In hybrid_runner, your structural Fib SL sits right behind 78.6% (+wick buffer) to protect capital.";
+    lDesc.textContent = "Price retraced past 78.6% of the wave. In iziwave_core, your structural Fib SL sits right behind 78.6% (+wick buffer) and stays untouched after Quick-Bank (Option D).";
+  } else if (peakPct >= 200 && retraceFrac >= 0.382) {
+    lPill.className = "status-pill pill-red";
+    lPill.textContent = "38.2% CLOSED-BAR GIVEBACK EXIT";
+    lTitle.textContent = "Reached ≥200% & Pulled Back " + retracePct + "% From Peak B";
+    lDesc.textContent = "Big trend runner banked cleanly! Once a wave clears 200% Fib, a closed M15 bar pulling back 38.2% locks in the bulk of the move without S/R wall shakeouts.";
   } else if (inGolden) {
     lPill.className = "status-pill pill-amber";
     lPill.textContent = "GOLDEN POCKET PULLBACK (" + retracePct + "%)";
     lTitle.textContent = "Healthy Pullback Into 38.2%–61.8% Zone";
-    lDesc.textContent = "If you were flat (or waiting after a climax defer), a bounce candle here triggers a 0.03 Golden Pocket pullback probe!";
-  } else if (liveV >= 261.8) {
-    lPill.className = "status-pill pill-red";
-    lPill.textContent = "WAVE RIDER — CLIMAX 261.8%";
-    lTitle.textContent = "Reached F 261.8% Climax Target";
-    lDesc.textContent = "Peak-rejection watcher is watching for a sharp pullback (" + (asset === "XAU" ? "0.25–0.32" : "0.30–0.38") + " ATR) to bank the big trend. Post-harvest SL locks at F 161.8%.";
+    lDesc.textContent = "If flat, a bounce candle triggers a 0.03 Golden Pocket probe. If riding the runner post Quick-Bank, your original 78.6% Fib SL gives room to survive pullbacks!";
   } else if (liveV >= 200) {
     lPill.className = "status-pill pill-amber";
-    lPill.textContent = "WAVE RIDER — TARGET 200%";
-    lTitle.textContent = "Cleared F 200% — Next Target: F 261.8%";
-    lDesc.textContent = "Big trend in motion! If harvested in hybrid_runner, runner SL steps up to F 127.2% (2-floor cushion so normal pullbacks don't shake you out).";
-  } else if (liveV >= 161.8) {
-    lPill.className = "status-pill pill-amber";
-    lPill.textContent = "BANKER HARVEST → WAVE RIDER (161.8%)";
-    lTitle.textContent = "Cleared F 161.8% — Next Target: F 200%";
-    lDesc.textContent = "Pyramids harvest profit, runner locks Break-Even, and regime promotes to wave_rider (no more adding near the top).";
-  } else if (liveV >= 127.2) {
-    lPill.className = "status-pill pill-blue";
-    lPill.textContent = "PYRAMID ADD #2 ZONE (127.2%)";
-    lTitle.textContent = "Cleared F 127.2% — Next Target: F 161.8% Harvest";
-    lDesc.textContent = "Add #2 (+0.03 lots) can fire here (with internal SL at Add #1) as long as pyramids aren't locked and >= 0.30 ATR room to 161.8%.";
+    lPill.textContent = "FEARLESS RUNNER (≥ 200% FIB)";
+    lTitle.textContent = "Cleared F 200% — 38.2% Giveback Watch Armed";
+    lDesc.textContent = "Adds already banked! Base runner keeps its original Fib SL untouched (zero tight trail, zero S/R wall exits) until closed-bar 38.2% giveback or HalfTrend flip.";
   } else if (liveV >= 100) {
     lPill.className = "status-pill pill-green";
-    lPill.textContent = "PYRAMID STEP — F 100%";
-    lTitle.textContent = "Matched Prior Wave (F 100%) — Next: F 127.2%";
-    lDesc.textContent = "Add #1 (on mid-range entries) or Add #2 (if Add #1 fired at 61.8%/78.6%) fires cleanly spaced >= 0.40 ATR apart with protective internal SL.";
-  } else if (liveV >= 61.8) {
+    lPill.textContent = "QUICK-BANK ZONE (F 100% / +0.65 ATR)";
+    lTitle.textContent = "Matched Prior Wave (F 100%) — Adds Quick-Banked!";
+    lDesc.textContent = "Once total profit > $0 and F 100% (+0.65 ATR) or +0.85 ATR hits, BOTH adds (0.04+0.03) bank fast while the 0.03 runner rides fearlessly with original Fib SL.";
+  } else if (liveV >= 50) {
     lPill.className = "status-pill pill-green";
-    lPill.textContent = "EARLY PYRAMID STEP (" + liveV + "%)";
-    lTitle.textContent = "Cleared F 61.8% — Next Step: F 78.6% / F 100%";
-    lDesc.textContent = "For early flips, Add #1 (+0.04 lots) can fire right here (once >= 0.40 ATR ahead of entry, SL locked at E0 + 0.25 ATR), unlocking stale Bar-0 chop probes!";
+    lPill.textContent = "FAST NO-SL PYRAMIDS (" + liveV + "%)";
+    lTitle.textContent = "Cleared F " + (liveV >= 78.6 ? "78.6%" : (liveV >= 61.8 ? "61.8%" : "50%")) + " — Adds Firing Fast";
+    lDesc.textContent = "With ADX >= 20 and < 127.2%, Add #1 (+0.04 at +0.25 ATR) and Add #2 (+0.03 at +0.30 ATR) share the runner's structural Fib SL (no tight add stop scratches).";
   } else {
     lPill.className = "status-pill pill-blue";
     lPill.textContent = "BUILDING WAVE (" + liveV + "%)";
-    lTitle.textContent = "Next Fib Milestone Ahead: F 61.8% (" + fmtPx(61.8) + ")";
-    lDesc.textContent = "Trade is riding cleanly with its original structural Fib SL untouched. Watch for F 61.8% / 78.6% (>= +0.40 ATR) to unlock Add #1.";
+    lTitle.textContent = "Next Fib Milestone Ahead: F 50% (" + fmtPx(50) + ")";
+    lDesc.textContent = "Base 0.03 entry rides cleanly with its structural 78.6% Fib SL. Once +0.25 ATR ahead and ADX >= 20, Add #1 (+0.04) joins without tight SL scratches.";
   }
 
-  // Update live Next-Fib-Step Pyramid Plan card
-  const add1Active = (plan.add1 !== null && peakPct >= plan.add1 && liveV < 161.8);
-  const add2Active = (plan.add2 !== null && peakPct >= plan.add2 && liveV < 161.8);
-  const harvested  = (peakPct >= 161.8);
+  // Update live Option D Pyramid Plan card
+  const add1Active = (plan.add1 !== null && peakPct >= plan.add1 && peakPct < 100);
+  const add2Active = (plan.add2 !== null && peakPct >= plan.add2 && peakPct < 100);
+  const harvested  = (peakPct >= 100);
   document.getElementById("pyrBaseTxt").textContent =
-    entryV >= 161.8 ? "Deferred (≥161.8%) · waiting Golden Pocket"
-                    : "Entry " + entryV + "% (" + fmtPx(entryV) + ") · Original Fib SL untouched";
+    entryV >= 150 ? "Deferred (>=150% WAITING_BREAK expired)"
+                  : "Entry " + entryV + "% (" + fmtPx(entryV) + ") · Original Fib SL untouched";
   document.getElementById("pyrAdd1Txt").textContent =
     plan.add1 !== null
-      ? "F " + plan.add1 + "% (" + fmtPx(plan.add1) + ") · SL @ E0+0.25 ATR" + (harvested ? " ✓ Harvested" : (add1Active ? " ✓ ACTIVE" : ""))
-      : "Skipped (no ≥0.40 ATR step before 161.8%)";
+      ? "F " + plan.add1 + "% (" + fmtPx(plan.add1) + ") · NO add SL (shares Fib SL)" + (harvested ? " ✓ Quick-Banked" : (add1Active ? " ✓ ACTIVE" : ""))
+      : "Skipped (no >=0.25 ATR step < 127.2%)";
   document.getElementById("pyrAdd2Txt").textContent =
     plan.add2 !== null
-      ? "F " + plan.add2 + "% (" + fmtPx(plan.add2) + ") · SL @ Add #1" + (harvested ? " ✓ Harvested" : (add2Active ? " ✓ ACTIVE" : ""))
-      : "Skipped (keeps ≥0.30 ATR room before 161.8%)";
+      ? "F " + plan.add2 + "% (" + fmtPx(plan.add2) + ") · NO add SL (shares Fib SL)" + (harvested ? " ✓ Quick-Banked" : (add2Active ? " ✓ ACTIVE" : ""))
+      : "Skipped (no >=0.30 ATR step < 127.2%)";
   document.getElementById("pyrHarvTxt").textContent =
-    "F 161.8% (" + fmtPx(161.8) + ") · Close adds + Lock BE" + (harvested ? " ✓ DONE" : "");
-  document.getElementById("pyrBaseRow").classList.toggle("hit", entryV < 161.8 && !add1Active && !harvested);
+    "F 100% (" + fmtPx(100) + ") +0.65 ATR (or +0.85) · Runner keeps Fib SL" + (harvested ? " ✓ DONE" : "");
+  document.getElementById("pyrBaseRow").classList.toggle("hit", entryV < 150 && !add1Active && !harvested);
   document.getElementById("pyrAdd1Row").classList.toggle("hit", add1Active && !add2Active);
   document.getElementById("pyrAdd2Row").classList.toggle("hit", add2Active);
   document.getElementById("pyrHarvRow").classList.toggle("hit", harvested);
@@ -462,8 +450,8 @@ function render() {
     li.classList.toggle("hit", !inGolden && !hitSl && liveV >= mn && liveV < mx);
   });
   document.getElementById("retGpRow").classList.toggle("hit", inGolden);
-  document.getElementById("retSlRow").classList.toggle("hit", hitSl && !isWaveRider);
-  document.getElementById("retSwingARow").classList.toggle("hit", hitSl && isWaveRider);
+  document.getElementById("retSlRow").classList.toggle("hit", hitSl);
+  document.getElementById("retSwingARow").classList.toggle("hit", harvested && !hitSl);
 
   drawSvg(entryV, liveV, peakPct, retraceFrac, plan);
 }

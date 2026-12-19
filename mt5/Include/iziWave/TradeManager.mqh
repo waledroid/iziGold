@@ -634,6 +634,21 @@ public:
         }
      }
 
+   double AddsProfit(ulong oldestTk)
+     {
+      double total = 0.0;
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+        {
+         ulong tk = PositionGetTicket(i);
+         if(tk == 0 || tk == oldestTk) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         if(PositionGetInteger(POSITION_MAGIC) != m_magic) continue;
+         total += PositionGetDouble(POSITION_PROFIT)
+                + PositionGetDouble(POSITION_SWAP);
+        }
+      return total;
+     }
+
    int CloseAddsOnly(ulong oldestTk, string reason)
      {
       int closed = 0;

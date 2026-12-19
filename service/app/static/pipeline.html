@@ -137,7 +137,7 @@
         for (const p of presets) {
           const btn = document.createElement("button");
           btn.id = "preset_" + p.name;
-          btn.textContent = p.name === "hybrid_runner" ? "Hybrid Runner ★" : p.label.split(" (")[0];
+          btn.textContent = p.name === "iziwave_core" ? "iziWave Core ★" : p.label.split(" (")[0];
           btn.title = p.description || p.label || p.name;
           btn.onclick = () => applyPreset(p.name);
           if (active === p.name) btn.classList.add("preset-active");
@@ -368,7 +368,7 @@
 
     async function resetDefaults() {
       const isReg = (editorMode === "regimes");
-      if (!confirm(isReg ? "Reset config/regimes.json to default 3 regimes?" : "Reset config/entry_pipeline.json to default values (Hybrid Runner)?")) return;
+      if (!confirm(isReg ? "Reset config/regimes.json to default unified regime (iziWave Core)?" : "Reset config/entry_pipeline.json to default values (iziWave Core)?")) return;
       const endpoint = isReg ? "/api/regimes" : "/api/entry-pipeline";
       const res = await fetch(endpoint, {
         method: "PUT",
@@ -381,7 +381,7 @@
       const data = await res.json();
       if (!res.ok) { setMsg("edMsg", data.detail || "Reset failed", "err"); return; }
       await reloadJson();
-      setMsg("edMsg", isReg ? "Reset config/regimes.json to default 3 regimes." : "Reset to defaults (Hybrid Runner) and pushed to EA.", "ok");
+      setMsg("edMsg", isReg ? "Reset config/regimes.json to default unified regime (iziWave Core)." : "Reset to defaults (iziWave Core) and pushed to EA.", "ok");
     }
   </script>
 </body>

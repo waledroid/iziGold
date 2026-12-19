@@ -1,8 +1,8 @@
 """Modular Trade Regimes configuration loader, validator, and serializer.
 
 Single source of truth for editable trade regimes (`config/regimes.json`):
-- Defines named Stage 5/6 regime profiles (`wave_rider`, `hybrid_runner`,
-  `chop_defense`, plus any custom regimes added to JSON).
+- Defines the unified Stage 5/6 trade regime (`iziwave_core`) plus legacy/custom
+  regime definitions loaded from JSON.
 - Controls optional Wave-Info-driven automatic regime switching (`auto_regime`,
   `switch_only_when_flat`, `auto_rules`) consumed by the MT5 `CRegimeManager`
   plug-and-play module over `/heartbeat`.
@@ -36,38 +36,13 @@ VALID_AUTO_RULE_KEYS: frozenset[str] = frozenset({
 })
 
 DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
-    "wave_rider": {
-        "label": "Wave-Rider (Extended Trend Runner)",
+    "iziwave_core": {
+        "label": "iziWave Core (Unified Fib + NO-SL Pyramids + Fearless Runner)",
         "description": (
-            "Ride extended trends (>= 161.8% Fib) on a single clean runner (no pyramid "
-            "adds) with untouched wide Fib SL, full-basket S/R wall exits, and "
-            "161.8%/200%/261.8% Fib rejection + 38.2% retracement guard."
-        ),
-        "overrides": {
-            "stage5_pyramid_adds": False,
-            "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": True,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
-            "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
-            "stage6_exit_ride.banker_harvest": False,
-            "stage6_exit_ride.half_atr_breakeven": False,
-            "stage6_exit_ride.trend_trail": False,
-            "stage6_exit_ride.trend_trail.bar_close_only": True,
-            "stage6_exit_ride.trend_trail.wide_1_5_atr": True,
-            "stage6_exit_ride.wave_retracement": True,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
-            "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
-            "stage6_exit_ride.ht_flip_exit": True,
-        },
-    },
-    "hybrid_runner": {
-        "label": "Hybrid Runner (Default — Chop-Adaptive + Pyramids)",
-        "description": (
-            "Default regime for normal & choppy waves: automatically uses 0.65x probe, "
-            "pyramid lock & early M15 S/R wall banking in chop; scales on clean breakouts "
-            "(100% & 127.2% Fib), harvests adds at 161.8% (+ BE), and rides the free runner "
-            "with a 2-floor Fib cushion."
+            "Single unified regime (Option D): clean 0.03 flip entries, "
+            "ADX>=20 NO-SL Fib pyramids (0.04+0.03), fast adds-only quick-bank "
+            "at 100% Fib/+0.65 ATR or +0.85 ATR keeping original Fib SL untouched, "
+            "and closed-bar 38.2% giveback (>=200% Fib) or HalfTrend flip exits."
         ),
         "overrides": {
             "stage5_pyramid_adds": True,
@@ -75,19 +50,19 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
             "stage5_pyramid_adds.sr_pyramid_guard": True,
             "stage5_pyramid_adds.add1": True,
             "stage5_pyramid_adds.add2": True,
-            "stage5_pyramid_adds.internal_sl_ladder": True,
+            "stage5_pyramid_adds.internal_sl_ladder": False,
             "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": True,
+            "stage6_exit_ride.sr_wall_watcher": False,
             "stage6_exit_ride.sr_wall_watcher.adds_only": False,
             "stage6_exit_ride.sr_wall_watcher.h4_only": False,
-            "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
+            "stage6_exit_ride.sr_wall_watcher.m15_extended": False,
             "stage6_exit_ride.banker_harvest": True,
             "stage6_exit_ride.half_atr_breakeven": False,
             "stage6_exit_ride.trend_trail": False,
             "stage6_exit_ride.trend_trail.bar_close_only": True,
-            "stage6_exit_ride.trend_trail.wide_1_5_atr": True,
+            "stage6_exit_ride.trend_trail.wide_1_5_atr": False,
             "stage6_exit_ride.wave_retracement": True,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
+            "stage6_exit_ride.wave_retracement.ema21_reversal": False,
             "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
             "stage6_exit_ride.ht_flip_exit": True,
         },
@@ -95,16 +70,16 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
 }
 
 DEFAULT_REGIMES_CONFIG: dict[str, Any] = {
-    "auto_regime": True,
-    "default_regime": "hybrid_runner",
+    "auto_regime": False,
+    "default_regime": "iziwave_core",
     "switch_only_when_flat": True,
     "auto_rules": {
-        "CHOP": "hybrid_runner",
-        "IMPULSE": "hybrid_runner",
-        "TREND": "hybrid_runner",
-        "EXHAUSTED": "wave_rider",
-        "UNKNOWN": "hybrid_runner",
-        "prior_chop_probe": "hybrid_runner",
+        "CHOP": "iziwave_core",
+        "IMPULSE": "iziwave_core",
+        "TREND": "iziwave_core",
+        "EXHAUSTED": "iziwave_core",
+        "UNKNOWN": "iziwave_core",
+        "prior_chop_probe": "iziwave_core",
     },
     "regimes": copy.deepcopy(DEFAULT_REGIMES),
 }
@@ -196,7 +171,7 @@ def validate_regimes_config(
 
     default_regime = str(data.get("default_regime") or "").strip().lower()
     if not default_regime:
-        default_regime = "hybrid_runner" if "hybrid_runner" in cleaned_regimes else next(iter(cleaned_regimes))
+        default_regime = "iziwave_core" if "iziwave_core" in cleaned_regimes else next(iter(cleaned_regimes))
     if default_regime not in cleaned_regimes:
         raise RegimeValidationError(
             f"default_regime {default_regime!r} is not defined in regimes"

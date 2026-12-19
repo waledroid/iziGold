@@ -362,6 +362,7 @@
   function formatRegimeLabel(raw) {
     const k = String(raw || "").trim().toLowerCase();
     if (!k) return "";
+    if (k === "iziwave_core") return "iziWave Core";
     if (k === "hybrid_runner") return "Hybrid Runner";
     if (k === "wave_rider") return "Wave-Rider";
     if (k === "chop_defense") return "Chop Defense";

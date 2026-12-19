@@ -207,7 +207,7 @@ public:
         m_srRoomAtr(0.30),
         m_srTiers("H4,H1"),
         m_srEnforceEntry(true),
-        m_activeRegime("hybrid_runner"),
+        m_activeRegime("iziwave_core"),
         m_waitWaveId(0),
         m_waitingBreak(false),
         m_waitBreakLevel(0.0),
@@ -543,9 +543,9 @@ public:
             ClearWaitInternal();
             return SIGNAL_NONE;
            }
-         if(fc.curExtPct >= 1.618)
+         if(fc.curExtPct >= 1.50)
            {
-            PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — Fib %.0f%% >= 161.8%%",
+            PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — Fib %.0f%% >= 150%%",
                         w.waveId, fc.curExtPct * 100.0);
             ClearWaitInternal();
             return SIGNAL_NONE;
@@ -686,14 +686,6 @@ public:
             m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, sig, active.WaveId(), entryPx, 0.0, "VP", blkMsg);
          return false;
         }
-      if(forceLockPyr)
-        {
-         outEffScale = MathMin(outEffScale, 0.65);
-         outAllowPyr = false;
-         m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
-                                        m_pipeline.m_stage7.CurrentPoc(), (int)VP_ENERGY_LOW);
-        }
-
       double effSl = ResolveEntryStop(sig, entryPx, baseSl, atrVal);
       if(!m_trades.OnSignal(sig, atrVal, effSl, useFixedLots, fixedLots,
                             false, entryMode, riskMult, lotsOverride, entryReason, true, outEffScale))

@@ -109,7 +109,7 @@ public:
         m_gateStatus(""),
         m_gateBlocked(false),
         m_vpEnergyTag(""),
-        m_activeRegime("hybrid_runner"),
+        m_activeRegime("iziwave_core"),
         m_srArmedWall(""),
         m_fibState(""),
         m_fibJson(""),

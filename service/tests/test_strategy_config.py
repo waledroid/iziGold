@@ -474,24 +474,23 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     exit_ride = (inc / "Modules" / "ExitRideModule.mqh").read_text(encoding="utf-8")
     risk_src = (inc / "RiskManager.mqh").read_text(encoding="utf-8")
 
-    # 1. Clean 2-Regime Fib Auto-Regime (hybrid_runner default, wave_rider >= 161.8% / hold >= 145%)
+    # 1. Unified Single-Regime Option D (iziwave_core default)
     assert "g_regimeMgr.Configure(&g_trades, &g_entryPipeline, &g_fibEngine);" in ea_src
-    assert "if(fibRegimeOn)" in reg_mgr
-    assert "if(fibExt >= 1.618)" in reg_mgr
-    assert "m_activeRegime == m_ruleExhausted && fibExt >= 1.45" in reg_mgr
+    assert "m_profileCount <= 1 || (m_ruleExhausted == m_ruleTrend && m_ruleChop == m_ruleTrend)" in reg_mgr
     assert "EVT_FIB_ZONE_CHANGED || evt.type == EVT_FIB_EXT_REACHED" in reg_mgr
 
-    # 2. Fib Invalidation & WAITING_BREAK expiry
+    # 2. Fib Invalidation & WAITING_BREAK expiry (150%)
     assert "EVT_FIB_STRUCTURE_BROKEN" in dec_mgr
     assert "WAITING_BREAK invalidated on wave #%I64d — Fib structure broken" in dec_mgr
+    assert "fc.curExtPct >= 1.50" in dec_mgr
     assert "bool fibBroken = (m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled()" in dec_mgr
 
-    # 3. Fib Wave Retracement Exit
+    # 3. Fib Wave Retracement Exit (Tier 2 >= 200% closed-bar 38.2% giveback active in Option D)
     assert "double peakFibExt = (isBuy ? (barPeak - fibExtAnchorA) : (fibExtAnchorA - barPeak)) / fibExtRefRange;" in exit_ride
     assert "peakFibExt >= 2.00 && fibRetracePct >= 0.382" in exit_ride
     assert "peakFibExt >= 1.272 && fibRetracePct >= 0.382" in exit_ride
 
-    # 4. 2-Regime (+ Chop-Adaptive) InitialR + H1xFib Wall Exit inside unified S/R watcher
+    # 4. Option D Unified S/R Wall Exit (disabled by default in iziwave_core via pipeline, retained in ExitRideModule)
     assert "struct SSrWallWatchCfg" in exit_ride
     assert "static bool EvaluateUnifiedSrWallExit(" in exit_ride
     assert "EvaluateM15ExtendedWallExit" not in exit_ride
@@ -500,16 +499,15 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "effH1MinProfitPx = (hasH1Conf ? 0.60 : 0.85) * initRH1;" in exit_mgr
     assert "effH1MinProfitPx = (hasH1Conf ? 0.40 : 0.65) * initRH1;" in exit_mgr
 
-    # 5. Unified single-source Fib Shelf Trail deferring legacy ATR trail
-    #    (Matches original design: base runner SL untouched in wave_rider & pre-harvest hybrid_runner)
+    # 5. Option D Quick-Bank Adds Only + Untouched Runner Original Fib SL
     assert "[FibShelfTrail]" in exit_mgr
-    assert "ComputeFibShelfStop(" in exit_mgr
+    assert "AddsProfit(oldestTk)" in exit_mgr
+    assert "if(targetSl > 0.0)\n                  m_trades.LockRunnerAtBreakeven();" in exit_mgr
     stage8_src = (inc / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
     assert "bool ComputeFibShelfStop(" in stage8_src
-    assert 'if(activeRegime == "wave_rider")\n         return false;' in stage8_src
-    assert "if(!bankerDone)\n         return false;" in stage8_src
-    assert "post-harvest shelf SL -> 161.8%% (%.2f, 2-floor cushion)" in stage8_src
-    assert "post-harvest shelf SL -> 127.2%% (%.2f, 2-floor cushion)" in stage8_src
+    assert "!bankerDone && openCount > 1 && addsProfit > 0.0" in stage8_src
+    assert "outTargetSl = 0.0;" in stage8_src
+    assert "if(UseExtExit161())" in stage8_src
     # Single closed-bar 38.2% giveback (duplicate intra-bar copy removed from Stage8)
     assert "Fib 38.2%% runner giveback" not in stage8_src
 

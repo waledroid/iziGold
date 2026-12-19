@@ -377,7 +377,7 @@ def _cmd_pipeline(app, parts, redacted):
     sub = parts[2].lower()
     if sub == "reset":
         save_pipeline(DEFAULT_PIPELINE)
-        return "✅ Entry pipeline reset to defaults (hybrid_runner) and pushed to EA."
+        return "✅ Entry pipeline reset to defaults (iziwave_core) and pushed to EA."
 
     if sub == "auto":
         if len(parts) < 4:

@@ -142,7 +142,7 @@ public:
       m_lastWarn = 0;
       m_lastEntryModules = "";
       m_lastSrM15WaveMinAtr = -1.0;
-      m_lastActiveRegime = "hybrid_runner";
+      m_lastActiveRegime = "iziwave_core";
       m_lastAutoRegime = false;
       m_lastRegimeSwitchFlatOnly = true;
       m_lastRegimeAutoRules = "";
