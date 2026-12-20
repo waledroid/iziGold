@@ -149,7 +149,7 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r_ic.json()["active_preset"] == "iziwave_core"
     assert r_ic.json()["pipeline"]["stage5_pyramid_adds"]["enabled"] is True
     assert r_ic.json()["pipeline"]["stage5_pyramid_adds"]["internal_sl_ladder"] is False
-    assert r_ic.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is False
+    assert r_ic.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is True
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
@@ -177,7 +177,7 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r4.json()["pipeline"]["stage5_pyramid_adds"]["internal_sl_ladder"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["m15_extended"] is False

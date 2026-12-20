@@ -104,7 +104,7 @@ DEFAULT_PIPELINE: dict[str, Any] = {
     "stage6_exit_ride": {
         "enabled": True,
         "sr_wall_watcher": {
-            "enabled": False,
+            "enabled": True,
             "adds_only": False,
             "h4_only": False,
             "m15_extended": False,

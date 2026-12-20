@@ -228,7 +228,7 @@
         <ul class="step-list" id="extSteps">
           <li data-min="50" data-max="100"><span class="step-lvl" style="color:#38bdf8;">F 50% / 61.8% / 78.6%</span><span class="step-act">Fast Adds (+0.04 / +0.03, ADX ≥ 20, &lt; 127.2%)</span></li>
           <li data-min="100" data-max="127.2"><span class="step-lvl" style="color:#38bdf8;">F 100% (+0.65 ATR)</span><span class="step-act">Quick-Bank ALL Adds Only (or +0.85 ATR anytime)</span></li>
-          <li data-min="127.2" data-max="200"><span class="step-lvl" style="color:#a78bfa;">F 127.2% → 161.8%</span><span class="step-act">Fearless 0.03 Runner (no S/R wall exits!)</span></li>
+          <li data-min="127.2" data-max="200"><span class="step-lvl" style="color:#a78bfa;">F 127.2% → 161.8%</span><span class="step-act">Fearless 0.03 Runner (H1/H4 wall exit + breakout re-entry; M15 walls off)</span></li>
           <li data-min="200" data-max="999"><span class="step-lvl" style="color:#f5c542;">F 200%+</span><span class="step-act">38.2% Closed-Bar Giveback Exit Watch (or HT Flip)</span></li>
         </ul>
       </div>
@@ -404,7 +404,7 @@ function render() {
     lPill.className = "status-pill pill-amber";
     lPill.textContent = "FEARLESS RUNNER (≥ 200% FIB)";
     lTitle.textContent = "Cleared F 200% — 38.2% Giveback Watch Armed";
-    lDesc.textContent = "Adds already banked! Base runner keeps its original Fib SL untouched (zero tight trail, zero S/R wall exits) until closed-bar 38.2% giveback or HalfTrend flip.";
+    lDesc.textContent = "Adds already banked! Base runner keeps its original Fib SL untouched (H1/H4 wall rejection exits arm breakout re-entry; M15 walls off) until closed-bar 38.2% giveback or HalfTrend flip.";
   } else if (liveV >= 100) {
     lPill.className = "status-pill pill-green";
     lPill.textContent = "QUICK-BANK ZONE (F 100% / +0.65 ATR)";

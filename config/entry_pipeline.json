@@ -75,7 +75,7 @@
   "stage6_exit_ride": {
     "enabled": true,
     "sr_wall_watcher": {
-      "enabled": false,
+      "enabled": true,
       "adds_only": false,
       "h4_only": false,
       "m15_extended": false
