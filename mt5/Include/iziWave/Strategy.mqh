@@ -137,5 +137,10 @@ public:
    virtual void SetReentryFlags(bool capLimit, bool cooldown, bool ema55Hold, bool dirEma21,
                                 bool trigEma21Pullback, bool trigSrBounce, bool h4Wall) {}
    virtual void SetCatchupFlags(bool enabled, bool notStopped, bool maxAge, bool stopIntact) {}
+   // Version C Continuous-Wave Fake-Flip Gate (EMA50 + 4-bar safety cap)
+   virtual bool        PendingCounterFlip() const { return false; }
+   virtual int         PendingFlipBars() const { return 0; }
+   virtual string      PendingFlipTag() const { return ""; }
+   virtual bool        ConsumeFakeFlipRecovery(ENUM_SIGNAL &outDir) { outDir = SIGNAL_NONE; return false; }
   };
 #endif

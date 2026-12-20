@@ -603,3 +603,23 @@ def test_fib_next_step_pyramid_ladder_and_breakout_unlock():
 
     assert "fc.curExtPct >= 1.50" in dec_mgr
     assert "if(forceLockPyr)" not in dec_mgr
+
+
+def test_ema50_4bar_continuous_wave_gate():
+    """Verify Version C (EMA50 Gate + 4-Bar Safety Cap + Continuous Wave) across MQL5 & Python."""
+    ht_src = (ROOT / "mt5" / "Include" / "iziWave" / "Strategies" / "HalfTrendEma.mqh").read_text(encoding="utf-8")
+    strat_src = (ROOT / "mt5" / "Include" / "iziWave" / "Strategy.mqh").read_text(encoding="utf-8")
+    wave_src = (ROOT / "mt5" / "Include" / "iziWave" / "Core" / "WaveInfoModule.mqh").read_text(encoding="utf-8")
+    pyr_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
+    dec_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    ea_src = (ROOT / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
+    ov_src = (ROOT / "service" / "app" / "overlays.py").read_text(encoding="utf-8")
+
+    assert "m_emaGateEnabled(true), m_emaGateMaxBars(4)" in ht_src
+    assert "m_pendingBars > m_emaGateMaxBars" in ht_src
+    assert "PendingCounterFlip()" in strat_src and "ConsumeFakeFlipRecovery(" in strat_src
+    assert "IndicatorRelease(lEmaH)" in wave_src and "lPendBars > 4" in wave_src
+    assert "bool pendingCounterFlip = false" in pyr_src
+    assert "TryFakeFlipRecoveryEntry(" in dec_src
+    assert "pending counter-flip probe" in ea_src and "CloseAddsOnly(" in ea_src
+    assert "ema_gate_period=ema_len, ema_gate_max_bars=4" in ov_src

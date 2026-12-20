@@ -32,8 +32,15 @@ private:
    double   m_stopBufferAtr;
    int      m_atrHandle;
 
-   int      m_trend;         // 0 = blue/up, 1 = red/down, -1 = not yet seeded
+   int      m_trend;         // 0 = blue/up, 1 = red/down, -1 = not yet seeded (EMA-gated effective wave)
+   int      m_rawTrend;      // raw HalfTrend direction before EMA50 + 4-bar safety cap gate
    int      m_nextTrend;
+   bool     m_emaGateEnabled;
+   int      m_emaGateMaxBars;
+   bool     m_pendingFlip;
+   int      m_pendingBars;
+   datetime m_fakeFlipRecoveredBar;
+   bool     m_fakeFlipRecoveryConsumed;
    double   m_maxLowPrice;
    double   m_minHighPrice;
    double   m_extreme;       // lowest low since flip to blue / highest high since flip to red
@@ -404,9 +411,10 @@ private:
       double prevLow  = iLow(_Symbol, m_tf, shift + 1);
       double prevHigh = iHigh(_Symbol, m_tf, shift + 1);
 
-      if(m_trend < 0)  // seed on the very first processed bar
+      if(m_rawTrend < 0)  // seed on the very first processed bar
         {
-         m_trend = 0; m_nextTrend = 0;
+         m_rawTrend = 0; m_trend = 0; m_nextTrend = 0;
+         m_pendingFlip = false; m_pendingBars = 0;
          m_maxLowPrice = prevLow; m_minHighPrice = prevHigh;
          m_extreme = lowPrice;
          m_waveId = (long)iTime(_Symbol, m_tf, shift);
@@ -418,13 +426,55 @@ private:
         {
          m_maxLowPrice = MathMax(lowPrice, m_maxLowPrice);
          if(highma < m_maxLowPrice && close < prevLow)
-           { m_trend = 1; m_nextTrend = 0; m_minHighPrice = highPrice; }
+           { m_rawTrend = 1; m_nextTrend = 0; m_minHighPrice = highPrice; }
         }
       else
         {
          m_minHighPrice = MathMin(highPrice, m_minHighPrice);
          if(lowma > m_minHighPrice && close > prevHigh)
-           { m_trend = 0; m_nextTrend = 1; m_maxLowPrice = lowPrice; }
+           { m_rawTrend = 0; m_nextTrend = 1; m_maxLowPrice = lowPrice; }
+        }
+
+      double emaVal = GetSafeEma(shift);
+      bool haveEma = (emaVal > 0.0);
+
+      // Version C: EMA50 Gate + 4-Bar Safety Cap + Continuous Wave
+      if(m_emaGateEnabled && m_rawTrend != m_trend)
+        {
+         m_pendingBars = m_pendingFlip ? (m_pendingBars + 1) : 1;
+         bool crossedEma = (!haveEma) || (m_rawTrend == 0 && close >= emaVal) || (m_rawTrend == 1 && close <= emaVal);
+         if(crossedEma || m_pendingBars > m_emaGateMaxBars)
+           {
+            if(shift == 1 && m_pendingFlip)
+               PrintFormat("%s: ✅ Pending %s probe CONFIRMED (%s, bars=%d)",
+                           m_id, (m_rawTrend == 0 ? "BUY" : "SELL"),
+                           crossedEma ? "EMA cross" : "4-bar safety cap", m_pendingBars);
+            m_trend = m_rawTrend;
+            m_pendingFlip = false;
+            m_pendingBars = 0;
+           }
+         else
+           {
+            m_pendingFlip = true;
+            if(shift == 1)
+               PrintFormat("%s: 🟡 Fake %s flip parked as PROBE (%d/%d) — staying in continuous %s wave (close=%.2f vs EMA%d=%.2f)",
+                           m_id, (m_rawTrend == 0 ? "BUY" : "SELL"), m_pendingBars, m_emaGateMaxBars,
+                           (m_trend == 0 ? "BUY" : "SELL"), close, m_emaLen, emaVal);
+           }
+        }
+      else
+        {
+         if(m_pendingFlip && m_rawTrend == m_trend)
+           {
+            m_fakeFlipRecoveredBar = iTime(_Symbol, m_tf, shift);
+            m_fakeFlipRecoveryConsumed = (shift > 1);
+            if(shift == 1)
+               PrintFormat("%s: 🛡️ Fake counter-flip BYPASSED — continuing %s wave uninterrupted",
+                           m_id, (m_trend == 0 ? "BUY" : "SELL"));
+           }
+         m_pendingFlip = false;
+         m_pendingBars = 0;
+         if(!m_emaGateEnabled) m_trend = m_rawTrend;
         }
 
       double barLow  = iLow(_Symbol, m_tf, shift);
@@ -440,23 +490,17 @@ private:
          m_barsSinceFlip++;
 
          // Track EMA confirmation to unlock pyramiding
-         if(!m_emaConfirmed)
+         if(!m_emaConfirmed && haveEma)
            {
-            double emaVal = GetSafeEma(shift);
-            if(emaVal > 0.0)
+            if((m_trend == 0 && close >= emaVal) || (m_trend == 1 && close <= emaVal))
               {
-               if((m_trend == 0 && close >= emaVal) || (m_trend == 1 && close <= emaVal))
-                 {
-                  m_emaConfirmed = true;
-                  PrintFormat("%s: ✅ Closed beyond EMA%d (%.2f vs %.2f) — Pyramiding UNLOCKED for wave #%I64d",
-                              m_id, m_emaLen, close, emaVal, m_waveId);
-                 }
+               m_emaConfirmed = true;
+               PrintFormat("%s: ✅ Closed beyond EMA%d (%.2f vs %.2f) — Pyramiding UNLOCKED for wave #%I64d",
+                           m_id, m_emaLen, close, emaVal, m_waveId);
               }
            }
         }
 
-      double emaVal = GetSafeEma(shift);
-      bool haveEma = (emaVal > 0.0);
       if(haveEma)
         {
          if(close > emaVal)      { m_consecAbove++; m_consecBelow = 0; }
@@ -507,7 +551,9 @@ public:
                          bool allowAdds = true, bool addsEligible = false)
       : m_id(id), m_amplitude(amplitude), m_emaLen(emaLen), m_confirm(confirmCloses),
         m_confirmClearAtr(confirmClearAtr),
-        m_warmupBars(600), m_stopBufferAtr(stopBufferAtr), m_trend(-1), m_nextTrend(0),
+        m_warmupBars(600), m_stopBufferAtr(stopBufferAtr), m_trend(-1), m_rawTrend(-1), m_nextTrend(0),
+        m_emaGateEnabled(true), m_emaGateMaxBars(4), m_pendingFlip(false), m_pendingBars(0),
+        m_fakeFlipRecoveredBar(0), m_fakeFlipRecoveryConsumed(true),
         m_maxLowPrice(0), m_minHighPrice(0), m_extreme(0),
         m_consecAbove(0), m_consecBelow(0), m_barsSinceFlip(0), m_signalDead(false), m_fired(false), m_lastProcessed(0),
         m_catchupEnabled(catchupEnabled), m_catchupMaxAge(catchupMaxAgeBars),
@@ -530,7 +576,7 @@ public:
         m_pyramidModel(false), m_pastImpulseOk(false), m_pastEmaAligned(false), m_pastAdxOk(false),
         m_pastDirCount(0), m_flipMid(0.0),
         m_mandatoryFlipExit(false), m_probationLots(0.0), m_adxHandle(INVALID_HANDLE),
-        m_showEma9(false), m_showEma21(true), m_showEma34(true),
+        m_showEma9(false), m_showEma21(true), m_showEma34(false),
         m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
         m_prevEma9(0), m_prevEma21(0), m_prevEma34(0), m_prevEma200(0),
         m_plSrWaveGuard(true), m_plSrStopIntact(true), m_plSrClear(true),
@@ -934,6 +980,23 @@ public:
    virtual double WaveOriginPrice() const override { return m_confirmClose; }
    virtual int    HtAmplitude() const override     { return m_amplitude; }
    virtual double GetEma55(int shift = 1) override { return GetSafeEma(shift); }
+   virtual bool   PendingCounterFlip() const override { return m_pendingFlip; }
+   virtual int    PendingFlipBars() const override    { return m_pendingBars; }
+   virtual string PendingFlipTag() const override
+     {
+      if(!m_pendingFlip) return "";
+      string pdir = (m_rawTrend == 0) ? "BUY" : "SELL";
+      return StringFormat("PROBE %s %d/%d", pdir, m_pendingBars, m_emaGateMaxBars);
+     }
+   virtual bool   ConsumeFakeFlipRecovery(ENUM_SIGNAL &outDir) override
+     {
+      outDir = SIGNAL_NONE;
+      if(m_fakeFlipRecoveryConsumed || m_fakeFlipRecoveredBar == 0) return false;
+      m_fakeFlipRecoveryConsumed = true;
+      if(m_trend != 0 && m_trend != 1) return false;
+      outDir = (m_trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;
+      return true;
+     }
 
    virtual void SetSrClearanceFlags(bool waveGuard, bool stopIntact, bool srClear) override
      {
@@ -1138,7 +1201,8 @@ public:
       int from = MathMin(m_warmupBars, MathMax(avail, 1));
       int maxGapSec = PeriodSeconds(m_tf) * 4;
 
-      int      lTrend = -1, lNextTrend = 0;
+      int      lTrend = -1, lRawTrend = -1, lNextTrend = 0, lPendBars = 0;
+      bool     lPendFlip = false;
       double   lMaxLow = 0.0, lMinHigh = 0.0;
       datetime lPrevBar = 0;
       double   lPrevHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma34 = 0.0, lPrevEma200 = 0.0;
@@ -1160,22 +1224,41 @@ public:
          double prevLow  = iLow(_Symbol, m_tf, s + 1);
          double prevHigh = iHigh(_Symbol, m_tf, s + 1);
 
-         if(lTrend < 0)
+         if(lRawTrend < 0)
            {
-            lTrend = 0; lNextTrend = 0;
+            lRawTrend = 0; lTrend = 0; lNextTrend = 0;
+            lPendFlip = false; lPendBars = 0;
             lMaxLow = prevLow; lMinHigh = prevHigh;
            }
          if(lNextTrend == 1)
            {
             lMaxLow = MathMax(lowPrice, lMaxLow);
             if(highma < lMaxLow && close < prevLow)
-              { lTrend = 1; lNextTrend = 0; lMinHigh = highPrice; }
+              { lRawTrend = 1; lNextTrend = 0; lMinHigh = highPrice; }
            }
          else
            {
             lMinHigh = MathMin(highPrice, lMinHigh);
             if(lowma > lMinHigh && close > prevHigh)
-              { lTrend = 0; lNextTrend = 1; lMaxLow = lowPrice; }
+              { lRawTrend = 0; lNextTrend = 1; lMaxLow = lowPrice; }
+           }
+
+         double emaVal = GetSafeEma(s);
+         if(m_emaGateEnabled && lRawTrend != lTrend)
+           {
+            lPendBars = lPendFlip ? (lPendBars + 1) : 1;
+            bool crossed = (emaVal <= 0.0) || (lRawTrend == 0 && close >= emaVal) || (lRawTrend == 1 && close <= emaVal);
+            if(crossed || lPendBars > m_emaGateMaxBars)
+              {
+               lTrend = lRawTrend; lPendFlip = false; lPendBars = 0;
+              }
+            else
+               lPendFlip = true;
+           }
+         else
+           {
+            lPendFlip = false; lPendBars = 0;
+            if(!m_emaGateEnabled) lTrend = lRawTrend;
            }
 
          datetime bt = iTime(_Symbol, m_tf, s);
@@ -1193,7 +1276,6 @@ public:
          color htClr = (lTrend == 0) ? C'30,144,255' : C'255,69,0';
          DrawSeg("xau_ht_", lPrevBar, lPrevHt, bt, ht, htClr, 2);
 
-         double emaVal = GetSafeEma(s);
          if(emaVal > 0.0)
             DrawSeg("xau_ema_", lPrevBar, lPrevEma, bt, emaVal, C'245,197,66', 2);
 
@@ -1244,11 +1326,9 @@ public:
       if(checkBar <= 0) return;
       string htName  = "xau_ht_"  + (string)(long)checkBar;
       string emaName = "xau_ema_" + (string)(long)checkBar;
-      string e34Name = "xau_ema34_" + (string)(long)checkBar;
-      bool hasRecentHt    = (ObjectFind(0, htName) >= 0);
-      bool hasRecentEma   = (ObjectFind(0, emaName) >= 0);
-      bool hasRecentEma34 = (!m_showEma34) || (ObjectFind(0, e34Name) >= 0);
-      if(!hasRecentHt || (!hasRecentEma && BarsCalculated(m_emaHandle) > 0) || (!hasRecentEma34 && BarsCalculated(m_ema34Handle) > 0))
+      bool hasRecentHt  = (ObjectFind(0, htName) >= 0);
+      bool hasRecentEma = (ObjectFind(0, emaName) >= 0);
+      if(!hasRecentHt || (!hasRecentEma && BarsCalculated(m_emaHandle) > 0))
         {
          RepaintHistory();
         }

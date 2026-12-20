@@ -62,24 +62,20 @@ def bollinger(
     return upper, mid, lower
 
 
-def halftrend(candles, amplitude: int = 4) -> list[tuple[float, int] | None]:
+def halftrend(
+    candles,
+    amplitude: int = 4,
+    ema_gate_period: int = 0,
+    ema_gate_max_bars: int = 4,
+) -> list[tuple[float, int] | None]:
     """Python port of CHalfTrendEmaStrategy::ProcessClosedBar (see
-    mt5/Include/iziWave/Strategies/HalfTrendEma.mqh lines 89-151).
+    mt5/Include/iziWave/Strategies/HalfTrendEma.mqh).
 
-    `candles` must be oldest -> newest (matches the /analyze payload and
-    tests/fixtures.py). Returns a list the same length as `candles`; each
-    entry is either None (warm-up, not enough bars yet) or
-    (line_value, trend) where trend is 0 = up (line = maxLowPrice, the
-    running max of amplitude-window lows since the last flip) or 1 = down
-    (line = minHighPrice, the running min of amplitude-window highs since
-    the last flip).
-
-    The MQL5 version walks MT5 "shift" bars (shift 1 = most recent closed
-    bar, increasing shift = further into the past) from oldest to newest,
-    using CopyHigh/CopyLow(shift, amplitude) -- i.e. a window of `amplitude`
-    bars ending at (and including) the bar being processed. In forward
-    chronological index `p`, that window is candles[p - amplitude + 1 : p + 1],
-    and MQL5's "previous bar" (shift + 1) is candles[p - 1].
+    When ``ema_gate_period > 0`` (Version C), mirrors the EA's EMA50 +
+    max-bars safety cap continuous-wave gate: raw HalfTrend counter-flips are
+    parked while price closes on the old wave's side of the EMA for at most
+    ``ema_gate_max_bars`` closed bars; confirming on EMA cross or bar
+    ``ema_gate_max_bars + 1``. Default ``ema_gate_period=0`` keeps raw HalfTrend.
     """
     n = len(candles)
     out: list[tuple[float, int] | None] = [None] * n
@@ -90,10 +86,15 @@ def halftrend(candles, amplitude: int = 4) -> list[tuple[float, int] | None]:
     if n <= p_start:
         return out
 
-    trend = -1  # -1 = not yet seeded, mirrors m_trend
+    ema_vals = ema([c.c for c in candles], ema_gate_period) if ema_gate_period > 0 else None
+
+    raw_trend = -1
+    eff_trend = -1  # -1 = not yet seeded, mirrors m_trend
     next_trend = 0
     max_low_price = 0.0
     min_high_price = 0.0
+    pending_flip = False
+    pending_bars = 0
 
     for p in range(p_start, n):
         window = candles[p - amplitude + 1: p + 1]
@@ -108,8 +109,9 @@ def halftrend(candles, amplitude: int = 4) -> list[tuple[float, int] | None]:
         prev_low = candles[p - 1].l
         prev_high = candles[p - 1].h
 
-        if trend < 0:  # seed on the very first processed bar
-            trend = 0
+        if raw_trend < 0:  # seed on the very first processed bar
+            raw_trend = 0
+            eff_trend = 0
             next_trend = 0
             max_low_price = prev_low
             min_high_price = prev_high
@@ -117,18 +119,34 @@ def halftrend(candles, amplitude: int = 4) -> list[tuple[float, int] | None]:
         if next_trend == 1:
             max_low_price = max(low_price, max_low_price)
             if highma < max_low_price and close < prev_low:
-                trend = 1
+                raw_trend = 1
                 next_trend = 0
                 min_high_price = high_price
         else:
             min_high_price = min(high_price, min_high_price)
             if lowma > min_high_price and close > prev_high:
-                trend = 0
+                raw_trend = 0
                 next_trend = 1
                 max_low_price = low_price
 
-        line_value = max_low_price if trend == 0 else min_high_price
-        out[p] = (line_value, trend)
+        if ema_vals is not None and raw_trend != eff_trend:
+            pending_bars = (pending_bars + 1) if pending_flip else 1
+            ev = ema_vals[p]
+            crossed = (ev is None) or (raw_trend == 0 and close >= ev) or (raw_trend == 1 and close <= ev)
+            if crossed or pending_bars > ema_gate_max_bars:
+                eff_trend = raw_trend
+                pending_flip = False
+                pending_bars = 0
+            else:
+                pending_flip = True
+        else:
+            pending_flip = False
+            pending_bars = 0
+            if ema_vals is None:
+                eff_trend = raw_trend
+
+        line_value = max_low_price if eff_trend == 0 else min_high_price
+        out[p] = (line_value, eff_trend)
 
     return out
 

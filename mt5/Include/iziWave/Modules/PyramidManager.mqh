@@ -98,9 +98,10 @@ public:
    // Wide Banker Pyramid Additions (Add #1 & Add #2)
    void EvaluateAdds(bool isBuy, double currentPx, double atrVal, double totalAdv,
                      double oldestOpenPx, double oldestSl, bool bankerDone,
-                     bool emaConfirmed, double bankerHarvestAtr)
+                     bool emaConfirmed, double bankerHarvestAtr,
+                     bool pendingCounterFlip = false)
      {
-      if(!m_enabled || m_trades == NULL || atrVal <= 0.0) return;
+      if(!m_enabled || pendingCounterFlip || m_trades == NULL || atrVal <= 0.0) return;
       if(!m_plAllowAdd1 && !m_plAllowAdd2) return;
       if(m_risk != NULL && !m_risk.InTradingWindow()) return;
 

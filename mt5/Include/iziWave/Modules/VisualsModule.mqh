@@ -307,6 +307,12 @@ public:
       m_vpEnergyTag = vpEnergyTag;
 
       string phaseTag = (m_waveInfo != NULL) ? m_waveInfo.PhaseTag() : "";
+      if(active != NULL && active.PendingCounterFlip())
+        {
+         string pTag = active.PendingFlipTag();
+         if(pTag != "")
+            phaseTag = (phaseTag != "") ? (phaseTag + " | " + pTag) : pTag;
+        }
       m_hud.Render(laneId, execStr, entryStr, isTradingChart, agentPaused,
                    m_risk.InTradingWindow(), m_risk.WinStartHour(), m_risk.WinEndHour(),
                    spreadPts, spreadAtrRatio, m_maxSpreadAtrRatio,

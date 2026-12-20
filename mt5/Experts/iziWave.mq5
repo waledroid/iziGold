@@ -149,7 +149,7 @@ input bool            ShowChartGrid          = false;
 input bool            ShowWindowLines        = true;
 input bool            ShowEma9               = false;
 input bool            ShowEma21              = true;
-input bool            ShowEma34              = true;
+input bool            ShowEma34              = false;
 input bool            ShowRsiPanel           = false;
 input bool            ShowMacdPanel          = false;
 
@@ -482,10 +482,11 @@ void ManageOpenBasket(double atrVal, CStrategy *active)
    bool bankerDone = (GlobalVariableGet(g_trades.BankerHarvestedKeyPub()) >= 0.5);
    g_exitMgr.EvaluateBankerHarvest(isBuy, currentPx, atrVal, totalAdv, oldestTk, oldestOpenPx, bankerDone);
 
-   // Stage 5 (Step 3): Wide Banker Pyramid Additions (Add #1 & Add #2)
+   // Stage 5 (Step 3): Wide Banker Pyramid Additions (Add #1 & Add #2; blocked while counter-flip probe pending)
    if(g_entryPipeline.m_stage5.IsEnabled())
       g_pyramidMgr.EvaluateAdds(isBuy, currentPx, atrVal, totalAdv, oldestOpenPx, oldestSl,
-                                bankerDone, active.EmaConfirmed(), g_exitMgr.BankerHarvestAtr());
+                                bankerDone, active.EmaConfirmed(), g_exitMgr.BankerHarvestAtr(),
+                                active.PendingCounterFlip());
 
    // Stage 6 (Step 4-5): Trend-Ride Trailing Stop & Two-Tier Closed-Bar Wave Retracement Exit
    g_exitMgr.EvaluatePostPyramidExits(isBuy, currentPx, oldestOpenPx, atrVal, active.GetEma21(1));
@@ -1205,10 +1206,35 @@ void ProcessBar(bool isColdStart = false)
          g_trades.CloseAll(exitReason);
         }
 
-      // Bar-close VP LOW LIFO peel + Stage 5/6 open-basket management
+      // Version C Continuous-Wave Fake-Flip Protection:
+      // 1) Consume one-shot fake-flip recovery flag on every bar so if flat we re-enter immediately at Bar 2 open
+      ENUM_SIGNAL fakeRecDir = SIGNAL_NONE;
+      bool fakeRecovered = (active != NULL) ? active.ConsumeFakeFlipRecovery(fakeRecDir) : false;
+
+      // 2) While a counter-flip probe is parked (<4 bars, pre-EMA50 cross), protect unbanked adds
+      //    by peeling adds ONLY while keeping the base 0.03 runner alive in the continuous wave.
+      if(active != NULL && active.PendingCounterFlip() && g_trades.OpenCount() > 1)
+        {
+         bool pBuy = false; double pCur = 0.0, pOpen = 0.0, pSl = 0.0, pAdv = 0.0; ulong pOldTk = 0; int pCnt = 0;
+         if(g_trades.PrepareBasketSnapshot(atrVal, pBuy, pCur, pOldTk, pOpen, pSl, pAdv, pCnt) && pCnt > 1 && pOldTk > 0)
+            g_trades.CloseAddsOnly(pOldTk, "pending counter-flip probe (" + active.PendingFlipTag() + ") — protect adds, runner stays open");
+        }
+
+      // 3) Bar-close VP LOW LIFO peel + Stage 5/6 open-basket management
       ENUM_VP_ENERGY barVpE = SyncLiveVpState(g_trades.BasketDirection());
       g_pyramidMgr.MaybePeelOnVpLow(isColdStart, g_entryPipeline.m_stage7.IsEnabled(), barVpE);
       ManageOpenBasket(atrVal, active);
+
+      // 4) Continuous wave re-entry if flat when a fake counter-flip was bypassed
+      if(fakeRecovered && !opened && g_trades.OpenCount() == 0 && preGatesOk && active != NULL && !g_agentPaused)
+        {
+         opened = g_decision.TryFakeFlipRecoveryEntry(ctx, active, fakeRecDir, atrVal, FixedLots, (int)g_entryMode);
+         if(opened && sig == SIGNAL_NONE)
+           {
+            sig = fakeRecDir;
+            reportSig = fakeRecDir;
+           }
+        }
 
       // Stage 4 continuous entries when flat
       if(g_trades.OpenCount() == 0 && preGatesOk && active != NULL && g_entryPipeline.m_stage4.IsEnabled())

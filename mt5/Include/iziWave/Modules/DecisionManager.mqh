@@ -950,6 +950,29 @@ public:
      }
 
    // Unified Continuous Entry Orchestrator (2 Clean Paths: Deferred Flip WAITING_BREAK -> Wave Continuation)
+   bool TryFakeFlipRecoveryEntry(SEntryContext &ctx, CStrategy *active, ENUM_SIGNAL recDir,
+                                 double atrVal, double fixedLots, int entryMode)
+     {
+      if(!m_enabled || m_pipeline == NULL || m_trades == NULL || active == NULL) return false;
+      if(m_trades.OpenCount() > 0 || (recDir != SIGNAL_BUY && recDir != SIGNAL_SELL)) return false;
+
+      double px = (recDir == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+      string dummyRef = "", vpWhy = "";
+      double effScale = 1.0; ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH; bool effAllowPyr = true;
+      if(ExecuteManagedEntry(active, recDir, px, active.StopPrice(recDir), atrVal,
+                             true, false, false, ctx.useFixedLots, fixedLots, entryMode,
+                             active.RiskRatioMultiplier(), 0.0,
+                             "continuous wave re-entry (fake counter-flip bypassed)",
+                             "CONT_WAVE", "reentry_fake_flip_bypass",
+                             dummyRef, effScale, effVpE, effAllowPyr, vpWhy))
+        {
+         PrintFormat("iziWave: 🛡️⚡ [CONT_WAVE] Re-entered continuous %s wave at %.2f after fake counter-flip bypassed (wave #%I64d)",
+                     SignalToString(recDir), px, active.WaveId());
+         return true;
+        }
+      return false;
+     }
+
    bool TryContinuousEntries(SEntryContext &ctx, CStrategy *active, double atrVal,
                              double fixedLots, int entryMode)
      {

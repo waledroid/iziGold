@@ -174,8 +174,10 @@ private:
          return;
         }
 
-      int    lTrend = -1, lNext = 0;
+      int    lTrend = -1, lRawTrend = -1, lNext = 0, lPendBars = 0;
+      bool   lPendFlip = false;
       double lMaxLow = 0.0, lMinHigh = 0.0;
+      int    lEmaH = iMA(_Symbol, tf, 50, 0, MODE_EMA, PRICE_CLOSE);
 
       SWaveRecord chron[WAVE_HISTORY_CAP];
       for(int z = 0; z < WAVE_HISTORY_CAP; z++) chron[z].Reset();
@@ -208,9 +210,10 @@ private:
          double   prevLow  = iLow(_Symbol, tf, s + 1);
          double   prevHigh = iHigh(_Symbol, tf, s + 1);
 
-         if(lTrend < 0)
+         if(lRawTrend < 0)
            {
-            lTrend = 0; lNext = 0;
+            lRawTrend = 0; lTrend = 0; lNext = 0;
+            lPendFlip = false; lPendBars = 0;
             lMaxLow = prevLow; lMinHigh = prevHigh;
             inWave    = true;
             curWDir   = SIGNAL_BUY;
@@ -227,13 +230,32 @@ private:
            {
             lMaxLow = MathMax(lowPrice, lMaxLow);
             if(highma < lMaxLow && close < prevLow)
-              { lTrend = 1; lNext = 0; lMinHigh = highPrice; }
+              { lRawTrend = 1; lNext = 0; lMinHigh = highPrice; }
            }
          else
            {
             lMinHigh = MathMin(highPrice, lMinHigh);
             if(lowma > lMinHigh && close > prevHigh)
-              { lTrend = 0; lNext = 1; lMaxLow = lowPrice; }
+              { lRawTrend = 0; lNext = 1; lMaxLow = lowPrice; }
+           }
+
+         if(lRawTrend != lTrend)
+           {
+            lPendBars = lPendFlip ? (lPendBars + 1) : 1;
+            double emaBuf[];
+            double e50 = (lEmaH != INVALID_HANDLE && CopyBuffer(lEmaH, 0, s, 1, emaBuf) == 1 && emaBuf[0] > 0.0 && emaBuf[0] != EMPTY_VALUE)
+                         ? emaBuf[0] : 0.0;
+            bool crossed = (e50 <= 0.0) || (lRawTrend == 0 && close >= e50) || (lRawTrend == 1 && close <= e50);
+            if(crossed || lPendBars > 4)
+              {
+               lTrend = lRawTrend; lPendFlip = false; lPendBars = 0;
+              }
+            else
+               lPendFlip = true;
+           }
+         else
+           {
+            lPendFlip = false; lPendBars = 0;
            }
 
          if(lTrend != prevT && inWave)
@@ -397,6 +419,7 @@ private:
          bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
          m_state.priorChopDead  = (isBtc && m_state.priorChopRatio < m_btcDeadChopThresh);
         }
+      if(lEmaH != INVALID_HANDLE) IndicatorRelease(lEmaH);
      }
 
    ENUM_WAVE_CATEGORY ClassifyCategory() const

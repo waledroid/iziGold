@@ -52,8 +52,8 @@ def _closes(candles: list) -> list[float]:
 
 def build_izi5(candles: list, closes: list) -> dict:
     """izi5 (M5 lane): EMA-9/21/trade/200 + HalfTrend on the M5 bars."""
-    ht = halftrend(candles, amplitude=_ht_amplitude("M5"))
     ema_len = chart_spec.trade_ema_len("M5")
+    ht = halftrend(candles, amplitude=_ht_amplitude("M5"), ema_gate_period=ema_len, ema_gate_max_bars=4)
     return {
         "halftrend": [list(v) if v is not None else None for v in ht],
         "ema55": ema(closes, ema_len),
@@ -94,11 +94,11 @@ def build_izi15(candles: list, closes: list) -> dict:
         return {}
     m15_objs = [type("C", (), b)() for b in m15]
     closes15 = [b["c"] for b in m15]
-    ht15 = halftrend(m15_objs, amplitude=_ht_amplitude("M15"))
+    ema_len = chart_spec.trade_ema_len("M15")
+    ht15 = halftrend(m15_objs, amplitude=_ht_amplitude("M15"), ema_gate_period=ema_len, ema_gate_max_bars=4)
     # M15 trades EMA 50 (owner 2026-08-31, sweep-checked). "ema55" stays as
     # the wire SLOT name every chart frontend already binds to — the value is
     # the lane's trading EMA.
-    ema_len = chart_spec.trade_ema_len("M15")
     e9 = ema(closes15, 9)
     e21 = ema(closes15, 21)
     e55, e200 = ema(closes15, ema_len), ema(closes15, 200)
@@ -160,8 +160,8 @@ def indicator_series(rows: list[dict], tf: str = "M5") -> dict:
     """
     closes = [r["c"] for r in rows]
     candle_objs = [Candle(**r) for r in rows]
-    ht = halftrend(candle_objs, amplitude=_ht_amplitude(tf))
     ema_len = chart_spec.trade_ema_len(tf)
+    ht = halftrend(candle_objs, amplitude=_ht_amplitude(tf), ema_gate_period=ema_len, ema_gate_max_bars=4)
     # MT5-matched SMA(14) True Range ATR for chart telemetry & R:R box overlays
     trs: list[float] = []
     for idx_r, r in enumerate(rows):
