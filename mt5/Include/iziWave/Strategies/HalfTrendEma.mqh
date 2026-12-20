@@ -163,15 +163,18 @@ private:
 
    int      m_ema9Handle;
    int      m_ema21Handle;
+   int      m_ema34Handle;
    int      m_ema200Handle;
    bool     m_showEma9;
    bool     m_showEma21;
+   bool     m_showEma34;
 
    datetime m_prevPaintBar;
    double   m_prevHt;
    double   m_prevEma;
    double   m_prevEma9;
    double   m_prevEma21;
+   double   m_prevEma34;
    double   m_prevEma200;
 
    void DrawSeg(string prefix, datetime t1, double v1, datetime t2, double v2,
@@ -237,6 +240,7 @@ private:
          m_prevEma = 0;
          m_prevEma9 = 0;
          m_prevEma21 = 0;
+         m_prevEma34 = 0;
          m_prevEma200 = 0;
         }
 
@@ -247,11 +251,13 @@ private:
       DrawSeg("xau_ht_", m_prevPaintBar, m_prevHt, bt, ht, htClr, 2);
       if(emaVal > 0)
          DrawSeg("xau_ema_", m_prevPaintBar, m_prevEma, bt, emaVal, C'245,197,66', 2);
-      // Context EMAs: EMA9 off by default (unused by strategy); EMA21 muted cyan solid width 1 (core wave pullback/exit line)
+      // Context EMAs: EMA9 off by default (unused by strategy); EMA21 muted cyan solid width 1 (core wave pullback/exit line); EMA34 bright pink width 2 comparison overlay
       if(m_showEma9)
          PaintContextEma(m_ema9Handle,   "xau_ema9_",   C'136,136,136', shift, bt, m_prevEma9,   STYLE_DOT, 1);
       if(m_showEma21)
          PaintContextEma(m_ema21Handle,  "xau_ema21_",  C'61,141,161',  shift, bt, m_prevEma21,  STYLE_SOLID, 1);
+      if(m_showEma34)
+         PaintContextEma(m_ema34Handle,  "xau_ema34_",  C'244,114,182', shift, bt, m_prevEma34,  STYLE_SOLID, 2);
       PaintContextEma(m_ema200Handle, "xau_ema200_", C'167,139,250', shift, bt, m_prevEma200, STYLE_SOLID, 1);
       m_prevPaintBar = bt; m_prevHt = ht;
       if(emaVal > 0) m_prevEma = emaVal;
@@ -524,9 +530,9 @@ public:
         m_pyramidModel(false), m_pastImpulseOk(false), m_pastEmaAligned(false), m_pastAdxOk(false),
         m_pastDirCount(0), m_flipMid(0.0),
         m_mandatoryFlipExit(false), m_probationLots(0.0), m_adxHandle(INVALID_HANDLE),
-        m_showEma9(false), m_showEma21(true),
+        m_showEma9(false), m_showEma21(true), m_showEma34(true),
         m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
-        m_prevEma9(0), m_prevEma21(0), m_prevEma200(0),
+        m_prevEma9(0), m_prevEma21(0), m_prevEma34(0), m_prevEma200(0),
         m_plSrWaveGuard(true), m_plSrStopIntact(true), m_plSrClear(true),
         m_plReCap(true), m_plReCooldown(true), m_plReEma55Hold(true), m_plReDirEma21(true),
         m_plReTrigEma21(true), m_plReTrigSrBounce(true), m_plReH4Wall(true),
@@ -536,6 +542,7 @@ public:
       m_emaHandle    = iMA(_Symbol, m_tf, m_emaLen, 0, MODE_EMA, PRICE_CLOSE);
       m_ema9Handle   = iMA(_Symbol, m_tf, 9,   0, MODE_EMA, PRICE_CLOSE);
       m_ema21Handle  = iMA(_Symbol, m_tf, 21,  0, MODE_EMA, PRICE_CLOSE);
+      m_ema34Handle  = iMA(_Symbol, m_tf, 34,  0, MODE_EMA, PRICE_CLOSE);
       m_ema200Handle = iMA(_Symbol, m_tf, 200, 0, MODE_EMA, PRICE_CLOSE);
       m_rsiHandle    = iRSI(_Symbol, m_tf, 14, PRICE_CLOSE);
       m_atrHandle    = iATR(_Symbol, m_tf, 14);
@@ -545,7 +552,7 @@ public:
          m_htfEmaHandle = iMA(_Symbol, m_htfTf, m_htfEmaLen, 0, MODE_EMA, PRICE_CLOSE);
      }
 
-   void SetShowContextEmas(bool show9, bool show21) { m_showEma9 = show9; m_showEma21 = show21; }
+   void SetShowContextEmas(bool show9, bool show21, bool show34 = true) { m_showEma9 = show9; m_showEma21 = show21; m_showEma34 = show34; }
 
    // True when the higher timeframe agrees with `dir` (or when the check is
    // off / unavailable). Reads shift 1 -- the last COMPLETED HTF bar -- so a
@@ -1007,7 +1014,7 @@ public:
          int avail = Bars(_Symbol, m_tf) - m_amplitude - 2;
          int from = MathMin(m_warmupBars, MathMax(avail, 1));
          m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
-         m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
+         m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma34 = 0; m_prevEma200 = 0;
          for(int s = from; s >= 1; s--) ProcessClosedBar(s);   // oldest -> newest
 
          // this trend's entry already confirmed during the gap: normally a
@@ -1086,6 +1093,7 @@ public:
       ObjectsDeleteAll(0, "xau_ema_");
       ObjectsDeleteAll(0, "xau_ema9_");
       ObjectsDeleteAll(0, "xau_ema21_");
+      ObjectsDeleteAll(0, "xau_ema34_");
       ObjectsDeleteAll(0, "xau_ema200_");
       ChartRedraw();
      }
@@ -1096,6 +1104,7 @@ public:
               StringFind(name, "xau_ema_") == 0 ||
               StringFind(name, "xau_ema9_") == 0 ||
               StringFind(name, "xau_ema21_") == 0 ||
+              StringFind(name, "xau_ema34_") == 0 ||
               StringFind(name, "xau_ema200_") == 0);
      }
 
@@ -1132,7 +1141,7 @@ public:
       int      lTrend = -1, lNextTrend = 0;
       double   lMaxLow = 0.0, lMinHigh = 0.0;
       datetime lPrevBar = 0;
-      double   lPrevHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma200 = 0.0;
+      double   lPrevHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma34 = 0.0, lPrevEma200 = 0.0;
 
       for(int s = from; s >= 1; s--)
         {
@@ -1177,7 +1186,7 @@ public:
          if(lPrevBar != 0 && (lPrevBar >= bt || (bt - lPrevBar) > maxGapSec))
            {
             lPrevBar = 0; lPrevHt = 0.0; lPrevEma = 0.0;
-            lPrevEma9 = 0.0; lPrevEma21 = 0.0; lPrevEma200 = 0.0;
+            lPrevEma9 = 0.0; lPrevEma21 = 0.0; lPrevEma34 = 0.0; lPrevEma200 = 0.0;
            }
 
          double ht = (lTrend == 0) ? lMaxLow : lMinHigh;
@@ -1199,6 +1208,11 @@ public:
             DrawSeg("xau_ema21_", lPrevBar, lPrevEma21, bt, buf[0], C'61,141,161', 1, STYLE_SOLID);
             lPrevEma21 = buf[0];
            }
+         if(m_showEma34 && CopyBuffer(m_ema34Handle, 0, s, 1, buf) == 1 && buf[0] > 0.0 && buf[0] != EMPTY_VALUE)
+           {
+            DrawSeg("xau_ema34_", lPrevBar, lPrevEma34, bt, buf[0], C'244,114,182', 2, STYLE_SOLID);
+            lPrevEma34 = buf[0];
+           }
          if(CopyBuffer(m_ema200Handle, 0, s, 1, buf) == 1 && buf[0] > 0.0 && buf[0] != EMPTY_VALUE)
            {
             DrawSeg("xau_ema200_", lPrevBar, lPrevEma200, bt, buf[0], C'167,139,250', 1, STYLE_SOLID);
@@ -1216,6 +1230,7 @@ public:
       m_prevEma      = lPrevEma;
       m_prevEma9     = lPrevEma9;
       m_prevEma21    = lPrevEma21;
+      m_prevEma34    = lPrevEma34;
       m_prevEma200   = lPrevEma200;
       ChartRedraw(0);
      }
@@ -1229,9 +1244,11 @@ public:
       if(checkBar <= 0) return;
       string htName  = "xau_ht_"  + (string)(long)checkBar;
       string emaName = "xau_ema_" + (string)(long)checkBar;
-      bool hasRecentHt  = (ObjectFind(0, htName) >= 0);
-      bool hasRecentEma = (ObjectFind(0, emaName) >= 0);
-      if(!hasRecentHt || (!hasRecentEma && BarsCalculated(m_emaHandle) > 0))
+      string e34Name = "xau_ema34_" + (string)(long)checkBar;
+      bool hasRecentHt    = (ObjectFind(0, htName) >= 0);
+      bool hasRecentEma   = (ObjectFind(0, emaName) >= 0);
+      bool hasRecentEma34 = (!m_showEma34) || (ObjectFind(0, e34Name) >= 0);
+      if(!hasRecentHt || (!hasRecentEma && BarsCalculated(m_emaHandle) > 0) || (!hasRecentEma34 && BarsCalculated(m_ema34Handle) > 0))
         {
          RepaintHistory();
         }
@@ -1245,7 +1262,7 @@ public:
       if(on)
         {
          m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
-         m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
+         m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma34 = 0; m_prevEma200 = 0;
          RepaintHistory();
         }
      }
