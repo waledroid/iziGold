@@ -431,7 +431,7 @@ async def heartbeat(hb: HeartbeatRequest):
 
         app.state.ticker_task = asyncio.create_task(_ticker_bg())
 
-    if previous is not None and (time.time() - previous[0]) > 60:
+    if previous is not None and (time.time() - previous[0]) >= 120:
         tg = getattr(app.state, "telegram", None)
         if tg is not None:
             gap_s = int(time.time() - previous[0])

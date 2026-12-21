@@ -84,9 +84,9 @@ def test_switch_queue_cancel_clears_pending(client):
 # The launcher's "system up" notice only fires when setup.sh runs; a direct
 # MT5 restart (watchdog, or by hand) produced no Telegram signal that the EA
 # was back. The service sees every heartbeat, so IT announces the reconnect:
-# a heartbeat arriving after a gap > 60 s posts one notice. A fresh service
-# process (previous is None) stays silent — service restarts happen on every
-# code deploy while the EA runs on undisturbed.
+# a heartbeat arriving after a gap >= 120 s posts one notice (aligned with
+# mt5_stale_alert_sec). A fresh service process (previous is None) stays
+# silent — service restarts happen on every code deploy while the EA runs on undisturbed.
 
 class _CaptureTg:
     def __init__(self):
@@ -124,4 +124,7 @@ def test_no_notice_for_small_gap_or_fresh_service(client):
     main.app.state.telegram = tg
     client.post("/heartbeat", json=_flat_hb())       # previous is None
     client.post("/heartbeat", json=_flat_hb())       # gap ~0 s
+    ts, hb = main.app.state.latest_heartbeat
+    main.app.state.latest_heartbeat = (ts - 75, hb)    # sub-120s gap stays silent
+    client.post("/heartbeat", json=_flat_hb())
     assert not any("EA back online" in t for t in tg.sent), tg.sent

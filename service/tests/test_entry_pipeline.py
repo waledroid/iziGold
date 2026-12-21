@@ -618,7 +618,7 @@ def test_ema50_4bar_continuous_wave_gate():
 
     assert "m_emaGateEnabled(true), m_emaGateMaxBars(4)" in ht_src
     assert "StepHalfTrendBar(" in ht_src and "pendBars > m_emaGateMaxBars && !pendTouchedEma" in ht_src
-    assert "ComputeDirectEmaSeries(" in ht_src and "if(s > 250) continue;" in ht_src
+    assert "ComputeDirectEmaSeries(" in ht_src and "if(s > 100) continue;" in ht_src
     assert "openPx > emaVal && close > emaVal" in ht_src and "lPendTouched" in wave_src
     assert 'DrawSeg("xau_ht_raw_"' not in ht_src and 'ObjectsDeleteAll(0, "xau_ht_raw_");' in ht_src and "ShowEma34" not in ea_src
     assert "PendingCounterFlip()" in strat_src and "ConsumeFakeFlipRecovery(" in strat_src
@@ -658,3 +658,27 @@ def test_runner_momentum_booster_ema21_adx22():
     assert "EvaluateBarCloseRunnerBooster(" in ea_src
     assert ea_src.count("EvaluateBarCloseRunnerBooster(") >= 3
     assert "GlobalVariableSet(g_trades.BoosterTicketKeyPub(), 0.0);" in ea_src
+
+
+def test_mt5_cpu_and_gdi_throttles():
+    """Verify Wine/VPS CPU optimizations across MQL5 & template."""
+    ht_src = (ROOT / "mt5" / "Include" / "iziWave" / "Strategies" / "HalfTrendEma.mqh").read_text(encoding="utf-8")
+    vis_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "VisualsModule.mqh").read_text(encoding="utf-8")
+    tb_src = (ROOT / "mt5" / "Include" / "iziWave" / "TradeBoxes.mqh").read_text(encoding="utf-8")
+    ep_src = (ROOT / "mt5" / "Include" / "iziWave" / "EntryPipeline" / "EntryPipeline.mqh").read_text(encoding="utf-8")
+    cw_src = (ROOT / "mt5" / "Include" / "iziWave" / "ChartWorkspace.mqh").read_text(encoding="utf-8")
+    ea_src = (ROOT / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
+    tpl_txt = (ROOT / "mt5" / "Templates" / "iziWave.tpl").read_bytes().decode("utf-16")
+
+    assert "t2 - 100 * PeriodSeconds(m_tf)" in ht_src
+    ensure_block = ht_src.split("virtual void EnsurePainted()")[1].split("virtual void EnablePaint")[0]
+    assert "PurgeCorruptLines();" not in ensure_block
+    assert "(nowMs - m_lastVisualMs) < 3000" in vis_src
+    assert "m_lastBadgeKey" in tb_src and "bKey != m_lastBadgeKey" in tb_src
+    assert "bool ApplyOverridesCsv(string csv)" in ep_src
+    assert "CHART_SHOW_TRADE_HISTORY" in cw_src and "CHART_SHOW_TRADE_HISTORY" in ea_src
+    assert "(tickMs - g_lastManageMs) >= 1000" in ea_src
+    assert "(tickMs - g_lastContEntryMs) >= 2000" in ea_src
+    assert "g_lastEnsurePaintTime >= 120" in ea_src
+    assert "s_pipelineSyncedOnce" in ea_src and "SyncPipelineToComponents(false);" in ea_src
+    assert "tradehistory=0" in tpl_txt

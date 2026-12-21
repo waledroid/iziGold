@@ -215,9 +215,9 @@ private:
       ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
       ObjectSetInteger(0, name, OBJPROP_BACK, back);
-      // rolling window: drop the segment that just left the 250-bar paint window
-      // (keeps ~1000 GDI objects max while showing ~2.5 days on M15)
-      datetime old = t2 - 250 * PeriodSeconds(m_tf);
+      // rolling window: drop the segment that just left the 100-bar paint window
+      // (keeps chart objects low and Wine GDI fast while showing ~1 day on M15)
+      datetime old = t2 - 100 * PeriodSeconds(m_tf);
       ObjectDelete(0, prefix + (string)(long)old);
      }
 
@@ -1325,8 +1325,8 @@ public:
          datetime bt = iTime(_Symbol, m_tf, s);
          if(bt == 0) continue;
          // Compute full HalfTrend warmup for bit-identical trend state, but create
-         // chart objects for the most recent 250 bars (~2.5 days on M15) to keep Wine CPU low.
-         if(s > 250) continue;
+         // chart objects for the most recent 100 bars (~1 day on M15) to keep Wine CPU low.
+         if(s > 100) continue;
          if(lPrevBar != 0 && (lPrevBar >= bt || (bt - lPrevBar) > maxGapSec))
            {
             lPrevBar = 0; lPrevHt = 0.0; lPrevEma = 0.0;
@@ -1376,7 +1376,6 @@ public:
    virtual void EnsurePainted() override
      {
       if(!m_paint) return;
-      PurgeCorruptLines();
       // Check bar 2 (or bar 1 once processed) so we don't repaint redundantly in the split-second before Evaluate()
       datetime checkBar = (m_lastProcessed > 0) ? m_lastProcessed : iTime(_Symbol, m_tf, 1);
       if(checkBar <= 0) return;

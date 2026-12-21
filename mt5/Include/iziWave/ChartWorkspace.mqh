@@ -45,6 +45,8 @@ public:
       ChartSetInteger(0, CHART_SHIFT, true);
       ChartSetDouble(0, CHART_SHIFT_SIZE, 25.0);
       ChartSetInteger(0, CHART_AUTOSCROLL, false);
+      ChartSetInteger(0, CHART_SHOW_TRADE_HISTORY, false);
+      ObjectsDeleteAll(0, "autotrade #");
       ChartNavigate(0, CHART_END, 0);
       ChartRedraw(0);
       m_viewApplied = true;

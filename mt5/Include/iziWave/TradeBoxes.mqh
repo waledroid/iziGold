@@ -28,6 +28,7 @@ private:
    double   m_initialSl;  // initial SL (for R-multiple denominator & original risk box)
    double   m_atrVal;     // entry ATR snapshot for milestone lines
    datetime m_openTime;
+   string   m_lastBadgeKey;
 
    // Pre-blended against #131722 at alpha=0.14 (pinned to config/chart_spec.json, enforced by test_chart_spec.py)
    color RiskColor()   { return C'49,30,38'; }
@@ -246,7 +247,7 @@ private:
      }
 
 public:
-   CTradeBoxes() : m_active(false), m_ticket(0), m_dir(""), m_entry(0), m_sl(0), m_initialSl(0), m_atrVal(0), m_openTime(0) {}
+   CTradeBoxes() : m_active(false), m_ticket(0), m_dir(""), m_entry(0), m_sl(0), m_initialSl(0), m_atrVal(0), m_openTime(0), m_lastBadgeKey("") {}
 
    double InitialRiskDist() const
      {
@@ -259,8 +260,9 @@ public:
 
    void OnOpen(long ticket, string dir, double entry, double sl, double targetR = 0.5)
      {
-      m_active   = true;
-      m_ticket   = (ticket > 0) ? ticket : (long)TimeCurrent();
+      m_active       = true;
+      m_ticket       = (ticket > 0) ? ticket : (long)TimeCurrent();
+      m_lastBadgeKey = "";
       m_dir      = dir;
       m_entry    = entry;
       m_openTime = iTime(_Symbol, PERIOD_CURRENT, 0);
@@ -341,7 +343,12 @@ public:
       color bClr   = (basketPnl >= 0.0) ? C'52,211,153' : C'248,113,113';
       datetime lblT = t2 - 2 * PeriodSeconds(PERIOD_CURRENT);
       if(lblT < m_openTime) lblT = m_openTime;
-      DrawTextLabel(BadgeName(), lblT, m_entry, badge, bClr, 8);
+      string bKey = badge + "|" + (string)(long)lblT + "|" + (string)(int)bClr;
+      if(slChanged || bKey != m_lastBadgeKey)
+        {
+         m_lastBadgeKey = bKey;
+         DrawTextLabel(BadgeName(), lblT, m_entry, badge, bClr, 8);
+        }
      }
 
    void RecoverLastTradeFromHistory(long magic)
@@ -472,8 +479,9 @@ public:
          return;
         }
 
-      m_active   = true;
-      m_ticket   = oldestTicket;
+      m_active       = true;
+      m_ticket       = oldestTicket;
+      m_lastBadgeKey = "";
       m_dir      = (ptype == POSITION_TYPE_BUY) ? "BUY" : "SELL";
       m_entry    = entry;
       m_sl       = sl;
@@ -557,12 +565,14 @@ public:
         }
 
       m_active = false;
+      m_lastBadgeKey = "";
       ChartRedraw(0);
      }
 
    void Clear()
      {
       m_active = false;
+      m_lastBadgeKey = "";
      }
   };
 #endif

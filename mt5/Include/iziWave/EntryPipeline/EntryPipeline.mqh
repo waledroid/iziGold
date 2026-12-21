@@ -186,12 +186,13 @@ public:
      }
 
    // Parses server-side flattened CSV: "id1=1,id2=0,..."
-   // Idempotent: skips work if CSV is unchanged from previous heartbeat.
-   void ApplyOverridesCsv(string csv)
+   // Idempotent: returns false if CSV is unchanged from previous heartbeat.
+   bool ApplyOverridesCsv(string csv)
      {
-      if(csv == "" || csv == m_lastCsv) return;
+      if(csv == "" || csv == m_lastCsv) return false;
       m_lastCsv = csv;
       ApplyTransientOverridesCsv(csv);
+      return true;
      }
 
    // Applies a CSV of node overrides WITHOUT changing m_lastCsv (used by

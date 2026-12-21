@@ -337,6 +337,8 @@ void ApplyDarkTheme()
    ChartSetInteger(0, CHART_SHIFT, true);
    ChartSetDouble(0, CHART_SHIFT_SIZE, 25.0);
    ChartSetInteger(0, CHART_AUTOSCROLL, false);
+   ChartSetInteger(0, CHART_SHOW_TRADE_HISTORY, false);
+   ObjectsDeleteAll(0, "autotrade #");
    ChartNavigate(0, CHART_END, 0);
    ChartRedraw();
   }
@@ -775,7 +777,7 @@ void OnTick()
       if(g_isTradingChart && g_trades.OpenCount() > 0 && active != NULL)
         {
          if(g_visuals.GateBlocked()) g_visuals.SetGateStatus("", false);
-         if(g_lastManageMs == 0 || (tickMs - g_lastManageMs) >= 250)
+         if(g_lastManageMs == 0 || (tickMs - g_lastManageMs) >= 1000)
            {
             g_lastManageMs = tickMs;
             ManageOpenBasket(GetSafeAtr(), active);
@@ -783,7 +785,7 @@ void OnTick()
         }
       if(g_isTradingChart && g_execMode == EXEC_AUTO && !g_agentPaused && g_trades.OpenCount() == 0)
         {
-         if(g_lastContEntryMs == 0 || (tickMs - g_lastContEntryMs) >= 500)
+         if(g_lastContEntryMs == 0 || (tickMs - g_lastContEntryMs) >= 2000)
            {
             g_lastContEntryMs = tickMs;
             CheckContinuousEntry();
@@ -826,8 +828,6 @@ void OnTimer()
         }
      }
 
-   RenderVisuals(false);
-
    // Periodic housekeeping (10s)
    static datetime g_lastHousekeepingTime = 0;
    static datetime g_lastEnsurePaintTime  = 0;
@@ -835,7 +835,7 @@ void OnTimer()
    if(nowHb - g_lastHousekeepingTime >= 10)
      {
       g_lastHousekeepingTime = nowHb;
-      if(nowHb - g_lastEnsurePaintTime >= 30)
+      if(nowHb - g_lastEnsurePaintTime >= 120)
         {
          g_lastEnsurePaintTime = nowHb;
          if(g_registry.Active() != NULL) g_registry.Active().EnsurePainted();
@@ -857,14 +857,11 @@ void OnTimer()
          CChartWorkspace::PruneDuplicateAndForeignCharts();
      }
 
-   if(!g_isTradingChart) return;
+   if(!g_isTradingChart) { RenderVisuals(false); return; }
 
    long companionCid = g_workspace.CheckCompanionChart(AutoSpawnBtcChart, BtcPreferredSymbol, BtcTimeframe);
    if(companionCid > 0 && !ApplyIziTemplate(companionCid))
       PrintFormat("iziWave: ApplyIziTemplate failed on chart %I64d (err=%d)", companionCid, GetLastError());
-
-   if(g_trades.OpenCount() == 0 && !g_agentPaused)
-      CheckContinuousEntry();
 
    static datetime g_lastRecon = 0;
    if(TimeCurrent() - g_lastRecon >= 60)
@@ -947,8 +944,9 @@ void OnTimer()
      }
    if(srEnforce != "") g_trades.SetSrExitOverride(srEnforce);
 
+   bool plChanged = false;
    if(g_ui.LastEntryModules() != "")
-      g_entryPipeline.ApplyOverridesCsv(g_ui.LastEntryModules());
+      plChanged = g_entryPipeline.ApplyOverridesCsv(g_ui.LastEntryModules());
    bool restoredManualRegime = false;
    g_regimeMgr.SyncConfig(g_ui.LastActiveRegime(), g_ui.LastAutoRegime(),
                           g_ui.LastRegimeSwitchFlatOnly(),
@@ -958,8 +956,13 @@ void OnTimer()
       g_entryPipeline.ForceReapplyLastCsv();
    else
       g_regimeMgr.ReapplyActiveProfileIfAuto();
-   g_regimeMgr.ConsumePipelineDirty();
-   SyncPipelineToComponents();
+   bool regDirty = g_regimeMgr.ConsumePipelineDirty();
+   static bool s_pipelineSyncedOnce = false;
+   if(!s_pipelineSyncedOnce || plChanged || restoredManualRegime || regDirty)
+     {
+      SyncPipelineToComponents(false);
+      s_pipelineSyncedOnce = true;
+     }
    if(sw != "") g_pendingSwitch = sw;
 
    string awText = "", awButton = "";
@@ -1013,6 +1016,8 @@ void OnTimer()
       if(wasExec && g_trades.OpenCount() == 0 && !g_agentPaused)
          CheckContinuousEntry();
      }
+
+   RenderVisuals(false);
   }
 
 void OnDeinit(const int reason)

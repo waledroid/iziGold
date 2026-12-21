@@ -171,7 +171,7 @@ public:
       if(!m_enabled || m_trades == NULL || m_risk == NULL || m_hud == NULL || m_pipeline == NULL)
          return;
       ulong nowMs = GetTickCount64();
-      if(!forceVp && m_lastVisualMs > 0 && (nowMs - m_lastVisualMs) < 900)
+      if(!forceVp && m_lastVisualMs > 0 && (nowMs - m_lastVisualMs) < 3000)
          return;
       m_lastVisualMs = nowMs;
 
