@@ -65,6 +65,7 @@ private:
    string Add2TicketKey()        { return "XAU_ADD2_TK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string Add2EntryKey()         { return "XAU_ADD2_PX_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string Add2FiredKey()         { return "XAU_ADD2_FIRED_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string BoosterTicketKey()     { return "XAU_BOOST_TK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string PeakAdvanceKey()       { return "XAU_PEAK_ADV_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string ReentryArmedKey()      { return "XAU_REENTRY_ARMED_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string ReentrySrWallKey()     { return "XAU_REENTRY_SR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
@@ -289,6 +290,19 @@ public:
       return medVpScale ? ClampToVolume(vol * 0.67) : vol;
      }
 
+   double ComputeBoosterVolume()
+     {
+      double eqNow = AccountInfoDouble(ACCOUNT_EQUITY);
+      double vol = m_adaptiveEquitySizing
+                   ? AdaptiveBaseLots(eqNow)
+                   : ClampToVolume((m_fixedLots > 0.0) ? m_fixedLots : 0.03);
+      double balNow = AccountInfoDouble(ACCOUNT_BALANCE);
+      double minFloor = (balNow >= 200.0) ? 0.03 : ((balNow > 100.0) ? 0.02 : 0.01);
+      if(vol > 0.0 && vol < minFloor)
+         vol = ClampToVolume(minFloor);
+      return vol;
+     }
+
    // Public GV key accessors shared with ExitManager & PyramidManager (100% restart-safe)
    string PeakKeyPub()              { return PeakKey(); }
    string TrailBarKeyPub()          { return TrailBarKey(); }
@@ -304,6 +318,7 @@ public:
    string Add2TicketKeyPub()        { return Add2TicketKey(); }
    string Add2EntryKeyPub()         { return Add2EntryKey(); }
    string Add2FiredKeyPub()         { return Add2FiredKey(); }
+   string BoosterTicketKeyPub()     { return BoosterTicketKey(); }
    string SrWatcherArmedKeyPub()    { return SrWatcherArmedKey(); }
    string SrWatcherPeakKeyPub()     { return SrWatcherPeakKey(); }
    string SrWatcherFarKeyPub()      { return SrWatcherFarKey(); }
@@ -603,6 +618,7 @@ public:
          GlobalVariableSet(Add2TicketKey(), 0);
          GlobalVariableSet(Add2EntryKey(), 0);
          GlobalVariableSet(Add2FiredKey(), 0);
+         GlobalVariableSet(BoosterTicketKey(), 0);
          GlobalVariableSet(FibExtArmedKey(), 0);
          GlobalVariableSet(FibExtPeakKey(), 0);
          m_lastEntryPrice = 0.0;
@@ -679,6 +695,7 @@ public:
         {
          GlobalVariableSet(Add1TicketKey(), 0);
          GlobalVariableSet(Add2TicketKey(), 0);
+         GlobalVariableSet(BoosterTicketKey(), 0);
          PrintFormat("TradeManager: closed %d pyramid add leg(s) only (%s) — base #%I64u kept open",
                      closed, reason, oldestTk);
         }
@@ -860,6 +877,7 @@ public:
          GlobalVariableSet(Add2TicketKey(), 0);
          GlobalVariableSet(Add2EntryKey(), 0);
          GlobalVariableSet(Add2FiredKey(), 0);
+         GlobalVariableSet(BoosterTicketKey(), 0);
          GlobalVariablesFlush();
 
          string dir = (sig == SIGNAL_BUY) ? "BUY" : "SELL";
@@ -938,7 +956,7 @@ public:
            }
         }
 
-      if(CountOwn() > 1 && GlobalVariableGet(Add1TicketKey()) <= 0.0 && GlobalVariableGet(Add1FiredKey()) < 0.5)
+      if(CountOwn() > 1 && GlobalVariableGet(Add1TicketKey()) <= 0.0 && GlobalVariableGet(Add1FiredKey()) < 0.5 && GlobalVariableGet(BoosterTicketKey()) <= 0.5)
         {
          ulong tks[]; double pxs[]; int cnt = 0;
          for(int i = PositionsTotal() - 1; i >= 0; i--)

@@ -349,6 +349,7 @@ public:
    int    WinStartHour()    { return m_winStart; }
    int    WinEndHour()      { return m_winEnd; }
    double AdxThreshold()    { return m_adxThreshold; }
+   ENUM_TIMEFRAMES Timeframe() const { return m_tf; }
    bool   ExposureSpent()   { return (m_maxExpoMin > 0 && GlobalVariableGet(ExpoKey()) >= m_maxExpoMin); }
    long   EffectiveMaxSpread()
      {
@@ -504,6 +505,24 @@ public:
          if(CopyBuffer(m_adxHandle, 0, 2, 1, adx) == 1 && adx[0] > 0) return adx[0];
         }
       return 0.0;
+     }
+
+   bool GetAdxPair(double &adx1, double &adx2)
+     {
+      adx1 = 0.0; adx2 = 0.0;
+      if(m_adxHandle == INVALID_HANDLE)
+         m_adxHandle = iADX(_Symbol, m_tf, 14);
+      if(m_adxHandle == INVALID_HANDLE)
+         return false;
+      double b1[], b2[];
+      if(CopyBuffer(m_adxHandle, 0, 1, 1, b1) == 1 && b1[0] > 0.0 &&
+         CopyBuffer(m_adxHandle, 0, 2, 1, b2) == 1 && b2[0] > 0.0)
+        {
+         adx1 = b1[0];
+         adx2 = b2[0];
+         return true;
+        }
+      return false;
      }
 
    // newsOverride (owner request 2026-09-01): a Telegram-approved "execute"

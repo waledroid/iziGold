@@ -491,6 +491,23 @@ void ManageOpenBasket(double atrVal, CStrategy *active)
    g_exitMgr.EvaluatePostPyramidExits(isBuy, currentPx, oldestOpenPx, atrVal, active.GetEma21(1));
   }
 
+void EvaluateBarCloseRunnerBooster(bool isColdStart, double atrVal, CStrategy *active)
+  {
+   if(atrVal <= 0.0 || active == NULL || g_trades.OpenCount() == 0) return;
+   if(!g_entryPipeline.m_stage5.IsEnabled()) return;
+   bool   isBuy = false;
+   double currentPx = 0.0, oldestOpenPx = 0.0, oldestSl = 0.0, totalAdv = 0.0;
+   ulong  oldestTk = 0;
+   int    openCount = 0;
+   if(!g_trades.PrepareBasketSnapshot(atrVal, isBuy, currentPx, oldestTk, oldestOpenPx, oldestSl, totalAdv, openCount))
+      return;
+   bool bankerDone = (GlobalVariableGet(g_trades.BankerHarvestedKeyPub()) >= 0.5);
+   g_pyramidMgr.EvaluateRunnerBooster(isColdStart, isBuy, currentPx, atrVal,
+                                      oldestTk, oldestOpenPx, oldestSl,
+                                      openCount, bankerDone, active.GetEma21(1),
+                                      active.PendingCounterFlip());
+  }
+
 void CheckContinuousEntry()
   {
    if(!g_startupSynced || g_lastBar == 0) return;
@@ -1065,6 +1082,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       GlobalVariableSet(g_trades.BreakevenLockedKeyPub(), 0.0);
       GlobalVariableSet(g_trades.FibExtArmedKeyPub(), 0.0);
       GlobalVariableSet(g_trades.FibExtPeakKeyPub(), 0.0);
+      GlobalVariableSet(g_trades.BoosterTicketKeyPub(), 0.0);
      }
    g_uiSink.OnTradeEvent("close", dir, lots, price, 0.0, reason, (long)trans.deal, profit, 0.0,
                          isFinal, g_trades.EntryModeStr());
@@ -1219,10 +1237,11 @@ void ProcessBar(bool isColdStart = false)
             g_trades.CloseAddsOnly(pOldTk, "pending counter-flip probe (" + active.PendingFlipTag() + ") — protect adds, runner stays open");
         }
 
-      // 3) Bar-close VP LOW LIFO peel + Stage 5/6 open-basket management
+      // 3) Bar-close VP LOW LIFO peel + Stage 5/6 open-basket management + closed-bar Runner Booster
       ENUM_VP_ENERGY barVpE = SyncLiveVpState(g_trades.BasketDirection());
       g_pyramidMgr.MaybePeelOnVpLow(isColdStart, g_entryPipeline.m_stage7.IsEnabled(), barVpE);
       ManageOpenBasket(atrVal, active);
+      EvaluateBarCloseRunnerBooster(isColdStart, atrVal, active);
 
       // 4) Continuous wave re-entry if flat when a fake counter-flip was bypassed
       if(fakeRecovered && !opened && g_trades.OpenCount() == 0 && preGatesOk && active != NULL && !g_agentPaused)
@@ -1244,6 +1263,7 @@ void ProcessBar(bool isColdStart = false)
       ENUM_VP_ENERGY manVpE = SyncLiveVpState(g_trades.BasketDirection());
       g_pyramidMgr.MaybePeelOnVpLow(isColdStart, g_entryPipeline.m_stage7.IsEnabled(), manVpE);
       ManageOpenBasket(atrVal, active);
+      EvaluateBarCloseRunnerBooster(isColdStart, atrVal, active);
      }
    else if(g_execMode == EXEC_MANUAL && (sig == SIGNAL_BUY || sig == SIGNAL_SELL))
      {

@@ -350,7 +350,8 @@ public:
          if(m_pipeline.m_stage8.UseFibTp())
            {
             double totalAdv   = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
-            bool   bankerDone = (GlobalVariableGet(m_trades.BankerHarvestedKeyPub()) >= 0.5);
+            bool   bankerDone = (GlobalVariableGet(m_trades.BankerHarvestedKeyPub()) >= 0.5) ||
+                                (GlobalVariableGet(m_trades.BoosterTicketKeyPub()) > 0.5);
             double targetSl   = 0.0;
             string ftReason   = "";
             double addsPnl    = (openCount > 1) ? m_trades.AddsProfit(oldestTk) : 0.0;

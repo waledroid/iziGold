@@ -627,3 +627,32 @@ def test_ema50_4bar_continuous_wave_gate():
     assert "TryFakeFlipRecoveryEntry(" in dec_src
     assert "pending counter-flip probe" in ea_src and "CloseAddsOnly(" in ea_src
     assert "ema_gate_period=ema_len, ema_gate_max_bars=4" in ov_src
+
+
+def test_runner_momentum_booster_ema21_adx22():
+    """Verify Runner Momentum Booster (+0.03, EMA 21 + Rising ADX >= 22) wiring across MQL5."""
+    risk_src = (ROOT / "mt5" / "Include" / "iziWave" / "RiskManager.mqh").read_text(encoding="utf-8")
+    tm_src = (ROOT / "mt5" / "Include" / "iziWave" / "TradeManager.mqh").read_text(encoding="utf-8")
+    exit_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
+    pyr_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
+    ea_src = (ROOT / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
+
+    assert "ENUM_TIMEFRAMES Timeframe() const" in risk_src
+    assert "bool GetAdxPair(double &adx1, double &adx2)" in risk_src
+
+    assert "string BoosterTicketKey()" in tm_src
+    assert "string BoosterTicketKeyPub()" in tm_src
+    assert "double ComputeBoosterVolume()" in tm_src
+    assert "GlobalVariableGet(BoosterTicketKey()) <= 0.5" in tm_src
+    assert tm_src.count("GlobalVariableSet(BoosterTicketKey(), 0);") >= 3
+
+    assert "(GlobalVariableGet(m_trades.BoosterTicketKeyPub()) > 0.5)" in exit_src
+
+    assert "void EvaluateRunnerBooster(" in pyr_src
+    assert "adx1 < 22.0 || adx2 <= 0.0 || adx1 <= adx2" in pyr_src
+    assert "GlobalVariableSet(m_trades.BankerHarvestedKeyPub(), 1.0);" in pyr_src
+    assert "POSITION_COMMISSION" not in pyr_src
+
+    assert "EvaluateBarCloseRunnerBooster(" in ea_src
+    assert ea_src.count("EvaluateBarCloseRunnerBooster(") >= 3
+    assert "GlobalVariableSet(g_trades.BoosterTicketKeyPub(), 0.0);" in ea_src

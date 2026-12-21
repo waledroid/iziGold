@@ -218,6 +218,136 @@ public:
         }
       return peeled;
      }
+
+   // Closed-bar Runner Momentum Booster (+0.03):
+   // Applies to any lone runner after initial pyramids are banked (or past Fib 127.2% e.g. H4 re-entries).
+   // Opens +0.03 on closed bar beyond EMA21 + directional candle + rising ADX(14) >= 22.
+   // Closes ONLY the booster when a closed bar crosses back against EMA21 (or counter-flip probe parks).
+   void EvaluateRunnerBooster(bool isColdStart, bool isBuy, double currentPx, double atrVal,
+                              ulong oldestTk, double oldestOpenPx, double oldestSl,
+                              int openCount, bool bankerDone, double ema21Val,
+                              bool pendingCounterFlip = false)
+     {
+      if(m_trades == NULL || atrVal <= 0.0 || openCount <= 0 || oldestTk == 0) return;
+
+      ENUM_TIMEFRAMES tf = (m_risk != NULL) ? m_risk.Timeframe() : _Period;
+      double c1 = iClose(_Symbol, tf, 1);
+      double o1 = iOpen(_Symbol, tf, 1);
+      if(c1 <= 0.0 || o1 <= 0.0) return;
+
+      string boostTkKey = m_trades.BoosterTicketKeyPub();
+      ulong  boostTk    = (ulong)(long)GlobalVariableGet(boostTkKey);
+      ENUM_SIGNAL dir   = isBuy ? SIGNAL_BUY : SIGNAL_SELL;
+      long        wid   = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
+      CTradeEventSink *sink = m_trades.SinkPtr();
+
+      // 1. Validate & manage active booster ticket (never close oldestTk itself)
+      if(boostTk > 0)
+        {
+         if(boostTk == oldestTk ||
+            !PositionSelectByTicket(boostTk) ||
+            PositionGetInteger(POSITION_MAGIC) != m_trades.Magic() ||
+            PositionGetString(POSITION_SYMBOL) != _Symbol)
+           {
+            GlobalVariableSet(boostTkKey, 0.0);
+            boostTk = 0;
+           }
+         else
+           {
+            bool emaCrossed = (ema21Val > 0.0) && (isBuy ? (c1 <= ema21Val) : (c1 >= ema21Val));
+            if(pendingCounterFlip || emaCrossed)
+              {
+               double bVol = PositionGetDouble(POSITION_VOLUME);
+               double bPl  = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+               string why  = pendingCounterFlip ? "runner booster exit (pending counter-flip)"
+                                                : "runner booster exit (EMA21 cross)";
+               bool ok = m_trade.PositionClose(boostTk);
+               uint rc = m_trade.ResultRetcode();
+               if(ok && (rc == TRADE_RETCODE_DONE || rc == TRADE_RETCODE_DONE_PARTIAL))
+                 {
+                  long dealTk = (long)m_trade.ResultDeal();
+                  GlobalVariableSet(boostTkKey, 0.0);
+                  GlobalVariablesFlush();
+                  PrintFormat("PyramidManager: ⚡ Closed Runner Booster #%I64u (%.2f lots, P/L $%.2f) at %.2f (%s | c1=%.2f ema21=%.2f) — runner #%I64u kept",
+                              boostTk, bVol, bPl, currentPx, why, c1, ema21Val, oldestTk);
+                  if(sink != NULL)
+                     sink.OnTradeEvent("close", isBuy ? "BUY" : "SELL", bVol, currentPx, 0.0,
+                                       why, dealTk, bPl, 0.0, false, m_trades.EntryModeStr());
+                  if(m_bus != NULL)
+                     m_bus.EmitSimple(EVT_PYRAMID_PEELED, m_id, dir, wid, currentPx, bPl, "BOOST_OFF", why);
+                 }
+               else
+                 {
+                  PrintFormat("PyramidManager: ⚠️ Runner Booster close failed #%I64u (retcode=%u %s)",
+                              boostTk, rc, m_trade.ResultRetcodeDescription());
+                 }
+              }
+            return; // max 1 booster open at a time (and wait for next bar after closing)
+           }
+        }
+
+      // 2. Open fresh +0.03 booster on lone runner when EMA21 + directional bar + rising ADX >= 22 align
+      if(!m_enabled || isColdStart || pendingCounterFlip || openCount != 1) return;
+      if(m_risk == NULL) return;
+      if(!m_risk.InTradingWindow() || m_risk.KillSwitchTripped() ||
+         m_risk.DailyLossBreached() || m_risk.NewsBlackout())
+         return;
+
+      bool fibPast127 = (m_pipeline != NULL && m_fibEngine != NULL &&
+                         m_pipeline.m_stage8.IsEnabled() &&
+                         m_fibEngine.State().valid &&
+                         m_fibEngine.State().curExtPct >= 1.272);
+      if(!bankerDone && !fibPast127) return;
+
+      if(ema21Val <= 0.0) return;
+      bool onEma21 = isBuy ? (c1 > ema21Val) : (c1 < ema21Val);
+      bool dirBar  = isBuy ? (c1 > o1)       : (c1 < o1);
+      if(!onEma21 || !dirBar) return;
+
+      double adx1 = 0.0, adx2 = 0.0;
+      if(!m_risk.GetAdxPair(adx1, adx2)) return;
+      if(adx1 < 22.0 || adx2 <= 0.0 || adx1 <= adx2) return;
+
+      string spWhy = "";
+      if(!m_trades.CheckSpreadWithinAtrBudget(atrVal, spWhy)) return;
+
+      double boostVol = m_trades.ComputeBoosterVolume();
+      if(boostVol <= 0.0) return;
+
+      double askOrBid = isBuy ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+      ENUM_ORDER_TYPE oType = isBuy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+      double origVol = boostVol;
+      boostVol = CPyramidModule::ClampLotsToFreeMargin(oType, boostVol, (askOrBid > 0.0 ? askOrBid : currentPx), 0.85);
+      if(boostVol <= 0.0)
+        {
+         PrintFormat("PyramidManager: ⚡ Runner Booster (%.2f lots) skipped — insufficient free margin ($%.2f)",
+                     origVol, AccountInfoDouble(ACCOUNT_MARGIN_FREE));
+         return;
+        }
+
+      double brokerSl = (oldestSl > 0.0)
+                        ? oldestSl
+                        : NormalizeDouble(isBuy ? (oldestOpenPx - 1.5 * atrVal) : (oldestOpenPx + 1.5 * atrVal), _Digits);
+      bool addOk = isBuy ? m_trade.Buy(boostVol, _Symbol, 0, brokerSl, 0.0)
+                         : m_trade.Sell(boostVol, _Symbol, 0, brokerSl, 0.0);
+      if(addOk)
+        {
+         ulong  newTk  = m_trade.ResultOrder();
+         double fillPx = m_trade.ResultPrice();
+         if(fillPx <= 0.0) fillPx = (askOrBid > 0.0 ? askOrBid : currentPx);
+         GlobalVariableSet(boostTkKey, (double)newTk);
+         GlobalVariableSet(m_trades.BankerHarvestedKeyPub(), 1.0);
+         GlobalVariablesFlush();
+         string addWhy = StringFormat("runner booster (EMA21 + ADX %.1f>%.1f)", adx1, adx2);
+         PrintFormat("PyramidManager: ⚡ Opened Runner Booster #%I64u (%.2f lots) at %.2f | SL=%.2f | %s",
+                     newTk, boostVol, fillPx, brokerSl, addWhy);
+         if(sink != NULL)
+            sink.OnTradeEvent("add", isBuy ? "BUY" : "SELL", boostVol, fillPx, brokerSl,
+                              addWhy, (long)newTk, 0.0, 0.0, true, m_trades.EntryModeStr());
+         if(m_bus != NULL)
+            m_bus.EmitSimple(EVT_PYRAMID_ADDED, m_id, dir, wid, fillPx, adx1, "BOOST_ON", addWhy);
+        }
+     }
   };
 
 #endif
