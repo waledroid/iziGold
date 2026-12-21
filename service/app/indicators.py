@@ -96,6 +96,7 @@ def halftrend(
     pending_flip = False
     pending_bars = 0
     pending_touched_ema = False
+    eff_ht = 0.0
 
     for p in range(p_start, n):
         window = candles[p - amplitude + 1: p + 1]
@@ -119,6 +120,7 @@ def halftrend(
             next_trend = 0
             max_low_price = prev_low
             min_high_price = prev_high
+            eff_ht = max_low_price
 
         if next_trend == 1:
             max_low_price = max(low_price, max_low_price)
@@ -164,8 +166,13 @@ def halftrend(
             if ema_vals is None:
                 eff_trend = raw_trend
 
-        line_value = max_low_price if eff_trend == 0 else min_high_price
-        out[p] = (line_value, eff_trend)
+        if eff_trend == raw_trend:
+            eff_ht = max_low_price if eff_trend == 0 else min_high_price
+        elif eff_trend == 1:
+            eff_ht = max(eff_ht, high_price) if eff_ht > 0.0 else max(min_high_price, high_price)
+        else:
+            eff_ht = min(eff_ht, low_price) if eff_ht > 0.0 else min(max_low_price, low_price)
+        out[p] = (eff_ht, eff_trend)
 
     return out
 

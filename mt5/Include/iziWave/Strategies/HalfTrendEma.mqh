@@ -40,6 +40,7 @@ private:
    bool     m_pendingFlip;
    int      m_pendingBars;
    bool     m_pendingTouchedEma;
+   double   m_effHt;
    datetime m_fakeFlipRecoveredBar;
    bool     m_fakeFlipRecoveryConsumed;
    double   m_maxLowPrice;
@@ -174,6 +175,7 @@ private:
    int      m_ema200Handle;
    bool     m_showEma9;
    bool     m_showEma21;
+   bool     m_didInitialRepaint;
 
    datetime m_prevPaintBar;
    double   m_prevHt;
@@ -214,9 +216,9 @@ private:
       ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
       ObjectSetInteger(0, name, OBJPROP_BACK, back);
-      // rolling window: drop the segment that just left the 160-bar paint window
-      // (keeps ~640 GDI objects max instead of 2,400+ to keep Wine MT5 CPU low)
-      datetime old = t2 - 160 * PeriodSeconds(m_tf);
+      // rolling window: drop the segment that just left the 250-bar paint window
+      // (keeps ~1000 GDI objects max while showing ~2.5 days on M15)
+      datetime old = t2 - 250 * PeriodSeconds(m_tf);
       ObjectDelete(0, prefix + (string)(long)old);
      }
 
@@ -231,13 +233,48 @@ private:
       prevVal = buf[0];
      }
 
+   // Compute EMA series synchronously from closed bars so chart history painting
+   // and initial warmup work immediately even before MT5 iMA indicator buffers warm up.
+   bool ComputeDirectEmaSeries(int fromShift, double &outEma[])
+     {
+      ArrayResize(outEma, 0);
+      if(m_emaLen <= 0 || fromShift < 1) return false;
+      int extra = MathMax(m_emaLen + 50, m_emaLen * 2);
+      int total = fromShift + extra;
+      int avail = Bars(_Symbol, m_tf);
+      if(avail < m_emaLen + 2) return false;
+      if(total > avail) total = avail;
+      double cl[];
+      ArraySetAsSeries(cl, true);
+      int got = CopyClose(_Symbol, m_tf, 0, total, cl);
+      if(got <= fromShift || got < m_emaLen + 1) return false;
+      ArrayResize(outEma, fromShift + 1);
+      ArrayInitialize(outEma, 0.0);
+      int seedEnd   = got - 1;
+      int seedStart = got - m_emaLen;
+      double emaVal = 0.0;
+      for(int j = seedEnd; j >= seedStart; j--)
+         emaVal += cl[j];
+      emaVal /= (double)m_emaLen;
+      double k = 2.0 / ((double)m_emaLen + 1.0);
+      if(seedStart <= fromShift && seedStart >= 1)
+         outEma[seedStart] = emaVal;
+      for(int j = seedStart - 1; j >= 1; j--)
+        {
+         emaVal = cl[j] * k + emaVal * (1.0 - k);
+         if(j <= fromShift)
+            outEma[j] = emaVal;
+        }
+      return true;
+     }
+
    // Unified HalfTrend step: advances raw HalfTrend AND applies the built-in Full-Body EMA50 +
-   // no-EMA-touch 4-bar safety cap + continuous-wave gate directly into effTrend.
+   // no-EMA-touch 4-bar safety cap + continuous-wave gate directly into effTrend and effHt.
    void StepHalfTrendBar(double highPrice, double lowPrice, double highma, double lowma,
                          double openPx, double barHigh, double barLow, double close,
                          double prevLow, double prevHigh, double emaVal, bool haveEma,
                          int &rawTrend, int &effTrend, int &nextTrend,
-                         double &maxLow, double &minHigh,
+                         double &maxLow, double &minHigh, double &effHt,
                          bool &pendFlip, int &pendBars, bool &pendTouchedEma,
                          bool &outSeeded, bool &outConfirmed, bool &outCrossedEma,
                          int &outConfBars, bool &outBypassed)
@@ -248,6 +285,7 @@ private:
          rawTrend = 0; effTrend = 0; nextTrend = 0;
          pendFlip = false; pendBars = 0; pendTouchedEma = false;
          maxLow = prevLow; minHigh = prevHigh;
+         effHt = maxLow;
          outSeeded = true;
         }
       if(nextTrend == 1)
@@ -298,6 +336,14 @@ private:
          pendTouchedEma = false;
          if(!m_emaGateEnabled) effTrend = rawTrend;
         }
+
+      // Keep new HalfTrend line hugging cleanly above red-wave bounces / below blue-wave dips
+      if(effTrend == rawTrend)
+         effHt = (effTrend == 0) ? maxLow : minHigh;
+      else if(effTrend == 1)
+         effHt = (effHt > 0.0) ? MathMax(effHt, highPrice) : MathMax(minHigh, highPrice);
+      else
+         effHt = (effHt > 0.0) ? MathMin(effHt, lowPrice)  : MathMin(maxLow, lowPrice);
      }
 
    void PaintBar(int shift, double emaVal)
@@ -324,7 +370,7 @@ private:
       color rawHtClr = (m_rawTrend == 0) ? C'74,222,128' : C'244,114,182';
       DrawSeg("xau_ht_raw_", m_prevPaintBar, m_prevRawHt, bt, rawHt, rawHtClr, 1, STYLE_DASH, true);
 
-      double ht = (m_trend == 0) ? m_maxLowPrice : m_minHighPrice;
+      double ht = (m_effHt > 0.0) ? m_effHt : ((m_trend == 0) ? m_maxLowPrice : m_minHighPrice);
       // Colours are pinned to config/chart_spec.json (single source of truth
       // for every chart surface) -- test_chart_spec.py enforces the match.
       color htClr = (m_trend == 0) ? C'30,144,255' : C'255,69,0';
@@ -407,14 +453,11 @@ private:
       double eb[];
       if(m_emaHandle == INVALID_HANDLE)
          m_emaHandle = iMA(_Symbol, m_tf, m_emaLen, 0, MODE_EMA, PRICE_CLOSE);
-      if(m_emaHandle != INVALID_HANDLE)
-        {
-         if(CopyBuffer(m_emaHandle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
-            return eb[0];
-         m_emaHandle = iMA(_Symbol, m_tf, m_emaLen, 0, MODE_EMA, PRICE_CLOSE);
-         if(m_emaHandle != INVALID_HANDLE && CopyBuffer(m_emaHandle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
-            return eb[0];
-        }
+      if(m_emaHandle != INVALID_HANDLE && CopyBuffer(m_emaHandle, 0, shift, 1, eb) == 1 && eb[0] > 0 && eb[0] != EMPTY_VALUE)
+         return eb[0];
+      double fallback[];
+      if(ComputeDirectEmaSeries(shift, fallback) && shift < ArraySize(fallback) && fallback[shift] > 0.0)
+         return fallback[shift];
       return 0.0;
      }
 
@@ -466,7 +509,7 @@ private:
       return -1.0;
      }
 
-   void ProcessClosedBar(int shift)
+   void ProcessClosedBar(int shift, double overrideEma = 0.0)
      {
       double hi[], lo[], cl[];
       if(CopyHigh(_Symbol, m_tf, shift, m_amplitude, hi) != m_amplitude) return;
@@ -484,7 +527,7 @@ private:
       double close    = cl[0];
       double prevLow  = iLow(_Symbol, m_tf, shift + 1);
       double prevHigh = iHigh(_Symbol, m_tf, shift + 1);
-      double emaVal   = GetSafeEma(shift);
+      double emaVal   = (overrideEma > 0.0) ? overrideEma : GetSafeEma(shift);
       bool   haveEma  = (emaVal > 0.0);
 
       int  prevTrend = (m_rawTrend < 0) ? 0 : m_trend;
@@ -492,7 +535,8 @@ private:
       int  confBars = 0;
       StepHalfTrendBar(highPrice, lowPrice, highma, lowma, barOpen, barHigh, barLow, close,
                        prevLow, prevHigh, emaVal, haveEma, m_rawTrend, m_trend, m_nextTrend,
-                       m_maxLowPrice, m_minHighPrice, m_pendingFlip, m_pendingBars, m_pendingTouchedEma,
+                       m_maxLowPrice, m_minHighPrice, m_effHt,
+                       m_pendingFlip, m_pendingBars, m_pendingTouchedEma,
                        seeded, confirmed, crossedEma, confBars, bypassed);
       if(seeded)
         {
@@ -592,7 +636,7 @@ public:
         m_confirmClearAtr(confirmClearAtr),
         m_warmupBars(600), m_stopBufferAtr(stopBufferAtr), m_trend(-1), m_rawTrend(-1), m_nextTrend(0),
         m_emaGateEnabled(true), m_emaGateMaxBars(4), m_pendingFlip(false), m_pendingBars(0),
-        m_pendingTouchedEma(false), m_fakeFlipRecoveredBar(0), m_fakeFlipRecoveryConsumed(true),
+        m_pendingTouchedEma(false), m_effHt(0.0), m_fakeFlipRecoveredBar(0), m_fakeFlipRecoveryConsumed(true),
         m_maxLowPrice(0), m_minHighPrice(0), m_extreme(0),
         m_consecAbove(0), m_consecBelow(0), m_barsSinceFlip(0), m_signalDead(false), m_fired(false), m_lastProcessed(0),
         m_catchupEnabled(catchupEnabled), m_catchupMaxAge(catchupMaxAgeBars),
@@ -615,7 +659,7 @@ public:
         m_pyramidModel(false), m_pastImpulseOk(false), m_pastEmaAligned(false), m_pastAdxOk(false),
         m_pastDirCount(0), m_flipMid(0.0),
         m_mandatoryFlipExit(false), m_probationLots(0.0), m_adxHandle(INVALID_HANDLE),
-        m_showEma9(false), m_showEma21(true),
+        m_showEma9(false), m_showEma21(true), m_didInitialRepaint(false),
         m_prevPaintBar(0), m_prevHt(0), m_prevRawHt(0), m_prevEma(0),
         m_prevEma9(0), m_prevEma21(0), m_prevEma200(0),
         m_plSrWaveGuard(true), m_plSrStopIntact(true), m_plSrClear(true),
@@ -1118,7 +1162,11 @@ public:
          int from = MathMin(m_warmupBars, MathMax(avail, 1));
          m_prevPaintBar = 0; m_prevHt = 0; m_prevRawHt = 0; m_prevEma = 0;
          m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
-         for(int s = from; s >= 1; s--) ProcessClosedBar(s);   // oldest -> newest
+         double warmEma[];
+         bool haveWarmEma = ComputeDirectEmaSeries(from, warmEma);
+         int warmSz = ArraySize(warmEma);
+         for(int s = from; s >= 1; s--)
+            ProcessClosedBar(s, (haveWarmEma && s < warmSz) ? warmEma[s] : 0.0);   // oldest -> newest
 
          // this trend's entry already confirmed during the gap: normally a
          // stale entry (suppress, wait for the next flip) — unless the
@@ -1245,9 +1293,13 @@ public:
 
       int      lTrend = -1, lRawTrend = -1, lNextTrend = 0, lPendBars = 0;
       bool     lPendFlip = false, lPendTouched = false;
-      double   lMaxLow = 0.0, lMinHigh = 0.0;
+      double   lMaxLow = 0.0, lMinHigh = 0.0, lEffHt = 0.0;
       datetime lPrevBar = 0;
       double   lPrevHt = 0.0, lPrevRawHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma200 = 0.0;
+
+      double emaSeries[];
+      bool   haveEmaSeries = ComputeDirectEmaSeries(from, emaSeries);
+      int    emaSz = ArraySize(emaSeries);
 
       for(int s = from; s >= 1; s--)
         {
@@ -1268,20 +1320,20 @@ public:
          double close    = cl[0];
          double prevLow  = iLow(_Symbol, m_tf, s + 1);
          double prevHigh = iHigh(_Symbol, m_tf, s + 1);
-         double emaVal   = GetSafeEma(s);
+         double emaVal   = (haveEmaSeries && s < emaSz && emaSeries[s] > 0.0) ? emaSeries[s] : GetSafeEma(s);
 
          bool lSeeded = false, lConf = false, lCrossed = false, lBypassed = false;
          int  lConfBars = 0;
          StepHalfTrendBar(highPrice, lowPrice, highma, lowma, barOpen, barHigh, barLow, close,
                           prevLow, prevHigh, emaVal, (emaVal > 0.0), lRawTrend, lTrend, lNextTrend,
-                          lMaxLow, lMinHigh, lPendFlip, lPendBars, lPendTouched,
+                          lMaxLow, lMinHigh, lEffHt, lPendFlip, lPendBars, lPendTouched,
                           lSeeded, lConf, lCrossed, lConfBars, lBypassed);
 
          datetime bt = iTime(_Symbol, m_tf, s);
          if(bt == 0) continue;
-         // Compute full HalfTrend warmup for bit-identical trend state, but only create
-         // chart objects for the most recent 160 bars (~40h on M15) to keep Wine CPU low.
-         if(s > 160) continue;
+         // Compute full HalfTrend warmup for bit-identical trend state, but create
+         // chart objects for the most recent 250 bars (~2.5 days on M15) to keep Wine CPU low.
+         if(s > 250) continue;
          if(lPrevBar != 0 && (lPrevBar >= bt || (bt - lPrevBar) > maxGapSec))
            {
             lPrevBar = 0; lPrevHt = 0.0; lPrevRawHt = 0.0; lPrevEma = 0.0;
@@ -1292,7 +1344,7 @@ public:
          color rawHtClr = (lRawTrend == 0) ? C'74,222,128' : C'244,114,182';
          DrawSeg("xau_ht_raw_", lPrevBar, lPrevRawHt, bt, rawHt, rawHtClr, 1, STYLE_DASH, true);
 
-         double ht = (lTrend == 0) ? lMaxLow : lMinHigh;
+         double ht = (lEffHt > 0.0) ? lEffHt : ((lTrend == 0) ? lMaxLow : lMinHigh);
          color htClr = (lTrend == 0) ? C'30,144,255' : C'255,69,0';
          DrawSeg("xau_ht_", lPrevBar, lPrevHt, bt, ht, htClr, 2, STYLE_SOLID, false);
 
@@ -1330,6 +1382,7 @@ public:
       m_prevEma9     = lPrevEma9;
       m_prevEma21    = lPrevEma21;
       m_prevEma200   = lPrevEma200;
+      if(lPrevBar > 0) m_didInitialRepaint = true;
       ChartRedraw(0);
      }
 
@@ -1346,7 +1399,7 @@ public:
       bool hasRecentHt    = (ObjectFind(0, htName) >= 0);
       bool hasRecentRawHt = (ObjectFind(0, rawHtName) >= 0);
       bool hasRecentEma   = (ObjectFind(0, emaName) >= 0);
-      if(!hasRecentHt || !hasRecentRawHt || (!hasRecentEma && BarsCalculated(m_emaHandle) > 0))
+      if(!m_didInitialRepaint || !hasRecentHt || !hasRecentRawHt || !hasRecentEma)
         {
          RepaintHistory();
         }

@@ -618,6 +618,7 @@ def test_ema50_4bar_continuous_wave_gate():
 
     assert "m_emaGateEnabled(true), m_emaGateMaxBars(4)" in ht_src
     assert "StepHalfTrendBar(" in ht_src and "pendBars > m_emaGateMaxBars && !pendTouchedEma" in ht_src
+    assert "ComputeDirectEmaSeries(" in ht_src and "if(s > 250) continue;" in ht_src
     assert "openPx > emaVal && close > emaVal" in ht_src and "lPendTouched" in wave_src
     assert '"xau_ht_raw_"' in ht_src and "ShowEma34" not in ea_src
     assert "PendingCounterFlip()" in strat_src and "ConsumeFakeFlipRecovery(" in strat_src
