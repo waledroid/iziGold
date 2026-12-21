@@ -106,7 +106,7 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         "sr_wall_watcher": {
             "enabled": True,
             "adds_only": False,
-            "h4_only": False,
+            "h4_only": True,
             "m15_extended": False,
         },
         "banker_harvest": True,

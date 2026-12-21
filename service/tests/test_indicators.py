@@ -135,11 +135,26 @@ def test_halftrend_ema50_gate_and_4bar_cap():
     gated_cap = halftrend(sustained, amplitude=2, ema_gate_period=50, ema_gate_max_bars=4)
     assert [x[1] for x in gated_cap[-5:]] == [1, 1, 1, 1, 0], "5th counter bar must confirm via 4-bar safety cap"
 
-    # Case 3: Immediate breakout closing above EMA50 confirms immediately on the cross bar
+    # Case 3: Crossover bar straddling EMA50 waits; full-body candle (open & close > EMA50) confirms immediately
     spike = candles + [
         bar(111.0, 120.0, 111.0, 119.5),
         bar(119.5, 126.0, 119.0, 125.0),
-        bar(125.0, 195.0, 124.0, 190.0),
+        bar(125.0, 195.0, 124.0, 190.0),  # opened below EMA50 (~166) -> stays parked (no wick/crossover flip)
+        bar(190.0, 196.0, 189.0, 194.0),  # full candle above EMA50 -> confirms BUY
     ]
     gated_cross = halftrend(spike, amplitude=2, ema_gate_period=50, ema_gate_max_bars=4)
-    assert gated_cross[-1][1] == 0, "Close above EMA50 must confirm BUY flip immediately"
+    assert gated_cross[-2][1] == 1, "Crossover candle straddling EMA50 must remain parked"
+    assert gated_cross[-1][1] == 0, "Full-body candle above EMA50 must confirm BUY immediately"
+
+    # Case 4: EMA50 wick rejection blocks the 4-bar cap (stays continuously DOWN on bar 5+)
+    wick_reject = candles + [
+        bar(111.0, 120.0, 111.0, 119.5),
+        bar(119.5, 126.0, 119.0, 125.0),
+        bar(125.0, 128.0, 124.0, 127.0),  # bar 1 (raw UP)
+        bar(127.0, 175.0, 126.0, 130.0),  # bar 2 wicks above EMA50 (~166) and fails back below!
+        bar(130.0, 133.0, 129.0, 132.0),  # bar 3
+        bar(132.0, 135.0, 131.0, 134.0),  # bar 4
+        bar(134.0, 137.0, 133.0, 136.0),  # bar 5 -> 4-bar cap locked because EMA50 was wicked!
+    ]
+    gated_wick = halftrend(wick_reject, amplitude=2, ema_gate_period=50, ema_gate_max_bars=4)
+    assert all(x[1] == 1 for x in gated_wick[-5:] if x is not None), "EMA50 wick rejection must lock 4-bar cap"

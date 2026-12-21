@@ -150,6 +150,7 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r_ic.json()["pipeline"]["stage5_pyramid_adds"]["enabled"] is True
     assert r_ic.json()["pipeline"]["stage5_pyramid_adds"]["internal_sl_ladder"] is False
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is True
+    assert r_ic.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is True
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
@@ -179,7 +180,7 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r4.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["m15_extended"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["enabled"] is True
@@ -616,7 +617,8 @@ def test_ema50_4bar_continuous_wave_gate():
     ov_src = (ROOT / "service" / "app" / "overlays.py").read_text(encoding="utf-8")
 
     assert "m_emaGateEnabled(true), m_emaGateMaxBars(4)" in ht_src
-    assert "StepHalfTrendBar(" in ht_src and "pendBars > m_emaGateMaxBars" in ht_src
+    assert "StepHalfTrendBar(" in ht_src and "pendBars > m_emaGateMaxBars && !pendTouchedEma" in ht_src
+    assert "openPx > emaVal && close > emaVal" in ht_src and "lPendTouched" in wave_src
     assert '"xau_ht_raw_"' in ht_src and "ShowEma34" not in ea_src
     assert "PendingCounterFlip()" in strat_src and "ConsumeFakeFlipRecovery(" in strat_src
     assert "IndicatorRelease(lEmaH)" in wave_src and "lPendBars > 4" in wave_src

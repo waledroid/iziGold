@@ -490,8 +490,9 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "peakFibExt >= 2.00 && fibRetracePct >= 0.382" in exit_ride
     assert "peakFibExt >= 1.272 && fibRetracePct >= 0.382" in exit_ride
 
-    # 4. Option D Unified S/R Wall Exit (H1+H4 armed by default in iziwave_core, M15 OFF; handled in ExitRideModule)
+    # 4. Option D Unified S/R Wall Exit (H4-only armed by default in iziwave_core, H1/M15 OFF; handled in ExitRideModule)
     assert "stage6_exit_ride.sr_wall_watcher=1" in reg_mgr
+    assert "stage6_exit_ride.sr_wall_watcher.h4_only=1" in reg_mgr
     assert "struct SSrWallWatchCfg" in exit_ride
     assert "static bool EvaluateUnifiedSrWallExit(" in exit_ride
     assert "EvaluateM15ExtendedWallExit" not in exit_ride

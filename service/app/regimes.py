@@ -42,7 +42,7 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
             "Single unified regime (Option D): clean 0.03 flip entries, "
             "ADX>=20 NO-SL Fib pyramids (0.04+0.03), fast adds-only quick-bank "
             "at 100% Fib/+0.65 ATR or +0.85 ATR keeping original Fib SL untouched, "
-            "H1/H4 S/R wall rejection exits (M15 off) arming Stage 4 breakout re-entry, "
+            "H4-only S/R wall rejection exits (H1/M15 off) arming Stage 4 breakout re-entry, "
             "and closed-bar 38.2% giveback (>=200% Fib) or HalfTrend flip exits."
         ),
         "overrides": {
@@ -55,7 +55,7 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
             "stage6_exit_ride": True,
             "stage6_exit_ride.sr_wall_watcher": True,
             "stage6_exit_ride.sr_wall_watcher.adds_only": False,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
+            "stage6_exit_ride.sr_wall_watcher.h4_only": True,
             "stage6_exit_ride.sr_wall_watcher.m15_extended": False,
             "stage6_exit_ride.banker_harvest": True,
             "stage6_exit_ride.half_atr_breakeven": False,

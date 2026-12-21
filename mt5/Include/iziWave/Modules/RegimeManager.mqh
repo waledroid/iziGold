@@ -67,7 +67,7 @@ private:
          "stage5_pyramid_adds.sr_pyramid_guard=1,stage5_pyramid_adds.add1=1,"
          "stage5_pyramid_adds.add2=1,stage5_pyramid_adds.internal_sl_ladder=0,"
          "stage6_exit_ride=1,stage6_exit_ride.sr_wall_watcher=1,"
-         "stage6_exit_ride.sr_wall_watcher.adds_only=0,stage6_exit_ride.sr_wall_watcher.h4_only=0,"
+         "stage6_exit_ride.sr_wall_watcher.adds_only=0,stage6_exit_ride.sr_wall_watcher.h4_only=1,"
          "stage6_exit_ride.sr_wall_watcher.m15_extended=0,stage6_exit_ride.banker_harvest=1,"
          "stage6_exit_ride.half_atr_breakeven=0,stage6_exit_ride.trend_trail=0,"
          "stage6_exit_ride.trend_trail.bar_close_only=1,stage6_exit_ride.trend_trail.wide_1_5_atr=0,"

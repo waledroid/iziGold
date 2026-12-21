@@ -95,6 +95,7 @@ def halftrend(
     min_high_price = 0.0
     pending_flip = False
     pending_bars = 0
+    pending_touched_ema = False
 
     for p in range(p_start, n):
         window = candles[p - amplitude + 1: p + 1]
@@ -105,6 +106,9 @@ def halftrend(
         highma = sum(highs) / amplitude
         lowma = sum(lows) / amplitude
 
+        bar_open = getattr(candles[p], "o", candles[p].c)
+        bar_high = candles[p].h
+        bar_low = candles[p].l
         close = candles[p].c
         prev_low = candles[p - 1].l
         prev_high = candles[p - 1].h
@@ -130,18 +134,33 @@ def halftrend(
                 max_low_price = low_price
 
         if ema_vals is not None and raw_trend != eff_trend:
-            pending_bars = (pending_bars + 1) if pending_flip else 1
             ev = ema_vals[p]
-            crossed = (ev is None) or (raw_trend == 0 and close >= ev) or (raw_trend == 1 and close <= ev)
-            if crossed or pending_bars > ema_gate_max_bars:
+            full_body_cross = (ev is None) or (
+                (raw_trend == 0 and bar_open > ev and close > ev)
+                or (raw_trend == 1 and bar_open < ev and close < ev)
+            )
+            bar_touched_ema = (ev is not None) and (
+                (raw_trend == 0 and bar_high >= ev)
+                or (raw_trend == 1 and bar_low <= ev)
+            )
+            if not pending_flip:
+                pending_bars = 1
+                pending_touched_ema = bar_touched_ema
+            else:
+                pending_bars += 1
+                if bar_touched_ema:
+                    pending_touched_ema = True
+            if full_body_cross or (pending_bars > ema_gate_max_bars and not pending_touched_ema):
                 eff_trend = raw_trend
                 pending_flip = False
                 pending_bars = 0
+                pending_touched_ema = False
             else:
                 pending_flip = True
         else:
             pending_flip = False
             pending_bars = 0
+            pending_touched_ema = False
             if ema_vals is None:
                 eff_trend = raw_trend
 

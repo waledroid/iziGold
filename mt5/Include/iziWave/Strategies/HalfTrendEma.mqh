@@ -39,6 +39,7 @@ private:
    int      m_emaGateMaxBars;
    bool     m_pendingFlip;
    int      m_pendingBars;
+   bool     m_pendingTouchedEma;
    datetime m_fakeFlipRecoveredBar;
    bool     m_fakeFlipRecoveryConsumed;
    double   m_maxLowPrice;
@@ -230,14 +231,14 @@ private:
       prevVal = buf[0];
      }
 
-   // Unified HalfTrend step: advances raw HalfTrend AND applies the built-in EMA50 +
-   // max-bars safety cap + continuous-wave gate directly into effTrend.
+   // Unified HalfTrend step: advances raw HalfTrend AND applies the built-in Full-Body EMA50 +
+   // no-EMA-touch 4-bar safety cap + continuous-wave gate directly into effTrend.
    void StepHalfTrendBar(double highPrice, double lowPrice, double highma, double lowma,
-                         double close, double prevLow, double prevHigh,
-                         double emaVal, bool haveEma,
+                         double openPx, double barHigh, double barLow, double close,
+                         double prevLow, double prevHigh, double emaVal, bool haveEma,
                          int &rawTrend, int &effTrend, int &nextTrend,
                          double &maxLow, double &minHigh,
-                         bool &pendFlip, int &pendBars,
+                         bool &pendFlip, int &pendBars, bool &pendTouchedEma,
                          bool &outSeeded, bool &outConfirmed, bool &outCrossedEma,
                          int &outConfBars, bool &outBypassed)
      {
@@ -245,7 +246,7 @@ private:
       if(rawTrend < 0)
         {
          rawTrend = 0; effTrend = 0; nextTrend = 0;
-         pendFlip = false; pendBars = 0;
+         pendFlip = false; pendBars = 0; pendTouchedEma = false;
          maxLow = prevLow; minHigh = prevHigh;
          outSeeded = true;
         }
@@ -264,15 +265,26 @@ private:
 
       if(m_emaGateEnabled && rawTrend != effTrend)
         {
-         pendBars = pendFlip ? (pendBars + 1) : 1;
-         bool crossedEma = (!haveEma) || (rawTrend == 0 && close >= emaVal) || (rawTrend == 1 && close <= emaVal);
-         if(crossedEma || pendBars > m_emaGateMaxBars)
+         bool fullBodyCross = (!haveEma) ||
+                              (rawTrend == 0 && openPx > emaVal && close > emaVal) ||
+                              (rawTrend == 1 && openPx < emaVal && close < emaVal);
+         bool barTouchedEma = haveEma &&
+                              ((rawTrend == 0 && barHigh >= emaVal) ||
+                               (rawTrend == 1 && barLow  <= emaVal));
+         if(!pendFlip)
+           { pendBars = 1; pendTouchedEma = barTouchedEma; }
+         else
+           { pendBars++; if(barTouchedEma) pendTouchedEma = true; }
+
+         bool deepCapOk = (pendBars > m_emaGateMaxBars && !pendTouchedEma);
+         if(fullBodyCross || deepCapOk)
            {
             if(pendFlip)
-              { outConfirmed = true; outCrossedEma = crossedEma; outConfBars = pendBars; }
+              { outConfirmed = true; outCrossedEma = fullBodyCross; outConfBars = pendBars; }
             effTrend = rawTrend;
             pendFlip = false;
             pendBars = 0;
+            pendTouchedEma = false;
            }
          else
             pendFlip = true;
@@ -283,6 +295,7 @@ private:
             outBypassed = true;
          pendFlip = false;
          pendBars = 0;
+         pendTouchedEma = false;
          if(!m_emaGateEnabled) effTrend = rawTrend;
         }
      }
@@ -465,6 +478,9 @@ private:
       for(int i = 0; i < m_amplitude; i++) { highma += hi[i]; lowma += lo[i]; }
       highma /= m_amplitude;
       lowma  /= m_amplitude;
+      double barOpen  = iOpen(_Symbol, m_tf, shift);
+      double barHigh  = iHigh(_Symbol, m_tf, shift);
+      double barLow   = iLow(_Symbol, m_tf, shift);
       double close    = cl[0];
       double prevLow  = iLow(_Symbol, m_tf, shift + 1);
       double prevHigh = iHigh(_Symbol, m_tf, shift + 1);
@@ -474,9 +490,9 @@ private:
       int  prevTrend = (m_rawTrend < 0) ? 0 : m_trend;
       bool seeded = false, confirmed = false, crossedEma = false, bypassed = false;
       int  confBars = 0;
-      StepHalfTrendBar(highPrice, lowPrice, highma, lowma, close, prevLow, prevHigh,
-                       emaVal, haveEma, m_rawTrend, m_trend, m_nextTrend,
-                       m_maxLowPrice, m_minHighPrice, m_pendingFlip, m_pendingBars,
+      StepHalfTrendBar(highPrice, lowPrice, highma, lowma, barOpen, barHigh, barLow, close,
+                       prevLow, prevHigh, emaVal, haveEma, m_rawTrend, m_trend, m_nextTrend,
+                       m_maxLowPrice, m_minHighPrice, m_pendingFlip, m_pendingBars, m_pendingTouchedEma,
                        seeded, confirmed, crossedEma, confBars, bypassed);
       if(seeded)
         {
@@ -487,11 +503,12 @@ private:
       if(confirmed && shift == 1)
          PrintFormat("%s: ✅ Pending %s probe CONFIRMED (%s, bars=%d)",
                      m_id, (m_trend == 0 ? "BUY" : "SELL"),
-                     crossedEma ? "EMA cross" : "4-bar safety cap", confBars);
+                     crossedEma ? "full-body EMA50" : "deep 4-bar cap", confBars);
       if(m_pendingFlip && shift == 1)
-         PrintFormat("%s: 🟡 Fake %s flip parked as PROBE (%d/%d) — staying in continuous %s wave (close=%.2f vs EMA%d=%.2f)",
-                     m_id, (m_rawTrend == 0 ? "BUY" : "SELL"), m_pendingBars, m_emaGateMaxBars,
-                     (m_trend == 0 ? "BUY" : "SELL"), close, m_emaLen, emaVal);
+         PrintFormat("%s: 🟡 Fake %s flip parked as PROBE (%s) — staying in continuous %s wave (open=%.2f close=%.2f vs EMA%d=%.2f)",
+                     m_id, (m_rawTrend == 0 ? "BUY" : "SELL"),
+                     m_pendingTouchedEma ? "EMA-WAIT" : StringFormat("%d/%d", m_pendingBars, m_emaGateMaxBars),
+                     (m_trend == 0 ? "BUY" : "SELL"), barOpen, close, m_emaLen, emaVal);
       if(bypassed)
         {
          m_fakeFlipRecoveredBar = iTime(_Symbol, m_tf, shift);
@@ -501,8 +518,6 @@ private:
                         m_id, (m_trend == 0 ? "BUY" : "SELL"));
         }
 
-      double barLow  = iLow(_Symbol, m_tf, shift);
-      double barHigh = iHigh(_Symbol, m_tf, shift);
       if(m_trend != prevTrend)
         {
          ProcessFlipBar(shift, close, barLow, barHigh);
@@ -577,7 +592,7 @@ public:
         m_confirmClearAtr(confirmClearAtr),
         m_warmupBars(600), m_stopBufferAtr(stopBufferAtr), m_trend(-1), m_rawTrend(-1), m_nextTrend(0),
         m_emaGateEnabled(true), m_emaGateMaxBars(4), m_pendingFlip(false), m_pendingBars(0),
-        m_fakeFlipRecoveredBar(0), m_fakeFlipRecoveryConsumed(true),
+        m_pendingTouchedEma(false), m_fakeFlipRecoveredBar(0), m_fakeFlipRecoveryConsumed(true),
         m_maxLowPrice(0), m_minHighPrice(0), m_extreme(0),
         m_consecAbove(0), m_consecBelow(0), m_barsSinceFlip(0), m_signalDead(false), m_fired(false), m_lastProcessed(0),
         m_catchupEnabled(catchupEnabled), m_catchupMaxAge(catchupMaxAgeBars),
@@ -1009,6 +1024,8 @@ public:
      {
       if(!m_pendingFlip) return "";
       string pdir = (m_rawTrend == 0) ? "BUY" : "SELL";
+      if(m_pendingTouchedEma)
+         return StringFormat("PROBE %s EMA-WAIT", pdir);
       return StringFormat("PROBE %s %d/%d", pdir, m_pendingBars, m_emaGateMaxBars);
      }
    virtual bool   ConsumeFakeFlipRecovery(ENUM_SIGNAL &outDir) override
@@ -1227,7 +1244,7 @@ public:
       int maxGapSec = PeriodSeconds(m_tf) * 4;
 
       int      lTrend = -1, lRawTrend = -1, lNextTrend = 0, lPendBars = 0;
-      bool     lPendFlip = false;
+      bool     lPendFlip = false, lPendTouched = false;
       double   lMaxLow = 0.0, lMinHigh = 0.0;
       datetime lPrevBar = 0;
       double   lPrevHt = 0.0, lPrevRawHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma200 = 0.0;
@@ -1245,6 +1262,9 @@ public:
          for(int i = 0; i < m_amplitude; i++) { highma += hi[i]; lowma += lo[i]; }
          highma /= m_amplitude;
          lowma  /= m_amplitude;
+         double barOpen  = iOpen(_Symbol, m_tf, s);
+         double barHigh  = iHigh(_Symbol, m_tf, s);
+         double barLow   = iLow(_Symbol, m_tf, s);
          double close    = cl[0];
          double prevLow  = iLow(_Symbol, m_tf, s + 1);
          double prevHigh = iHigh(_Symbol, m_tf, s + 1);
@@ -1252,9 +1272,9 @@ public:
 
          bool lSeeded = false, lConf = false, lCrossed = false, lBypassed = false;
          int  lConfBars = 0;
-         StepHalfTrendBar(highPrice, lowPrice, highma, lowma, close, prevLow, prevHigh,
-                          emaVal, (emaVal > 0.0), lRawTrend, lTrend, lNextTrend,
-                          lMaxLow, lMinHigh, lPendFlip, lPendBars,
+         StepHalfTrendBar(highPrice, lowPrice, highma, lowma, barOpen, barHigh, barLow, close,
+                          prevLow, prevHigh, emaVal, (emaVal > 0.0), lRawTrend, lTrend, lNextTrend,
+                          lMaxLow, lMinHigh, lPendFlip, lPendBars, lPendTouched,
                           lSeeded, lConf, lCrossed, lConfBars, lBypassed);
 
          datetime bt = iTime(_Symbol, m_tf, s);

@@ -175,7 +175,7 @@ private:
         }
 
       int    lTrend = -1, lRawTrend = -1, lNext = 0, lPendBars = 0;
-      bool   lPendFlip = false;
+      bool   lPendFlip = false, lPendTouched = false;
       double lMaxLow = 0.0, lMinHigh = 0.0;
       int    lEmaH = iMA(_Symbol, tf, 50, 0, MODE_EMA, PRICE_CLOSE);
 
@@ -203,6 +203,7 @@ private:
          highma /= effAmp;
          lowma  /= effAmp;
 
+         double   barO     = iOpen(_Symbol, tf, s);
          double   close    = cl[0];
          double   barH     = iHigh(_Symbol, tf, s);
          double   barL     = iLow(_Symbol, tf, s);
@@ -213,7 +214,7 @@ private:
          if(lRawTrend < 0)
            {
             lRawTrend = 0; lTrend = 0; lNext = 0;
-            lPendFlip = false; lPendBars = 0;
+            lPendFlip = false; lPendBars = 0; lPendTouched = false;
             lMaxLow = prevLow; lMinHigh = prevHigh;
             inWave    = true;
             curWDir   = SIGNAL_BUY;
@@ -241,21 +242,29 @@ private:
 
          if(lRawTrend != lTrend)
            {
-            lPendBars = lPendFlip ? (lPendBars + 1) : 1;
             double emaBuf[];
             double e50 = (lEmaH != INVALID_HANDLE && CopyBuffer(lEmaH, 0, s, 1, emaBuf) == 1 && emaBuf[0] > 0.0 && emaBuf[0] != EMPTY_VALUE)
                          ? emaBuf[0] : 0.0;
-            bool crossed = (e50 <= 0.0) || (lRawTrend == 0 && close >= e50) || (lRawTrend == 1 && close <= e50);
-            if(crossed || lPendBars > 4)
+            bool fullBodyCross = (e50 <= 0.0) ||
+                                 (lRawTrend == 0 && barO > e50 && close > e50) ||
+                                 (lRawTrend == 1 && barO < e50 && close < e50);
+            bool barTouchedEma = (e50 > 0.0) &&
+                                 ((lRawTrend == 0 && barH >= e50) ||
+                                  (lRawTrend == 1 && barL <= e50));
+            if(!lPendFlip)
+              { lPendBars = 1; lPendTouched = barTouchedEma; }
+            else
+              { lPendBars++; if(barTouchedEma) lPendTouched = true; }
+            if(fullBodyCross || (lPendBars > 4 && !lPendTouched))
               {
-               lTrend = lRawTrend; lPendFlip = false; lPendBars = 0;
+               lTrend = lRawTrend; lPendFlip = false; lPendBars = 0; lPendTouched = false;
               }
             else
                lPendFlip = true;
            }
          else
            {
-            lPendFlip = false; lPendBars = 0;
+            lPendFlip = false; lPendBars = 0; lPendTouched = false;
            }
 
          if(lTrend != prevT && inWave)

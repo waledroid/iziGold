@@ -13,7 +13,7 @@
   "regimes": {
     "iziwave_core": {
       "label": "iziWave Core (Unified Fib + NO-SL Pyramids + Fearless Runner)",
-      "description": "Single unified regime (Option D): clean 0.03 flip entries, ADX>=20 NO-SL Fib pyramids (0.04+0.03), fast adds-only quick-bank at 100% Fib/+0.65 ATR or +0.85 ATR keeping original Fib SL untouched, H1/H4 S/R wall rejection exits (M15 off) arming Stage 4 breakout re-entry, and closed-bar 38.2% giveback (>=200% Fib) or HalfTrend flip exits.",
+      "description": "Single unified regime (Option D): clean 0.03 flip entries, ADX>=20 NO-SL Fib pyramids (0.04+0.03), fast adds-only quick-bank at 100% Fib/+0.65 ATR or +0.85 ATR keeping original Fib SL untouched, H4-only S/R wall rejection exits (H1/M15 off) arming Stage 4 breakout re-entry, and closed-bar 38.2% giveback (>=200% Fib) or HalfTrend flip exits.",
       "overrides": {
         "stage5_pyramid_adds": true,
         "stage5_pyramid_adds.ema55_gate": true,
@@ -24,7 +24,7 @@
         "stage6_exit_ride": true,
         "stage6_exit_ride.sr_wall_watcher": true,
         "stage6_exit_ride.sr_wall_watcher.adds_only": false,
-        "stage6_exit_ride.sr_wall_watcher.h4_only": false,
+        "stage6_exit_ride.sr_wall_watcher.h4_only": true,
         "stage6_exit_ride.sr_wall_watcher.m15_extended": false,
         "stage6_exit_ride.banker_harvest": true,
         "stage6_exit_ride.half_atr_breakeven": false,
