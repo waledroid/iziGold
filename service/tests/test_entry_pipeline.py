@@ -616,7 +616,8 @@ def test_ema50_4bar_continuous_wave_gate():
     ov_src = (ROOT / "service" / "app" / "overlays.py").read_text(encoding="utf-8")
 
     assert "m_emaGateEnabled(true), m_emaGateMaxBars(4)" in ht_src
-    assert "m_pendingBars > m_emaGateMaxBars" in ht_src
+    assert "StepHalfTrendBar(" in ht_src and "pendBars > m_emaGateMaxBars" in ht_src
+    assert '"xau_ht_raw_"' in ht_src and "ShowEma34" not in ea_src
     assert "PendingCounterFlip()" in strat_src and "ConsumeFakeFlipRecovery(" in strat_src
     assert "IndicatorRelease(lEmaH)" in wave_src and "lPendBars > 4" in wave_src
     assert "bool pendingCounterFlip = false" in pyr_src

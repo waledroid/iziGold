@@ -149,7 +149,6 @@ input bool            ShowChartGrid          = false;
 input bool            ShowWindowLines        = true;
 input bool            ShowEma9               = false;
 input bool            ShowEma21              = true;
-input bool            ShowEma34              = false;
 input bool            ShowRsiPanel           = false;
 input bool            ShowMacdPanel          = false;
 
@@ -592,7 +591,7 @@ int OnInit()
                           HtfChopOnly, Btc5HtfChopBars, Btc5HtfChopEffMax, Ema200Confirm);
       laneBtc5.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneBtc5.SetSrConfirm(SrEnforceEntry);
-      laneBtc5.SetShowContextEmas(ShowEma9, ShowEma21, ShowEma34);
+      laneBtc5.SetShowContextEmas(ShowEma9, ShowEma21);
       laneBtc5.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
       g_registry.Register(laneBtc5);
 
@@ -603,7 +602,7 @@ int OnInit()
                           Btc15ConfirmClearATR, M15RsiConfirm, true, M15EnableAdds, true);
       laneBtc15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneBtc15.SetSrConfirm(SrEnforceEntry);
-      laneBtc15.SetShowContextEmas(ShowEma9, ShowEma21, ShowEma34);
+      laneBtc15.SetShowContextEmas(ShowEma9, ShowEma21);
       laneBtc15.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
       g_registry.Register(laneBtc15);
      }
@@ -616,7 +615,7 @@ int OnInit()
                           HtfChopOnly, HtfChopBars, HtfChopEffMax, Ema200Confirm);
       laneM5.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneM5.SetSrConfirm(SrEnforceEntry);
-      laneM5.SetShowContextEmas(ShowEma9, ShowEma21, ShowEma34);
+      laneM5.SetShowContextEmas(ShowEma9, ShowEma21);
       laneM5.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
       g_registry.Register(laneM5);
 
@@ -627,7 +626,7 @@ int OnInit()
                           M15ConfirmClearATR, M15RsiConfirm, true, M15EnableAdds, true);
       laneM15.SetSrZones(&g_srZones, SrTiers, SrRoomAtr);
       laneM15.SetSrConfirm(SrEnforceEntry);
-      laneM15.SetShowContextEmas(ShowEma9, ShowEma21, ShowEma34);
+      laneM15.SetShowContextEmas(ShowEma9, ShowEma21);
       laneM15.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
       g_registry.Register(laneM15);
      }
