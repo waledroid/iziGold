@@ -620,13 +620,15 @@ def test_ema50_4bar_continuous_wave_gate():
     assert "StepHalfTrendBar(" in ht_src and "pendBars > m_emaGateMaxBars && !pendTouchedEma" in ht_src
     assert "ComputeDirectEmaSeries(" in ht_src and "if(s > 250) continue;" in ht_src
     assert "openPx > emaVal && close > emaVal" in ht_src and "lPendTouched" in wave_src
-    assert '"xau_ht_raw_"' in ht_src and "ShowEma34" not in ea_src
+    assert 'DrawSeg("xau_ht_raw_"' not in ht_src and 'ObjectsDeleteAll(0, "xau_ht_raw_");' in ht_src and "ShowEma34" not in ea_src
     assert "PendingCounterFlip()" in strat_src and "ConsumeFakeFlipRecovery(" in strat_src
     assert "IndicatorRelease(lEmaH)" in wave_src and "lPendBars > 4" in wave_src
     assert "bool pendingCounterFlip = false" in pyr_src
     assert "TryFakeFlipRecoveryEntry(" in dec_src
     assert "pending counter-flip probe" in ea_src and "CloseAddsOnly(" in ea_src
-    assert "ema_gate_period=ema_len, ema_gate_max_bars=4" in ov_src
+    assert ov_src.count("ema_gate_period=ema_len, ema_gate_max_bars=4") == 3
+    prev_src = (ROOT / "service" / "app" / "preview.py").read_text(encoding="utf-8")
+    assert "ema_gate_period=ema_len, ema_gate_max_bars=4" in prev_src
 
 
 def test_runner_momentum_booster_ema21_adx22():

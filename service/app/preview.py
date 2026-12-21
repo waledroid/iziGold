@@ -86,7 +86,7 @@ def build_preview(candles, strategy_id: str = "iziGold15",
         if len(candles) < max(amplitude + 2, ema_len + 1):
             return None
 
-        ht = halftrend(candles, amplitude=amplitude)
+        ht = halftrend(candles, amplitude=amplitude, ema_gate_period=ema_len, ema_gate_max_bars=4)
         last_ht = ht[-1]
         if last_ht is None:
             return None

@@ -179,7 +179,6 @@ private:
 
    datetime m_prevPaintBar;
    double   m_prevHt;
-   double   m_prevRawHt;
    double   m_prevEma;
    double   m_prevEma9;
    double   m_prevEma21;
@@ -358,17 +357,11 @@ private:
         {
          m_prevPaintBar = 0;
          m_prevHt = 0;
-         m_prevRawHt = 0;
          m_prevEma = 0;
          m_prevEma9 = 0;
          m_prevEma21 = 0;
          m_prevEma200 = 0;
         }
-
-      // Draw Old HalfTrend BELOW (back=true, dashed Green/Pink), then New HalfTrend ABOVE (back=false, solid Blue/Red)
-      double rawHt = (m_rawTrend == 0) ? m_maxLowPrice : m_minHighPrice;
-      color rawHtClr = (m_rawTrend == 0) ? C'74,222,128' : C'244,114,182';
-      DrawSeg("xau_ht_raw_", m_prevPaintBar, m_prevRawHt, bt, rawHt, rawHtClr, 1, STYLE_DASH, true);
 
       double ht = (m_effHt > 0.0) ? m_effHt : ((m_trend == 0) ? m_maxLowPrice : m_minHighPrice);
       // Colours are pinned to config/chart_spec.json (single source of truth
@@ -383,7 +376,7 @@ private:
       if(m_showEma21)
          PaintContextEma(m_ema21Handle,  "xau_ema21_",  C'61,141,161',  shift, bt, m_prevEma21,  STYLE_SOLID, 1);
       PaintContextEma(m_ema200Handle, "xau_ema200_", C'167,139,250', shift, bt, m_prevEma200, STYLE_SOLID, 1);
-      m_prevPaintBar = bt; m_prevHt = ht; m_prevRawHt = rawHt;
+      m_prevPaintBar = bt; m_prevHt = ht;
       if(emaVal > 0) m_prevEma = emaVal;
      }
 
@@ -660,7 +653,7 @@ public:
         m_pastDirCount(0), m_flipMid(0.0),
         m_mandatoryFlipExit(false), m_probationLots(0.0), m_adxHandle(INVALID_HANDLE),
         m_showEma9(false), m_showEma21(true), m_didInitialRepaint(false),
-        m_prevPaintBar(0), m_prevHt(0), m_prevRawHt(0), m_prevEma(0),
+        m_prevPaintBar(0), m_prevHt(0), m_prevEma(0),
         m_prevEma9(0), m_prevEma21(0), m_prevEma200(0),
         m_plSrWaveGuard(true), m_plSrStopIntact(true), m_plSrClear(true),
         m_plReCap(true), m_plReCooldown(true), m_plReEma55Hold(true), m_plReDirEma21(true),
@@ -1160,7 +1153,7 @@ public:
         {
          int avail = Bars(_Symbol, m_tf) - m_amplitude - 2;
          int from = MathMin(m_warmupBars, MathMax(avail, 1));
-         m_prevPaintBar = 0; m_prevHt = 0; m_prevRawHt = 0; m_prevEma = 0;
+         m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
          m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
          double warmEma[];
          bool haveWarmEma = ComputeDirectEmaSeries(from, warmEma);
@@ -1295,7 +1288,7 @@ public:
       bool     lPendFlip = false, lPendTouched = false;
       double   lMaxLow = 0.0, lMinHigh = 0.0, lEffHt = 0.0;
       datetime lPrevBar = 0;
-      double   lPrevHt = 0.0, lPrevRawHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma200 = 0.0;
+      double   lPrevHt = 0.0, lPrevEma = 0.0, lPrevEma9 = 0.0, lPrevEma21 = 0.0, lPrevEma200 = 0.0;
 
       double emaSeries[];
       bool   haveEmaSeries = ComputeDirectEmaSeries(from, emaSeries);
@@ -1336,13 +1329,9 @@ public:
          if(s > 250) continue;
          if(lPrevBar != 0 && (lPrevBar >= bt || (bt - lPrevBar) > maxGapSec))
            {
-            lPrevBar = 0; lPrevHt = 0.0; lPrevRawHt = 0.0; lPrevEma = 0.0;
+            lPrevBar = 0; lPrevHt = 0.0; lPrevEma = 0.0;
             lPrevEma9 = 0.0; lPrevEma21 = 0.0; lPrevEma200 = 0.0;
            }
-
-         double rawHt = (lRawTrend == 0) ? lMaxLow : lMinHigh;
-         color rawHtClr = (lRawTrend == 0) ? C'74,222,128' : C'244,114,182';
-         DrawSeg("xau_ht_raw_", lPrevBar, lPrevRawHt, bt, rawHt, rawHtClr, 1, STYLE_DASH, true);
 
          double ht = (lEffHt > 0.0) ? lEffHt : ((lTrend == 0) ? lMaxLow : lMinHigh);
          color htClr = (lTrend == 0) ? C'30,144,255' : C'255,69,0';
@@ -1370,14 +1359,12 @@ public:
 
          lPrevBar   = bt;
          lPrevHt    = ht;
-         lPrevRawHt = rawHt;
          if(emaVal > 0.0) lPrevEma = emaVal;
         }
 
       // Sync paint chain anchor to the latest painted closed bar so live PaintBar() continues seamlessly
       m_prevPaintBar = lPrevBar;
       m_prevHt       = lPrevHt;
-      m_prevRawHt    = lPrevRawHt;
       m_prevEma      = lPrevEma;
       m_prevEma9     = lPrevEma9;
       m_prevEma21    = lPrevEma21;
@@ -1394,12 +1381,10 @@ public:
       datetime checkBar = (m_lastProcessed > 0) ? m_lastProcessed : iTime(_Symbol, m_tf, 1);
       if(checkBar <= 0) return;
       string htName    = "xau_ht_"     + (string)(long)checkBar;
-      string rawHtName = "xau_ht_raw_" + (string)(long)checkBar;
       string emaName   = "xau_ema_"    + (string)(long)checkBar;
       bool hasRecentHt    = (ObjectFind(0, htName) >= 0);
-      bool hasRecentRawHt = (ObjectFind(0, rawHtName) >= 0);
       bool hasRecentEma   = (ObjectFind(0, emaName) >= 0);
-      if(!m_didInitialRepaint || !hasRecentHt || !hasRecentRawHt || !hasRecentEma)
+      if(!m_didInitialRepaint || !hasRecentHt || !hasRecentEma)
         {
          RepaintHistory();
         }
@@ -1412,7 +1397,7 @@ public:
       CStrategy::EnablePaint(on);
       if(on)
         {
-         m_prevPaintBar = 0; m_prevHt = 0; m_prevRawHt = 0; m_prevEma = 0;
+         m_prevPaintBar = 0; m_prevHt = 0; m_prevEma = 0;
          m_prevEma9 = 0; m_prevEma21 = 0; m_prevEma200 = 0;
          RepaintHistory();
         }

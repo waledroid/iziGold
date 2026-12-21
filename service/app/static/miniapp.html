@@ -3281,6 +3281,11 @@ body {
       if (ema55Series && s.ema_trade && s.ema_trade.color) {
         ema55Series.applyOptions({ color: s.ema_trade.color, lineWidth: s.ema_trade.width || 2 });
       }
+      if (s.halftrend && s.halftrend.up && s.halftrend.down) {
+        HT_UP_COLOR = s.halftrend.up;
+        HT_DOWN_COLOR = s.halftrend.down;
+        if (htSeries) htSeries.applyOptions({ color: HT_UP_COLOR, lineWidth: s.halftrend.width || 2 });
+      }
     } catch (e) {}
   }
 
