@@ -114,9 +114,11 @@ def halftrend(
         prev_low = candles[p - 1].l
         prev_high = candles[p - 1].h
 
+        prev_eff_trend = eff_trend
         if raw_trend < 0:  # seed on the very first processed bar
             raw_trend = 0
             eff_trend = 0
+            prev_eff_trend = 0
             next_trend = 0
             max_low_price = prev_low
             min_high_price = prev_high
@@ -166,12 +168,14 @@ def halftrend(
             if ema_vals is None:
                 eff_trend = raw_trend
 
-        if eff_trend == raw_trend:
+        if ema_vals is None:
             eff_ht = max_low_price if eff_trend == 0 else min_high_price
-        elif eff_trend == 1:
-            eff_ht = max(eff_ht, high_price) if eff_ht > 0.0 else max(min_high_price, high_price)
+        elif eff_trend != prev_eff_trend:
+            eff_ht = low_price if eff_trend == 0 else high_price
+        elif eff_trend == 0:
+            eff_ht = max(eff_ht, low_price) if eff_ht > 0.0 else low_price
         else:
-            eff_ht = min(eff_ht, low_price) if eff_ht > 0.0 else min(max_low_price, low_price)
+            eff_ht = min(eff_ht, high_price) if eff_ht > 0.0 else high_price
         out[p] = (eff_ht, eff_trend)
 
     return out

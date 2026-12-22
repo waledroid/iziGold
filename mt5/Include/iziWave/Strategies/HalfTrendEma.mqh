@@ -279,9 +279,10 @@ private:
                          int &outConfBars, bool &outBypassed)
      {
       outSeeded = false; outConfirmed = false; outCrossedEma = false; outConfBars = 0; outBypassed = false;
+      int prevEffTrend = effTrend;
       if(rawTrend < 0)
         {
-         rawTrend = 0; effTrend = 0; nextTrend = 0;
+         rawTrend = 0; effTrend = 0; prevEffTrend = 0; nextTrend = 0;
          pendFlip = false; pendBars = 0; pendTouchedEma = false;
          maxLow = prevLow; minHigh = prevHigh;
          effHt = maxLow;
@@ -336,13 +337,17 @@ private:
          if(!m_emaGateEnabled) effTrend = rawTrend;
         }
 
-      // Keep new HalfTrend line hugging cleanly above red-wave bounces / below blue-wave dips
-      if(effTrend == rawTrend)
+      // Draw the new HalfTrend strictly like the original HalfTrend staircase:
+      //   - On confirmed flip: BLUE resets to lowPrice (below candles), RED to highPrice (above candles).
+      //   - Within a wave (normal, WAIT, or bypassed): BLUE only steps UP/flat, RED only steps DOWN/flat.
+      if(!m_emaGateEnabled)
          effHt = (effTrend == 0) ? maxLow : minHigh;
-      else if(effTrend == 1)
-         effHt = (effHt > 0.0) ? MathMax(effHt, highPrice) : MathMax(minHigh, highPrice);
+      else if(effTrend != prevEffTrend)
+         effHt = (effTrend == 0) ? lowPrice : highPrice;
+      else if(effTrend == 0)
+         effHt = (effHt > 0.0) ? MathMax(effHt, lowPrice)  : lowPrice;
       else
-         effHt = (effHt > 0.0) ? MathMin(effHt, lowPrice)  : MathMin(maxLow, lowPrice);
+         effHt = (effHt > 0.0) ? MathMin(effHt, highPrice) : highPrice;
      }
 
    void PaintBar(int shift, double emaVal)

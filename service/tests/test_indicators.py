@@ -158,3 +158,25 @@ def test_halftrend_ema50_gate_and_4bar_cap():
     ]
     gated_wick = halftrend(wick_reject, amplitude=2, ema_gate_period=50, ema_gate_max_bars=4)
     assert all(x[1] == 1 for x in gated_wick[-5:] if x is not None), "EMA50 wick rejection must lock 4-bar cap"
+
+    # Case 5: Spike-free monotonic staircase invariant across all 4 gated series
+    for label, series, ht in (
+        ("fake_bounce", fake_bounce, gated_fb),
+        ("sustained", sustained, gated_cap),
+        ("spike", spike, gated_cross),
+        ("wick_reject", wick_reject, gated_wick),
+    ):
+        for i in range(1, len(ht)):
+            if ht[i] is None or ht[i - 1] is None:
+                continue
+            v_prev, t_prev = ht[i - 1]
+            v_cur, t_cur = ht[i]
+            if t_cur != t_prev:
+                if t_cur == 0:
+                    assert v_cur <= series[i].l + 1e-9, f"{label}[{i}] BLUE flip must start <= low"
+                else:
+                    assert v_cur >= series[i].h - 1e-9, f"{label}[{i}] RED flip must start >= high"
+            elif t_cur == 0:
+                assert v_cur >= v_prev - 1e-9, f"{label}[{i}] BLUE must never step down (spike)"
+            else:
+                assert v_cur <= v_prev + 1e-9, f"{label}[{i}] RED must never step up (spike)"
