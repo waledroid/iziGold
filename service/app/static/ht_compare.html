@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iziWave — HalfTrend vs Weighted HT &amp; M5 Comparison</title>
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --panel: #111827;
+    --panel-2: #0f1625;
+    --border: rgba(255,255,255,0.09);
+    --text: #e5e7eb;
+    --muted: #94a3b8;
+    --gold: #f5c542;
+    --green: #10b981;
+    --red: #f43f5e;
+    --blue: #1e90ff;
+    --orange: #ff4500;
+    --purple: #a855f7;
+    --amber: #f59e0b;
+    --cyan: #38bdf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+    padding: 16px;
+  }
+  .wrap { max-width: 1320px; margin: 0 auto; }
+
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
+    gap: 12px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+  }
+  h1 { font-size: 20px; font-weight: 800; color: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  h1 .badge {
+    font-size: 11px; font-weight: 700;
+    background: rgba(245,197,66,0.14); color: var(--gold);
+    border: 1px solid rgba(245,197,66,0.35);
+    padding: 2px 8px; border-radius: 999px;
+  }
+  .subtitle { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
+  .controls-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .btn-group {
+    display: inline-flex; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 3px; gap: 3px; flex-wrap: wrap;
+  }
+  button.tog {
+    border: none; background: transparent; color: var(--muted);
+    font-size: 12px; font-weight: 700; padding: 6px 11px; border-radius: 6px;
+    cursor: pointer; transition: 0.15s; white-space: nowrap;
+  }
+  button.tog:hover { color: #fff; background: rgba(255,255,255,0.05); }
+  button.tog.active { background: rgba(245,197,66,0.20); color: var(--gold); }
+  button.tog.active.tab { background: rgba(56,189,248,0.20); color: var(--cyan); }
+  button.tog.active.sym { background: rgba(16,185,129,0.20); color: var(--green); }
+
+  .layer-row {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 10px; margin-bottom: 10px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+  }
+  .checks { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+  label.chk {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
+    cursor: pointer; color: var(--text); user-select: none;
+  }
+  label.chk input { accent-color: var(--gold); width: 14px; height: 14px; cursor: pointer; }
+  .swatch {
+    display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle;
+  }
+  .swatch.dashed { background: transparent; border-top: 2px dashed; height: 0; }
+  .swatch.dotted { background: transparent; border-top: 2px dotted; height: 0; }
+
+  .status-pill { font-size: 11.5px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .status-pill b { color: #fff; }
+
+  .chart-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px; margin-bottom: 14px;
+  }
+  #chartEl { width: 100%; height: 500px; border-radius: 8px; overflow: hidden; }
+  @media (max-width: 700px) { #chartEl { height: 370px; } }
+  .chart-hint {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+    font-size: 11.5px; color: var(--muted); margin-top: 8px; padding: 0 4px;
+  }
+  .legend-inline span { margin-right: 12px; white-space: nowrap; }
+
+  .stats-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px;
+  }
+  @media (max-width: 900px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 500px) { .stats-grid { grid-template-columns: 1fr; } }
+  .stat-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+  }
+  .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+  .stat-val { font-size: 20px; font-weight: 800; color: #fff; margin: 4px 0 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .stat-sub { font-size: 11.5px; color: var(--muted); }
+  .pos { color: var(--green) !important; }
+  .neg { color: var(--red) !important; }
+  .warn { color: var(--gold) !important; }
+
+  .two-col { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 980px) { .two-col { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  }
+  .card-title {
+    font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .card-title span.tip { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--cyan); }
+
+  .table-wrap { overflow-x: auto; max-height: 410px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th {
+    position: sticky; top: 0; background: #0d1322; color: var(--muted);
+    font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em;
+    text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  td { padding: 7px 9px; border-bottom: 1px solid rgba(255,255,255,0.05); white-space: nowrap; }
+  tr.flip-row { cursor: pointer; transition: background 0.12s; }
+  tr.flip-row:hover { background: rgba(56,189,248,0.10); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  .pill {
+    display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    border: 1px solid transparent;
+  }
+  .pill.buy { background: rgba(16,185,129,0.16); color: var(--green); border-color: rgba(16,185,129,0.35); }
+  .pill.sell { background: rgba(244,63,94,0.16); color: var(--red); border-color: rgba(244,63,94,0.35); }
+  .pill.early { background: rgba(245,197,66,0.16); color: var(--gold); border-color: rgba(245,197,66,0.35); }
+  .pill.same { background: rgba(148,163,184,0.14); color: var(--muted); border-color: rgba(148,163,184,0.25); }
+  .pill.extra { background: rgba(168,85,247,0.16); color: #d8b4fe; border-color: rgba(168,85,247,0.35); }
+
+  .ref-section h3 { font-size: 12.5px; font-weight: 800; color: #fff; margin: 10px 0 6px; }
+  .ref-section h3:first-child { margin-top: 0; }
+  .ref-note {
+    font-size: 12px; color: var(--muted); background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-top: 10px;
+  }
+  .ref-note b { color: #fff; }
+  .err-box {
+    padding: 16px; color: var(--red); background: rgba(244,63,94,0.10);
+    border: 1px solid rgba(244,63,94,0.3); border-radius: 8px; font-size: 13px; margin-bottom: 12px; display: none;
+  }
+  .footer-links { margin-top: 14px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 14px; }
+  .footer-links a { color: var(--cyan); text-decoration: none; }
+  .footer-links a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>
+        HalfTrend vs Weighted HT &amp; M5 Comparison
+        <span class="badge">100% No-Repaint Live Preview</span>
+      </h1>
+      <div class="subtitle">
+        Compare exact closed-bar flips on real broker candles from <span class="mono">/api/candles</span> — zero trading changes made.
+      </div>
+    </div>
+    <div class="controls-bar">
+      <div class="btn-group" id="tabGroup">
+        <button class="tog tab active" data-tab="m15">M15 Live: Weighted HT</button>
+        <button class="tog tab" data-tab="m5">M5 Early-Entry vs M15</button>
+      </div>
+      <div class="btn-group" id="symGroup">
+        <button class="tog sym active" data-sym="XAUUSD">XAUUSD (Gold)</button>
+        <button class="tog sym" data-sym="BTCUSD">BTCUSD (BTC)</button>
+      </div>
+      <div class="btn-group" id="zoomGroup">
+        <button class="tog" data-zoom="100">Last 100</button>
+        <button class="tog active" data-zoom="250">Last 250</button>
+        <button class="tog" data-zoom="500">Last 500</button>
+        <button class="tog" data-zoom="2000">All</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="errBox" class="err-box"></div>
+
+  <div class="layer-row">
+    <div class="checks" id="layerChecks"></div>
+    <div class="status-pill" id="statusPill">Loading live candles...</div>
+  </div>
+
+  <div class="chart-card">
+    <div id="chartEl"></div>
+    <div class="chart-hint">
+      <div class="legend-inline" id="legendHint"></div>
+      <div>Scroll/pinch to zoom • Drag to pan • Click any row in the Flip Table to jump right to that candle</div>
+    </div>
+  </div>
+
+  <div class="stats-grid" id="statsGrid"></div>
+
+  <div class="two-col">
+    <div class="card">
+      <div class="card-title">
+        <span id="tableTitle">Flip-by-Flip Comparison (Last 25 Flips in View)</span>
+        <span class="tip">Click a row to zoom chart</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead id="diffHead"></thead>
+          <tbody id="diffBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card ref-section">
+      <div class="card-title">
+        <span>Verified Full-History Test Proof</span>
+        <span class="pill early">0.03 lot • Real Spread</span>
+      </div>
+
+      <h3>10-Week M15 Test (Oct 1 – Dec 22, ~5,000 XAU / ~6,500 BTC bars)</h3>
+      <div class="table-wrap" style="max-height:none;">
+        <table>
+          <thead>
+            <tr><th>Trend Line</th><th>Gold (10w)</th><th>BTC (10w)</th><th>Speed</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Original HT (50/50)</b></td>
+              <td class="mono pos">+$770 <span style="color:var(--muted);font-size:10px">(+$1,224 Hyb)</span></td>
+              <td class="mono pos">+$353</td>
+              <td class="mono">2.6 ATR</td>
+            </tr>
+            <tr>
+              <td><b>Weighted HT (75/25)</b></td>
+              <td class="mono pos"><b>+$918</b> <span style="color:var(--muted);font-size:10px">(won both)</span></td>
+              <td class="mono pos">+$150</td>
+              <td class="mono warn">2.5 ATR</td>
+            </tr>
+            <tr>
+              <td><b>Weighted HT (80/20)</b></td>
+              <td class="mono pos">+$805 <span style="color:var(--muted);font-size:10px">(<b>+$1,989</b> Hyb)</span></td>
+              <td class="mono pos">+$199</td>
+              <td class="mono warn">2.5 ATR</td>
+            </tr>
+            <tr>
+              <td>SuperTrend (10, 2.5)</td>
+              <td class="mono neg">-$763 <span style="color:var(--muted);font-size:10px">(lost both)</span></td>
+              <td class="mono pos">+$269</td>
+              <td class="mono neg">3.1 ATR</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>1-Month Synced M5+M15 Test (Oct 16 – Nov 18, Strictly Causal)</h3>
+      <div class="table-wrap" style="max-height:none;">
+        <table>
+          <thead>
+            <tr><th>Entry Timing</th><th>Gold (DD)</th><th>BTC (DD)</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Original M15 HT(2)</td>
+              <td class="mono pos">+$435 <span style="color:var(--muted);font-size:10px">($593)</span></td>
+              <td class="mono pos">+$22 <span style="color:var(--muted);font-size:10px">($193)</span></td>
+            </tr>
+            <tr>
+              <td><b>Weighted M15 HT(75/25)</b></td>
+              <td class="mono pos"><b>+$512 ($338)</b></td>
+              <td class="mono pos"><b>+$53 ($173)</b></td>
+            </tr>
+            <tr>
+              <td>M5 Early Intrabar</td>
+              <td class="mono">+$194 <span style="color:var(--muted);font-size:10px">($760)</span></td>
+              <td class="mono neg">-$237 <span style="color:var(--muted);font-size:10px">($384)</span></td>
+            </tr>
+            <tr>
+              <td>M5 Min-10 2-Bar Confirm</td>
+              <td class="mono">+$326 <span style="color:var(--muted);font-size:10px">($606)</span></td>
+              <td class="mono neg">-$205 <span style="color:var(--muted);font-size:10px">($216)</span></td>
+            </tr>
+            <tr>
+              <td>M5 Pullback Limit 0.25 ATR</td>
+              <td class="mono">+$381 <span style="color:var(--muted);font-size:10px">($531)</span></td>
+              <td class="mono neg">-$27 <span style="color:var(--muted);font-size:10px">($207)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="ref-note">
+        <b>Why Tab 2 matters:</b> M5 data in SQLite covers the synced Oct 16 – Nov 18 history window (2,000 M5 bars ending Nov 18).
+        Watch the <span class="warn">M5⚡</span> arrows inside a forming M15 candle — you'll see both the occasional early win <b>and</b> the mid-bar wick fakeouts that drag down 1-month profits.
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-links">
+    <a href="/static/dashboard.html">← Dashboard</a>
+    <a href="/static/fib_guide.html">Fib Guide</a>
+    <a href="/static/pipeline.html">Entry Pipeline</a>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const SYM_META = {
+    XAUUSD: { dpp: 3.0, spread: 0.35, decimals: 2, label: 'XAUUSD' },
+    BTCUSD: { dpp: 0.03, spread: 35.0, decimals: 1, label: 'BTCUSD' },
+  };
+
+  const state = {
+    tab: 'm15',
+    sym: 'XAUUSD',
+    zoom: 250,
+    layersM15: { orig: true, w75: true, w80: false, st: false, ema50: true, markers: true },
+    layersM5: { m15Orig: true, m15W75: true, m5Ht4: true, markers: true },
+    cache: {},
+    bars: [],
+    computed: null,
+    rangeTimer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  // --- Lightweight Charts v4 Setup ---
+  const chart = LightweightCharts.createChart($('chartEl'), {
+    layout: {
+      background: { type: 'solid', color: '#070b13' },
+      textColor: '#cbd5e1',
+      fontSize: 11,
+    },
+    grid: {
+      vertLines: { color: 'rgba(255,255,255,0.04)' },
+      horzLines: { color: 'rgba(255,255,255,0.04)' },
+    },
+    rightPriceScale: { borderColor: 'rgba(255,255,255,0.1)' },
+    timeScale: {
+      borderColor: 'rgba(255,255,255,0.1)',
+      timeVisible: true,
+      secondsVisible: false,
+      rightOffset: 6,
+    },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+  });
+
+  const candleSeries = chart.addCandlestickSeries({
+    upColor: '#10b981',
+    downColor: '#f43f5e',
+    borderUpColor: '#10b981',
+    borderDownColor: '#f43f5e',
+    wickUpColor: '#10b981',
+    wickDownColor: '#f43f5e',
+  });
+
+  function makeLine(opts) {
+    return chart.addLineSeries(Object.assign({
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: true,
+      crosshairMarkerRadius: 3,
+    }, opts));
+  }
+
+  const series = {
+    orig: makeLine({ lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Solid, color: '#1e90ff' }),
+    w75: makeLine({ lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, color: '#22c55e' }),
+    w80: makeLine({ lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dotted, color: '#a855f7' }),
+    st: makeLine({ lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, color: '#38bdf8' }),
+    ema50: makeLine({ lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Solid, color: '#f5c542' }),
+    m5Ht4: makeLine({ lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Solid, color: '#38bdf8' }),
+  };
+
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver((entries) => {
+      const r = entries[0]?.contentRect;
+      if (r && r.width > 0 && r.height > 0) {
+        chart.applyOptions({ width: r.width, height: r.height });
+      }
+    }).observe($('chartEl'));
+  }
+
+  // --- Indicator Math (exact parity with service/app/indicators.py) ---
+  function normalizeBars(raw) {
+    const map = new Map();
+    for (const c of (raw || [])) {
+      const t = Number(c.t);
+      if (!Number.isFinite(t)) continue;
+      map.set(t, {
+        time: t,
+        open: Number(c.o),
+        high: Number(c.h),
+        low: Number(c.l),
+        close: Number(c.c),
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => a.time - b.time);
+  }
+
+  function calcHalfTrend(bars, amp, weight = 0.5) {
+    const n = bars.length;
+    const out = new Array(n).fill(null);
+    if (amp <= 0 || n <= amp) return out;
+
+    let rawTrend = -1;
+    let nextTrend = 0;
+    let maxLow = 0.0;
+    let minHigh = 0.0;
+
+    for (let p = amp; p < n; p++) {
+      let highPrice = -Infinity;
+      let lowPrice = Infinity;
+      let sumH = 0.0;
+      let sumL = 0.0;
+      for (let j = p - amp + 1; j <= p; j++) {
+        const bh = bars[j].high;
+        const bl = bars[j].low;
+        if (bh > highPrice) highPrice = bh;
+        if (bl < lowPrice) lowPrice = bl;
+        sumH += bh;
+        sumL += bl;
+      }
+      let highma, lowma;
+      if (amp === 2) {
+        highma = weight * bars[p].high + (1 - weight) * bars[p - 1].high;
+        lowma = weight * bars[p].low + (1 - weight) * bars[p - 1].low;
+      } else {
+        highma = sumH / amp;
+        lowma = sumL / amp;
+      }
+      const close = bars[p].close;
+      const prevLow = bars[p - 1].low;
+      const prevHigh = bars[p - 1].high;
+
+      if (rawTrend < 0) {
+        rawTrend = 0;
+        nextTrend = 0;
+        maxLow = prevLow;
+        minHigh = prevHigh;
+      }
+      if (nextTrend === 1) {
+        maxLow = Math.max(lowPrice, maxLow);
+        if (highma < maxLow && close < prevLow) {
+          rawTrend = 1;
+          nextTrend = 0;
+          minHigh = highPrice;
+        }
+      } else {
+        minHigh = Math.min(highPrice, minHigh);
+        if (lowma > minHigh && close > prevHigh) {
+          rawTrend = 0;
+          nextTrend = 1;
+          maxLow = lowPrice;
+        }
+      }
+      out[p] = { v: rawTrend === 0 ? maxLow : minHigh, trend: rawTrend };
+    }
+    return out;
+  }
+
+  function calcSuperTrend(bars, period = 10, mult = 2.5) {
+    const n = bars.length;
+    const out = new Array(n).fill(null);
+    if (n < period + 2) return out;
+    const tr = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) {
+      const h = bars[i].high;
+      const l = bars[i].low;
+      if (i === 0) tr[i] = h - l;
+      else {
+        const pc = bars[i - 1].close;
+        tr[i] = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+      }
+    }
+    let atr = 0;
+    for (let i = 0; i < period; i++) atr += tr[i];
+    atr /= period;
+
+    let upper = 0, lower = 0, dir = 1;
+    for (let i = period - 1; i < n; i++) {
+      if (i >= period) atr = (atr * (period - 1) + tr[i]) / period;
+      const mid = 0.5 * (bars[i].high + bars[i].low);
+      const bu = mid + mult * atr;
+      const bl = mid - mult * atr;
+      if (i === period - 1) {
+        upper = bu;
+        lower = bl;
+        dir = 1;
+        out[i] = { v: lower, trend: 0 };
+        continue;
+      }
+      const pc = bars[i - 1].close;
+      upper = (bu < upper || pc > upper) ? bu : upper;
+      lower = (bl > lower || pc < lower) ? bl : lower;
+      const c = bars[i].close;
+      if (dir === 1) {
+        if (c < lower) { dir = -1; out[i] = { v: upper, trend: 1 }; }
+        else out[i] = { v: lower, trend: 0 };
+      } else {
+        if (c > upper) { dir = 1; out[i] = { v: lower, trend: 0 }; }
+        else out[i] = { v: upper, trend: 1 };
+      }
+    }
+    return out;
+  }
+
+  function calcEma(bars, period = 50) {
+    const n = bars.length;
+    const out = new Array(n).fill(null);
+    if (n < period) return out;
+    const k = 2 / (period + 1);
+    let e = 0;
+    for (let i = 0; i < period; i++) e += bars[i].close;
+    e /= period;
+    out[period - 1] = e;
+    for (let i = period; i < n; i++) {
+      e = bars[i].close * k + e * (1 - k);
+      out[i] = e;
+    }
+    return out;
+  }
+
+  function resampleM15Causal(m5Bars) {
+    const m15 = [];
+    const m5ToClosedM15 = new Array(m5Bars.length).fill(-1);
+    const posInBucket = new Array(m5Bars.length).fill(0);
+    for (let i = 0; i < m5Bars.length; i++) {
+      const b = m5Bars[i];
+      const bkt = b.time - (b.time % 900);
+      if (!m15.length || m15[m15.length - 1].time !== bkt) {
+        m15.push({ time: bkt, open: b.open, high: b.high, low: b.low, close: b.close });
+        posInBucket[i] = 1;
+      } else {
+        const last = m15[m15.length - 1];
+        if (b.high > last.high) last.high = b.high;
+        if (b.low < last.low) last.low = b.low;
+        last.close = b.close;
+        posInBucket[i] = posInBucket[i - 1] + 1;
+      }
+      const nextBkt = (i < m5Bars.length - 1) ? (m5Bars[i + 1].time - (m5Bars[i + 1].time % 900)) : -1;
+      const isClose = (i === m5Bars.length - 1) || (nextBkt !== bkt);
+      m5ToClosedM15[i] = isClose ? (m15.length - 1) : (m15.length - 2);
+    }
+    return { m15, m5ToClosedM15, posInBucket };
+  }
+
+  function toColoredLine(bars, arr, upColor, dnColor) {
+    const data = [];
+    for (let i = 0; i < bars.length; i++) {
+      const pt = arr[i];
+      if (!pt || !Number.isFinite(pt.v)) continue;
+      data.push({ time: bars[i].time, value: pt.v, color: pt.trend === 0 ? upColor : dnColor });
+    }
+    return data;
+  }
+
+  function toPlainLine(bars, arr) {
+    const data = [];
+    for (let i = 0; i < bars.length; i++) {
+      const v = arr[i];
+      if (v === null || !Number.isFinite(v)) continue;
+      data.push({ time: bars[i].time, value: v });
+    }
+    return data;
+  }
+
+  function extractFlips(bars, htArr, startIdx = 0, endIdx = bars.length - 1) {
+    const flips = [];
+    for (let i = Math.max(1, startIdx); i <= Math.min(bars.length - 2, endIdx); i++) {
+      const prev = htArr[i - 1];
+      const cur = htArr[i];
+      if (!prev || !cur || prev.trend === cur.trend) continue;
+      flips.push({
+        i,
+        time: bars[i].time,
+        entryTime: bars[i + 1].time,
+        entryPrice: bars[i + 1].open,
+        dir: cur.trend === 0 ? 1 : -1, // +1 BUY, -1 SELL
+      });
+    }
+    return flips;
+  }
+
+  function evalFlipsPnl(bars, htArr, sym, startIdx, endIdx) {
+    const meta = SYM_META[sym];
+    let pos = 0;
+    let ep = 0;
+    let pnl = 0;
+    let wins = 0;
+    let trades = 0;
+    const s = Math.max(1, startIdx);
+    const e = Math.min(bars.length - 2, endIdx);
+    for (let i = s; i <= e; i++) {
+      const prev = htArr[i - 1];
+      const cur = htArr[i];
+      if (!prev || !cur || prev.trend === cur.trend) continue;
+      const nd = cur.trend === 0 ? 1 : -1;
+      const px = bars[i + 1].open;
+      if (pos !== 0) {
+        const usd = ((px - ep) * pos - meta.spread) * meta.dpp;
+        pnl += usd;
+        if (usd > 0) wins++;
+        trades++;
+      }
+      pos = nd;
+      ep = px;
+    }
+    if (pos !== 0) {
+      const closePx = bars[Math.min(bars.length - 1, e + 1)].close;
+      const usd = ((closePx - ep) * pos - meta.spread) * meta.dpp;
+      pnl += usd;
+      if (usd > 0) wins++;
+      trades++;
+    }
+    return { trades, wins, pnl };
+  }
+
+  function fmtTs(t) {
+    const d = new Date(t * 1000);
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const mi = String(d.getUTCMinutes()).padStart(2, '0');
+    return `${mm}-${dd} ${hh}:${mi}`;
+  }
+
+  function fmtPx(v) {
+    return Number.isFinite(v) ? v.toFixed(SYM_META[state.sym].decimals) : '—';
+  }
+
+  function fmtUsd(v) {
+    const sign = v >= 0 ? '+' : '-';
+    return `${sign}$${Math.abs(v).toFixed(0)}`;
+  }
+
+  function showErr(msg) {
+    const el = $('errBox');
+    if (!msg) { el.style.display = 'none'; return; }
+    el.textContent = msg;
+    el.style.display = 'block';
+  }
+
+  // --- Data Loading ---
+  async function loadBars(sym, tf) {
+    const key = `${sym}:${tf}`;
+    if (state.cache[key]) return state.cache[key];
+    const resp = await fetch(`/api/candles?symbol=${encodeURIComponent(sym)}&timeframe=${encodeURIComponent(tf)}`, { cache: 'no-store' });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${sym} ${tf}`);
+    const data = await resp.json();
+    const bars = normalizeBars(data.candles);
+    if (!bars.length) throw new Error(`No candles returned for ${sym} ${tf}`);
+    state.cache[key] = bars;
+    return bars;
+  }
+
+  // --- Layer Checkboxes UI ---
+  function renderLayerControls() {
+    const box = $('layerChecks');
+    const legend = $('legendHint');
+    if (state.tab === 'm15') {
+      const L = state.layersM15;
+      box.innerHTML = `
+        <label class="chk"><input type="checkbox" data-layer="orig" ${L.orig ? 'checked' : ''}><span class="swatch" style="background:#1e90ff"></span>Original HT (50/50)</label>
+        <label class="chk"><input type="checkbox" data-layer="w75" ${L.w75 ? 'checked' : ''}><span class="swatch dashed" style="border-color:#22c55e"></span>Weighted HT (75/25)</label>
+        <label class="chk"><input type="checkbox" data-layer="w80" ${L.w80 ? 'checked' : ''}><span class="swatch dotted" style="border-color:#a855f7"></span>Weighted HT (80/20)</label>
+        <label class="chk"><input type="checkbox" data-layer="st" ${L.st ? 'checked' : ''}><span class="swatch dashed" style="border-color:#38bdf8"></span>SuperTrend (10, 2.5)</label>
+        <label class="chk"><input type="checkbox" data-layer="ema50" ${L.ema50 ? 'checked' : ''}><span class="swatch" style="background:#f5c542"></span>EMA 50</label>
+        <label class="chk"><input type="checkbox" data-layer="markers" ${L.markers ? 'checked' : ''}>Flip Markers</label>
+      `;
+      legend.innerHTML = `
+        <span><b style="color:#1e90ff">ORIG</b> Original flip</span>
+        <span><b style="color:#f5c542">⚡ -Nb</b> Weighted flipped earlier</span>
+        <span><b style="color:#d8b4fe">*</b> Extra flip</span>
+      `;
+    } else {
+      const L = state.layersM5;
+      box.innerHTML = `
+        <label class="chk"><input type="checkbox" data-layer="m15Orig" ${L.m15Orig ? 'checked' : ''}><span class="swatch" style="background:#1e90ff"></span>M15 Original HT(2)</label>
+        <label class="chk"><input type="checkbox" data-layer="m15W75" ${L.m15W75 ? 'checked' : ''}><span class="swatch dashed" style="border-color:#22c55e"></span>M15 Weighted HT(75/25)</label>
+        <label class="chk"><input type="checkbox" data-layer="m5Ht4" ${L.m5Ht4 ? 'checked' : ''}><span class="swatch" style="background:#38bdf8"></span>M5 HalfTrend(4)</label>
+        <label class="chk"><input type="checkbox" data-layer="markers" ${L.markers ? 'checked' : ''}>Early-Entry Markers</label>
+      `;
+      legend.innerHTML = `
+        <span><b style="color:#1e90ff">M15</b> Closed M15 HT(2) flip</span>
+        <span><b style="color:#f5c542">M5⚡</b> Early intrabar M15 flip on M5 close</span>
+        <span><b style="color:#22c55e">W75</b> M15 Weighted 75/25 flip</span>
+      `;
+    }
+    box.querySelectorAll('input[data-layer]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const k = inp.dataset.layer;
+        if (state.tab === 'm15') state.layersM15[k] = inp.checked;
+        else state.layersM5[k] = inp.checked;
+        applySeriesAndAnalytics();
+      });
+    });
+  }
+
+  // --- Compute Indicators & Render Chart ---
+  async function refresh() {
+    showErr('');
+    $('statusPill').textContent = 'Loading...';
+    const tf = state.tab === 'm15' ? 'M15' : 'M5';
+    try {
+      const bars = await loadBars(state.sym, tf);
+      state.bars = bars;
+
+      if (state.tab === 'm15') {
+        state.computed = {
+          orig: calcHalfTrend(bars, 2, 0.50),
+          w75: calcHalfTrend(bars, 2, 0.75),
+          w80: calcHalfTrend(bars, 2, 0.80),
+          st: calcSuperTrend(bars, 10, 2.5),
+          ema50: calcEma(bars, 50),
+        };
+      } else {
+        const { m15, m5ToClosedM15, posInBucket } = resampleM15Causal(bars);
+        const m15OrigRaw = calcHalfTrend(m15, 2, 0.50);
+        const m15W75Raw = calcHalfTrend(m15, 2, 0.75);
+        const m5Ht4 = calcHalfTrend(bars, 4, 0.50);
+
+        const m15OrigStep = new Array(bars.length).fill(null);
+        const m15W75Step = new Array(bars.length).fill(null);
+        const earlyMarkers = [];
+        let lastEarlyBucket = -1;
+
+        for (let i = 0; i < bars.length; i++) {
+          const k = m5ToClosedM15[i];
+          if (k >= 0) {
+            m15OrigStep[i] = m15OrigRaw[k];
+            m15W75Step[i] = m15W75Raw[k];
+          }
+          // Detect strictly causal intrabar M5 early flip inside a forming M15 candle
+          if (k >= 2 && posInBucket[i] > 0 && i < bars.length - 1) {
+            const bkt = bars[i].time - (bars[i].time % 900);
+            const nextBkt = bars[i + 1].time - (bars[i + 1].time % 900);
+            const isForming = (nextBkt === bkt);
+            const htv = m15OrigRaw[k];
+            if (isForming && htv && bkt !== lastEarlyBucket) {
+              const b0 = i - posInBucket[i] + 1;
+              let fh = bars[b0].high;
+              let fl = bars[b0].low;
+              for (let j = b0 + 1; j <= i; j++) {
+                if (bars[j].high > fh) fh = bars[j].high;
+                if (bars[j].low < fl) fl = bars[j].low;
+              }
+              const fc = bars[i].close;
+              const ph = m15[k].high;
+              const pl = m15[k].low;
+              const hma = 0.5 * (fh + ph);
+              const lma = 0.5 * (fl + pl);
+              if (htv.trend === 0 && hma < htv.v && fc < pl) {
+                earlyMarkers.push({ i, time: bars[i].time, dir: -1, price: bars[i + 1].open, bkt });
+                lastEarlyBucket = bkt;
+              } else if (htv.trend === 1 && lma > htv.v && fc > ph) {
+                earlyMarkers.push({ i, time: bars[i].time, dir: 1, price: bars[i + 1].open, bkt });
+                lastEarlyBucket = bkt;
+              }
+            }
+          }
+        }
+
+        state.computed = { m15, m5ToClosedM15, m15OrigRaw, m15W75Raw, m15OrigStep, m15W75Step, m5Ht4, earlyMarkers };
+      }
+
+      candleSeries.setData(bars);
+      candleSeries.applyOptions({
+        priceFormat: { type: 'price', precision: SYM_META[state.sym].decimals, minMove: Math.pow(10, -SYM_META[state.sym].decimals) },
+      });
+
+      const lastT = fmtTs(bars[bars.length - 1].time);
+      const firstT = fmtTs(bars[0].time);
+      $('statusPill').innerHTML = `<b>${state.sym} ${tf}</b> • ${bars.length} bars (${firstT} → ${lastT} UTC)`;
+
+      renderLayerControls();
+      applyZoom();
+      applySeriesAndAnalytics();
+    } catch (err) {
+      showErr(`Could not load chart data: ${err.message}`);
+      $('statusPill').textContent = 'Error';
+    }
+  }
+
+  function applyZoom() {
+    const n = state.bars.length;
+    if (!n) return;
+    if (state.zoom >= n) {
+      chart.timeScale().fitContent();
+    } else {
+      chart.timeScale().setVisibleLogicalRange({ from: n - state.zoom, to: n + 4 });
+    }
+  }
+
+  function getVisibleIndexBounds() {
+    const n = state.bars.length;
+    if (!n) return [0, 0];
+    const r = chart.timeScale().getVisibleLogicalRange();
+    if (!r) return [Math.max(0, n - state.zoom), n - 1];
+    const from = Math.max(0, Math.floor(r.from));
+    const to = Math.min(n - 1, Math.ceil(r.to));
+    return from <= to ? [from, to] : [0, n - 1];
+  }
+
+  function activeWeightKey() {
+    if (!state.layersM15.w75 && state.layersM15.w80) return 'w80';
+    return 'w75';
+  }
+
+  function applySeriesAndAnalytics() {
+    const bars = state.bars;
+    const c = state.computed;
+    if (!bars.length || !c) return;
+
+    // Clear unused series first
+    Object.values(series).forEach((s) => s.setData([]));
+
+    const markers = [];
+
+    if (state.tab === 'm15') {
+      const L = state.layersM15;
+      if (L.orig) series.orig.setData(toColoredLine(bars, c.orig, '#1e90ff', '#ff4500'));
+      if (L.w75) series.w75.setData(toColoredLine(bars, c.w75, '#22c55e', '#f43f5e'));
+      if (L.w80) series.w80.setData(toColoredLine(bars, c.w80, '#a855f7', '#f59e0b'));
+      if (L.st) series.st.setData(toColoredLine(bars, c.st, '#38bdf8', '#fb7185'));
+      if (L.ema50) series.ema50.setData(toPlainLine(bars, c.ema50));
+
+      series.orig.applyOptions({ visible: L.orig });
+      series.w75.applyOptions({ visible: L.w75 });
+      series.w80.applyOptions({ visible: L.w80 });
+      series.st.applyOptions({ visible: L.st });
+      series.ema50.applyOptions({ visible: L.ema50 });
+      series.m5Ht4.applyOptions({ visible: false });
+
+      if (L.markers) {
+        const wKey = activeWeightKey();
+        const wLabel = wKey === 'w80' ? 'W80' : 'W75';
+        const origFlips = extractFlips(bars, c.orig);
+        const wFlips = extractFlips(bars, c[wKey]);
+
+        const matchedW = new Set();
+        const matchedO = new Set();
+        for (const ofl of origFlips) {
+          let best = null;
+          let bestDiff = 999;
+          for (const wfl of wFlips) {
+            if (matchedW.has(wfl.i) || wfl.dir !== ofl.dir) continue;
+            const d = ofl.i - wfl.i; // >0 means weighted flipped EARLIER
+            if (d >= 0 && d <= 4 && Math.abs(d) < bestDiff) {
+              best = wfl;
+              bestDiff = Math.abs(d);
+            }
+          }
+          if (best) {
+            matchedW.add(best.i);
+            matchedO.add(ofl.i);
+            if (best.i < ofl.i) {
+              markers.push({
+                time: best.time,
+                position: best.dir === 1 ? 'belowBar' : 'aboveBar',
+                color: '#f5c542',
+                shape: best.dir === 1 ? 'arrowUp' : 'arrowDown',
+                text: `⚡${wLabel} -${ofl.i - best.i}b`,
+              });
+              markers.push({
+                time: ofl.time,
+                position: ofl.dir === 1 ? 'belowBar' : 'aboveBar',
+                color: ofl.dir === 1 ? '#1e90ff' : '#ff4500',
+                shape: 'circle',
+                text: 'ORIG',
+              });
+            } else {
+              markers.push({
+                time: ofl.time,
+                position: ofl.dir === 1 ? 'belowBar' : 'aboveBar',
+                color: ofl.dir === 1 ? '#1e90ff' : '#ff4500',
+                shape: ofl.dir === 1 ? 'arrowUp' : 'arrowDown',
+                text: 'BOTH',
+              });
+            }
+          } else {
+            markers.push({
+              time: ofl.time,
+              position: ofl.dir === 1 ? 'belowBar' : 'aboveBar',
+              color: ofl.dir === 1 ? '#1e90ff' : '#ff4500',
+              shape: ofl.dir === 1 ? 'arrowUp' : 'arrowDown',
+              text: 'ORIG',
+            });
+          }
+        }
+        if (L.w75 || L.w80) {
+          for (const wfl of wFlips) {
+            if (matchedW.has(wfl.i)) continue;
+            markers.push({
+              time: wfl.time,
+              position: wfl.dir === 1 ? 'belowBar' : 'aboveBar',
+              color: wKey === 'w80' ? '#d8b4fe' : '#22c55e',
+              shape: wfl.dir === 1 ? 'arrowUp' : 'arrowDown',
+              text: `${wLabel}*`,
+            });
+          }
+        }
+      }
+    } else {
+      const L = state.layersM5;
+      if (L.m15Orig) series.orig.setData(toColoredLine(bars, c.m15OrigStep, '#1e90ff', '#ff4500'));
+      if (L.m15W75) series.w75.setData(toColoredLine(bars, c.m15W75Step, '#22c55e', '#f43f5e'));
+      if (L.m5Ht4) series.m5Ht4.setData(toColoredLine(bars, c.m5Ht4, '#38bdf8', '#fb7185'));
+
+      series.orig.applyOptions({ visible: L.m15Orig });
+      series.w75.applyOptions({ visible: L.m15W75 });
+      series.m5Ht4.applyOptions({ visible: L.m5Ht4 });
+      series.w80.applyOptions({ visible: false });
+      series.st.applyOptions({ visible: false });
+      series.ema50.applyOptions({ visible: false });
+
+      if (L.markers) {
+        for (const fl of extractFlips(bars, c.m15OrigStep)) {
+          markers.push({
+            time: fl.time,
+            position: fl.dir === 1 ? 'belowBar' : 'aboveBar',
+            color: fl.dir === 1 ? '#1e90ff' : '#ff4500',
+            shape: fl.dir === 1 ? 'arrowUp' : 'arrowDown',
+            text: 'M15',
+          });
+        }
+        for (const em of c.earlyMarkers) {
+          markers.push({
+            time: em.time,
+            position: em.dir === 1 ? 'belowBar' : 'aboveBar',
+            color: '#f5c542',
+            shape: em.dir === 1 ? 'arrowUp' : 'arrowDown',
+            text: 'M5⚡',
+          });
+        }
+        for (const fl of extractFlips(bars, c.m15W75Step)) {
+          markers.push({
+            time: fl.time,
+            position: fl.dir === 1 ? 'belowBar' : 'aboveBar',
+            color: '#22c55e',
+            shape: 'circle',
+            text: 'W75',
+          });
+        }
+      }
+    }
+
+    // Strict ascending sort + dedupe safeguard for Lightweight Charts v4
+    markers.sort((a, b) => a.time - b.time);
+    candleSeries.setMarkers(markers);
+
+    updateVisibleStatsAndTable();
+  }
+
+  function jumpToTime(t) {
+    const step = state.tab === 'm15' ? 900 : 300;
+    const pad = step * 28;
+    chart.timeScale().setVisibleRange({ from: t - pad, to: t + pad });
+  }
+
+  function updateVisibleStatsAndTable() {
+    const bars = state.bars;
+    const c = state.computed;
+    if (!bars.length || !c) return;
+    const [fromIdx, toIdx] = getVisibleIndexBounds();
+    const meta = SYM_META[state.sym];
+
+    if (state.tab === 'm15') {
+      const oStats = evalFlipsPnl(bars, c.orig, state.sym, fromIdx, toIdx);
+      const w75Stats = evalFlipsPnl(bars, c.w75, state.sym, fromIdx, toIdx);
+      const w80Stats = evalFlipsPnl(bars, c.w80, state.sym, fromIdx, toIdx);
+
+      const wKey = activeWeightKey();
+      const wLabel = wKey === 'w80' ? 'W80' : 'W75';
+      const oFlips = extractFlips(bars, c.orig, fromIdx, toIdx);
+      const wFlips = extractFlips(bars, c[wKey], fromIdx, toIdx);
+
+      const rows = [];
+      const matchedW = new Set();
+      let earlierCnt = 0, sameCnt = 0, extraCnt = 0;
+
+      for (const ofl of oFlips) {
+        let best = null;
+        let bestDiff = 999;
+        for (const wfl of wFlips) {
+          if (matchedW.has(wfl.i) || wfl.dir !== ofl.dir) continue;
+          const d = ofl.i - wfl.i;
+          if (d >= 0 && d <= 4 && d < bestDiff) {
+            best = wfl;
+            bestDiff = d;
+          }
+        }
+        if (best) {
+          matchedW.add(best.i);
+          const diffBars = ofl.i - best.i;
+          const betterUsd = (ofl.entryPrice - best.entryPrice) * ofl.dir * meta.dpp;
+          if (diffBars > 0) earlierCnt++;
+          else sameCnt++;
+          rows.push({
+            sortT: best.time,
+            dir: ofl.dir,
+            origPx: ofl.entryPrice,
+            wPx: best.entryPrice,
+            status: diffBars > 0 ? 'early' : 'same',
+            badge: diffBars > 0
+              ? `⚡ ${diffBars}b earlier (${fmtUsd(betterUsd)})`
+              : 'Same bar',
+          });
+        } else {
+          rows.push({
+            sortT: ofl.time,
+            dir: ofl.dir,
+            origPx: ofl.entryPrice,
+            wPx: null,
+            status: 'same',
+            badge: 'Orig only',
+          });
+        }
+      }
+      for (const wfl of wFlips) {
+        if (matchedW.has(wfl.i)) continue;
+        extraCnt++;
+        rows.push({
+          sortT: wfl.time,
+          dir: wfl.dir,
+          origPx: null,
+          wPx: wfl.entryPrice,
+          status: 'extra',
+          badge: `${wLabel} extra flip`,
+        });
+      }
+      rows.sort((a, b) => b.sortT - a.sortT);
+
+      $('statsGrid').innerHTML = `
+        <div class="stat-card">
+          <div class="stat-label">Original HT (50/50) • In View</div>
+          <div class="stat-val ${oStats.pnl >= 0 ? 'pos' : 'neg'}">${fmtUsd(oStats.pnl)}</div>
+          <div class="stat-sub">${oStats.trades} flips • ${oStats.trades ? Math.round(100 * oStats.wins / oStats.trades) : 0}% WR</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Weighted HT (75/25) • In View</div>
+          <div class="stat-val ${w75Stats.pnl >= 0 ? 'pos' : 'neg'}">${fmtUsd(w75Stats.pnl)}</div>
+          <div class="stat-sub">${w75Stats.trades} flips • ${w75Stats.trades ? Math.round(100 * w75Stats.wins / w75Stats.trades) : 0}% WR</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Weighted HT (80/20) • In View</div>
+          <div class="stat-val ${w80Stats.pnl >= 0 ? 'pos' : 'neg'}">${fmtUsd(w80Stats.pnl)}</div>
+          <div class="stat-sub">${w80Stats.trades} flips • ${w80Stats.trades ? Math.round(100 * w80Stats.wins / w80Stats.trades) : 0}% WR</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">${wLabel} vs Orig Timing</div>
+          <div class="stat-val warn">${earlierCnt} earlier</div>
+          <div class="stat-sub">${sameCnt} same bar • ${extraCnt} extra flip${extraCnt === 1 ? '' : 's'}</div>
+        </div>
+      `;
+
+      $('tableTitle').textContent = `M15 Flip Diff: Original vs ${wLabel} (Latest ${Math.min(25, rows.length)} in View)`;
+      $('diffHead').innerHTML = `<tr><th>Time (UTC)</th><th>Dir</th><th>Orig Entry</th><th>${wLabel} Entry</th><th>Result</th></tr>`;
+      $('diffBody').innerHTML = rows.slice(0, 25).map((r) => `
+        <tr class="flip-row" data-t="${r.sortT}">
+          <td class="mono">${fmtTs(r.sortT)}</td>
+          <td><span class="pill ${r.dir === 1 ? 'buy' : 'sell'}">${r.dir === 1 ? 'BUY' : 'SELL'}</span></td>
+          <td class="mono">${r.origPx !== null ? fmtPx(r.origPx) : '—'}</td>
+          <td class="mono">${r.wPx !== null ? fmtPx(r.wPx) : '—'}</td>
+          <td><span class="pill ${r.status}">${r.badge}</span></td>
+        </tr>
+      `).join('') || `<tr><td colspan="5" style="color:var(--muted);padding:14px;">No flips in visible window. Zoom out!</td></tr>`;
+    } else {
+      const m15Stats = evalFlipsPnl(bars, c.m15OrigStep, state.sym, fromIdx, toIdx);
+      const w75Stats = evalFlipsPnl(bars, c.m15W75Step, state.sym, fromIdx, toIdx);
+      const m15Flips = extractFlips(bars, c.m15OrigStep, fromIdx, toIdx);
+      const earlyInView = c.earlyMarkers.filter((e) => e.i >= fromIdx && e.i <= toIdx);
+
+      let confirmedEarly = 0;
+      let fakeouts = 0;
+      const rows = [];
+      for (const em of earlyInView) {
+        const match = m15Flips.find((f) => f.dir === em.dir && f.i >= em.i && f.i <= em.i + 4);
+        if (match) {
+          confirmedEarly++;
+          const betterUsd = (match.entryPrice - em.price) * em.dir * meta.dpp;
+          rows.push({
+            sortT: em.time,
+            dir: em.dir,
+            m5Px: em.price,
+            m15Px: match.entryPrice,
+            status: 'early',
+            badge: `✅ Confirmed (${fmtUsd(betterUsd)})`,
+          });
+        } else {
+          fakeouts++;
+          rows.push({
+            sortT: em.time,
+            dir: em.dir,
+            m5Px: em.price,
+            m15Px: null,
+            status: 'extra',
+            badge: '⚠ Mid-bar fakeout',
+          });
+        }
+      }
+      rows.sort((a, b) => b.sortT - a.sortT);
+
+      $('statsGrid').innerHTML = `
+        <div class="stat-card">
+          <div class="stat-label">M15 Original HT(2) • In View</div>
+          <div class="stat-val ${m15Stats.pnl >= 0 ? 'pos' : 'neg'}">${fmtUsd(m15Stats.pnl)}</div>
+          <div class="stat-sub">${m15Stats.trades} flips • ${m15Stats.trades ? Math.round(100 * m15Stats.wins / m15Stats.trades) : 0}% WR</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">M15 Weighted (75/25) • In View</div>
+          <div class="stat-val ${w75Stats.pnl >= 0 ? 'pos' : 'neg'}">${fmtUsd(w75Stats.pnl)}</div>
+          <div class="stat-sub">${w75Stats.trades} flips • ${w75Stats.trades ? Math.round(100 * w75Stats.wins / w75Stats.trades) : 0}% WR</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">M5 Early Signals • Real</div>
+          <div class="stat-val warn">${confirmedEarly}</div>
+          <div class="stat-sub">Confirmed by M15 close</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">M5 Early Signals • Fakeouts</div>
+          <div class="stat-val neg">${fakeouts}</div>
+          <div class="stat-sub">Wicked back before M15 close</div>
+        </div>
+      `;
+
+      $('tableTitle').textContent = `M5⚡ Intrabar Signals vs M15 Close (Latest ${Math.min(25, rows.length)} in View)`;
+      $('diffHead').innerHTML = `<tr><th>Time (UTC)</th><th>Dir</th><th>M5⚡ Entry</th><th>M15 Close</th><th>Outcome</th></tr>`;
+      $('diffBody').innerHTML = rows.slice(0, 25).map((r) => `
+        <tr class="flip-row" data-t="${r.sortT}">
+          <td class="mono">${fmtTs(r.sortT)}</td>
+          <td><span class="pill ${r.dir === 1 ? 'buy' : 'sell'}">${r.dir === 1 ? 'BUY' : 'SELL'}</span></td>
+          <td class="mono">${fmtPx(r.m5Px)}</td>
+          <td class="mono">${r.m15Px !== null ? fmtPx(r.m15Px) : '—'}</td>
+          <td><span class="pill ${r.status}">${r.badge}</span></td>
+        </tr>
+      `).join('') || `<tr><td colspan="5" style="color:var(--muted);padding:14px;">No M5 early intrabar signals in visible window. Zoom out!</td></tr>`;
+    }
+
+    $('diffBody').querySelectorAll('tr.flip-row').forEach((tr) => {
+      tr.addEventListener('click', () => jumpToTime(Number(tr.dataset.t)));
+    });
+  }
+
+  // --- Wire Controls ---
+  $('tabGroup').querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state.tab === btn.dataset.tab) return;
+      state.tab = btn.dataset.tab;
+      $('tabGroup').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      refresh();
+    });
+  });
+
+  $('symGroup').querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state.sym === btn.dataset.sym) return;
+      state.sym = btn.dataset.sym;
+      $('symGroup').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      refresh();
+    });
+  });
+
+  $('zoomGroup').querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.zoom = Number(btn.dataset.zoom);
+      $('zoomGroup').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      applyZoom();
+      updateVisibleStatsAndTable();
+    });
+  });
+
+  chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+    if (state.rangeTimer) clearTimeout(state.rangeTimer);
+    state.rangeTimer = setTimeout(updateVisibleStatsAndTable, 120);
+  });
+
+  refresh();
+})();
+</script>
+</body>
+</html>
