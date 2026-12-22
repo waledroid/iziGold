@@ -67,7 +67,7 @@ public:
         m_plExitWaveAtrCap(true),
         m_plAllowAdd2(true),
         m_chopDefense(false),
-        m_activeRegime("iziwave_core"),
+        m_activeRegime("hybrid_runner"),
         m_waveEmaArmAtr(3.0),
         m_waveEmaRetAtr(1.0),
         m_waveCapArmAtr(5.0),
@@ -127,7 +127,7 @@ public:
       if(k == "wave_rider" || k == "hybrid_runner" || k == "iziwave_core")
          m_activeRegime = k;
       else
-         m_activeRegime = "iziwave_core";
+         m_activeRegime = "hybrid_runner";
       m_chopDefense = false;
      }
 
@@ -354,11 +354,12 @@ public:
                                 (GlobalVariableGet(m_trades.BoosterTicketKeyPub()) > 0.5);
             double targetSl   = 0.0;
             string ftReason   = "";
+            bool   beLocked   = (GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) >= 0.5);
             double addsPnl    = (openCount > 1) ? m_trades.AddsProfit(oldestTk) : 0.0;
             int action = m_pipeline.m_stage8.EvaluateFibTradeExit(
                isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, basketPnl, openCount, bankerDone,
                m_activeRegime, m_waveInfo.State(), fs,
-               m_trades.FibExtArmedKeyPub(), m_trades.FibExtPeakKeyPub(), targetSl, ftReason, addsPnl);
+               m_trades.FibExtArmedKeyPub(), m_trades.FibExtPeakKeyPub(), targetSl, ftReason, addsPnl, beLocked);
 
             if(action == FIB_ACTION_CLOSE_ALL)
               {
@@ -370,11 +371,12 @@ public:
             else if(action == FIB_ACTION_HARVEST_ADDS)
               {
                int closedAdds = m_trades.CloseAddsOnly(oldestTk, ftReason);
-               if(targetSl > 0.0)
+               bool lockBe = (targetSl > 0.0 || m_plExitHalfBe);
+               if(lockBe)
                   m_trades.LockRunnerAtBreakeven();
                GlobalVariableSet(m_trades.BankerHarvestedKeyPub(), 1.0);
                PrintFormat("ExitManager: 💰 %s (closed %d add legs, %s)",
-                           ftReason, closedAdds, (targetSl > 0.0 ? "runner locked BE" : "runner original Fib SL kept"));
+                           ftReason, closedAdds, (lockBe ? "runner locked BE" : "runner original Fib SL kept"));
                if(m_bus != NULL)
                   m_bus.EmitSimple(EVT_EXIT_TRIGGERED, m_id, dir, wid, currentPx, basketPnl, "FIB_HARVEST", ftReason);
               }
@@ -412,6 +414,14 @@ public:
                               ulong oldestTk, double oldestOpenPx, bool &bankerDone)
      {
       if(!m_enabled || m_trades == NULL || atrVal <= 0.0) return;
+      // Fixed 1-leg +0.85 ATR Breakeven Brake (protects single runners, probes & re-entries before Fib TP)
+      if(m_plExitHalfBe && m_trades.OpenCount() == 1 && totalAdv >= 0.85 * atrVal &&
+         GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) < 0.5)
+        {
+         m_trades.LockRunnerAtBreakeven();
+         PrintFormat("ExitManager: 🔒 Fixed BE Brake (+%.2f ATR >= 0.85) — runner #%I64u locked at Breakeven %.2f",
+                     totalAdv / atrVal, oldestTk, oldestOpenPx);
+        }
       // When Fib Trade TP is ON, Fib Banker Harvest (161.8% / 127.2% Cluster) replaces fixed +1.75 ATR
       if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UseFibTp() && m_fibEngine.State().valid)
          return;
@@ -442,10 +452,11 @@ public:
            {
             double totalAdv   = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
             bool   bankerDone = (GlobalVariableGet(m_trades.BankerHarvestedKeyPub()) >= 0.5);
+            bool   beLocked   = (GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) >= 0.5);
             double shelfSl = 0.0; string shelfLbl = "";
             if(m_pipeline.m_stage8.ComputeFibShelfStop(
                   isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, m_activeRegime, m_fibEngine.State(),
-                  shelfSl, shelfLbl, bankerDone) && shelfSl > 0.0)
+                  shelfSl, shelfLbl, bankerDone, beLocked) && shelfSl > 0.0)
               {
                string shDet = "";
                if(m_trades.TightenStopsToPrice(shelfSl, shDet))

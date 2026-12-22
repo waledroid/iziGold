@@ -111,9 +111,17 @@ public:
       // - When Fib Pyramids is OFF: legacy chop/EXHAUSTED/VP lock remains intact.
       bool fibPyrMode = (m_pipeline != NULL && m_fibEngine != NULL &&
                          m_pipeline.m_stage8.UseFibPyramids() && m_fibEngine.State().valid);
+      bool isDeadChop = (m_waveInfo != NULL &&
+                         (m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP));
+      if(isDeadChop) return;
       if(fibPyrMode)
         {
          if(m_fibEngine.State().curExtPct >= 1.272) return;
+         if(m_plUseInternalSl)
+           {
+            bool waveExhausted = (m_waveInfo != NULL && m_waveInfo.Category() == WAVE_CAT_EXHAUSTED);
+            if(waveExhausted || m_vpEnergyLevel <= 0) return;
+           }
          if(m_risk != NULL)
            {
             double adxNow = m_risk.GetCurrentAdx();
@@ -122,13 +130,7 @@ public:
         }
       else
         {
-         bool waveLocked = false;
-         if(m_waveInfo != NULL)
-           {
-            waveLocked = (m_waveInfo.IsPriorChopProbe() ||
-                          m_waveInfo.Category() == WAVE_CAT_EXHAUSTED ||
-                          m_waveInfo.Category() == WAVE_CAT_CHOP);
-           }
+         bool waveLocked = (m_waveInfo != NULL && m_waveInfo.Category() == WAVE_CAT_EXHAUSTED);
          if(waveLocked || m_vpEnergyLevel <= 0) return;
         }
 
@@ -168,7 +170,7 @@ public:
          if(m_pipeline.m_stage8.EvaluateFibPyramidTrigger(
                isBuy, currentPx, oldestOpenPx, atrVal, totalAdv,
                add1Fired, add2Fired, add1Px, m_plAllowAdd1, effAllowAdd2,
-               m_fibEngine.State(), fibSlot, fibIntSl, fibAddTag))
+               m_fibEngine.State(), fibSlot, fibIntSl, fibAddTag, m_plUseInternalSl))
            {
             CPyramidModule::EvaluatePyramidAdds(
                m_trade, m_trades.SinkPtr(), isBuy, currentPx, atrVal, totalAdv,
@@ -287,10 +289,27 @@ public:
         }
 
       // 2. Open fresh +0.03 booster on lone runner when EMA21 + directional bar + rising ADX >= 22 align
+      //    SAFETY GATES (prevents doubling late/unprotected trades):
+      //      1) Base runner MUST already be locked at Breakeven or better (beFlag || slAtBe)
+      //      2) Base runner MUST be >= +0.75 ATR in profit (never boost a fresh late entry)
+      //      3) Never boost into dead chop (priorChopProbe / WAVE_CAT_CHOP)
+      //      4) Booster gets its own tight capped hard broker SL (max 1.00 ATR / EMA21-0.35 ATR / oldestSl)
       if(!m_enabled || isColdStart || pendingCounterFlip || openCount != 1) return;
       if(m_risk == NULL) return;
       if(!m_risk.InTradingWindow() || m_risk.KillSwitchTripped() ||
          m_risk.DailyLossBreached() || m_risk.NewsBlackout())
+         return;
+
+      bool beFlag = (GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) >= 0.5);
+      bool slAtBe = (oldestSl > 0.0) &&
+                    (isBuy ? (oldestSl >= oldestOpenPx - 0.05 * atrVal)
+                           : (oldestSl <= oldestOpenPx + 0.05 * atrVal));
+      if(!beFlag && !slAtBe) return;
+
+      double totalAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
+      if(totalAdv < 0.75 * atrVal) return;
+
+      if(m_waveInfo != NULL && (m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP))
          return;
 
       bool fibPast127 = (m_pipeline != NULL && m_fibEngine != NULL &&
@@ -325,9 +344,20 @@ public:
          return;
         }
 
-      double brokerSl = (oldestSl > 0.0)
-                        ? oldestSl
-                        : NormalizeDouble(isBuy ? (oldestOpenPx - 1.5 * atrVal) : (oldestOpenPx + 1.5 * atrVal), _Digits);
+      double refPx   = (askOrBid > 0.0) ? askOrBid : currentPx;
+      double maxSlPx = isBuy ? (refPx - 1.00 * atrVal) : (refPx + 1.00 * atrVal);
+      double boostSl = maxSlPx;
+      if(oldestSl > 0.0)
+         boostSl = isBuy ? MathMax(boostSl, oldestSl) : MathMin(boostSl, oldestSl);
+      if(ema21Val > 0.0)
+        {
+         double emaSlPx = isBuy ? (ema21Val - 0.35 * atrVal) : (ema21Val + 0.35 * atrVal);
+         boostSl = isBuy ? MathMax(boostSl, emaSlPx) : MathMin(boostSl, emaSlPx);
+        }
+      double minDist = 0.35 * atrVal;
+      if(isBuy && boostSl > refPx - minDist)  boostSl = refPx - minDist;
+      if(!isBuy && boostSl < refPx + minDist) boostSl = refPx + minDist;
+      double brokerSl = NormalizeDouble(boostSl, _Digits);
       bool addOk = isBuy ? m_trade.Buy(boostVol, _Symbol, 0, brokerSl, 0.0)
                          : m_trade.Sell(boostVol, _Symbol, 0, brokerSl, 0.0);
       if(addOk)

@@ -153,7 +153,7 @@
     <div class="card">
       <div class="card-title">
         <span id="chartHeading">Live Visual Diagram — BUY Wave (Gold)</span>
-        <span id="regimePill" class="status-pill pill-blue" style="margin:0;">Regime: iziwave_core</span>
+        <span id="regimePill" class="status-pill pill-blue" style="margin:0;">Regime: hybrid_runner</span>
       </div>
 
       <div class="presets">
@@ -340,7 +340,7 @@ function render() {
     "Live Visual Diagram — " + dir + " Wave (" + (asset === "XAU" ? "Gold / XAUUSD" : "Bitcoin / BTCUSD") + ")";
 
   const regPill = document.getElementById("regimePill");
-  regPill.textContent = "Regime: iziwave_core (Unified Option D)";
+  regPill.textContent = "Regime: hybrid_runner (Active — Fixed Brakes + Safe Booster)";
   regPill.className = "status-pill pill-blue";
   regPill.style.margin = "0";
 
@@ -390,7 +390,7 @@ function render() {
     lPill.className = "status-pill pill-red";
     lPill.textContent = "STRUCTURE BROKEN (> 78.6% PULLBACK)";
     lTitle.textContent = "Pulled Back " + retracePct + "% From Peak B → Fib SL Zone";
-    lDesc.textContent = "Price retraced past 78.6% of the wave. In iziwave_core, your structural Fib SL sits right behind 78.6% (+wick buffer) and stays untouched after Quick-Bank (Option D).";
+    lDesc.textContent = "Price retraced past 78.6% of the wave. In hybrid_runner, your structural Fib SL sits right behind 78.6% (+wick buffer), with +0.85 ATR BE brake, internal add SLs, and BE-gated booster protection.";
   } else if (peakPct >= 200 && retraceFrac >= 0.382) {
     lPill.className = "status-pill pill-red";
     lPill.textContent = "38.2% CLOSED-BAR GIVEBACK EXIT";

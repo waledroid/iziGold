@@ -36,14 +36,43 @@ VALID_AUTO_RULE_KEYS: frozenset[str] = frozenset({
 })
 
 DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
-    "iziwave_core": {
-        "label": "iziWave Core (Unified Fib + NO-SL Pyramids + Fearless Runner)",
+    "hybrid_runner": {
+        "label": "Hybrid Runner (Active — Fixed Brakes + Safe Booster)",
         "description": (
-            "Single unified regime (Option D): clean 0.03 flip entries, "
-            "ADX>=20 NO-SL Fib pyramids (0.04+0.03), fast adds-only quick-bank "
-            "at 100% Fib/+0.65 ATR or +0.85 ATR keeping original Fib SL untouched, "
-            "H4-only S/R wall rejection exits (H1/M15 off) arming Stage 4 breakout re-entry, "
-            "and closed-bar 38.2% giveback (>=200% Fib) or HalfTrend flip exits."
+            "Primary active regime: chop-adaptive Fib pyramids with internal add SLs, "
+            "Banker Harvest + Breakeven lock, fixed 1-leg +0.85 ATR BE brake, "
+            "H4/H1/M15 S/R wall exits, EMA21 reversal exit, Fib 161.8% rejection exit, "
+            "and BE-gated Runner Momentum Booster."
+        ),
+        "overrides": {
+            "stage5_pyramid_adds": True,
+            "stage5_pyramid_adds.ema55_gate": True,
+            "stage5_pyramid_adds.sr_pyramid_guard": True,
+            "stage5_pyramid_adds.add1": True,
+            "stage5_pyramid_adds.add2": True,
+            "stage5_pyramid_adds.internal_sl_ladder": True,
+            "stage6_exit_ride": True,
+            "stage6_exit_ride.sr_wall_watcher": True,
+            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
+            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
+            "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
+            "stage6_exit_ride.banker_harvest": True,
+            "stage6_exit_ride.half_atr_breakeven": True,
+            "stage6_exit_ride.trend_trail": False,
+            "stage6_exit_ride.trend_trail.bar_close_only": True,
+            "stage6_exit_ride.trend_trail.wide_1_5_atr": True,
+            "stage6_exit_ride.wave_retracement": True,
+            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
+            "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
+            "stage6_exit_ride.ht_flip_exit": True,
+        },
+    },
+    "iziwave_core": {
+        "label": "iziWave Core (Parked — Fixed Brakes)",
+        "description": (
+            "Parked unified regime with fixed brakes enabled: NO-SL Fib pyramids, "
+            "Quick-Bank adds, H4/H1 S/R wall exits, +0.85 ATR BE brake, "
+            "EMA21 reversal exit, and BE-gated Runner Momentum Booster."
         ),
         "overrides": {
             "stage5_pyramid_adds": True,
@@ -55,15 +84,15 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
             "stage6_exit_ride": True,
             "stage6_exit_ride.sr_wall_watcher": True,
             "stage6_exit_ride.sr_wall_watcher.adds_only": False,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": True,
+            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
             "stage6_exit_ride.sr_wall_watcher.m15_extended": False,
             "stage6_exit_ride.banker_harvest": True,
-            "stage6_exit_ride.half_atr_breakeven": False,
+            "stage6_exit_ride.half_atr_breakeven": True,
             "stage6_exit_ride.trend_trail": False,
             "stage6_exit_ride.trend_trail.bar_close_only": True,
             "stage6_exit_ride.trend_trail.wide_1_5_atr": False,
             "stage6_exit_ride.wave_retracement": True,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": False,
+            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
             "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
             "stage6_exit_ride.ht_flip_exit": True,
         },
@@ -72,15 +101,15 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
 
 DEFAULT_REGIMES_CONFIG: dict[str, Any] = {
     "auto_regime": False,
-    "default_regime": "iziwave_core",
+    "default_regime": "hybrid_runner",
     "switch_only_when_flat": True,
     "auto_rules": {
-        "CHOP": "iziwave_core",
-        "IMPULSE": "iziwave_core",
-        "TREND": "iziwave_core",
-        "EXHAUSTED": "iziwave_core",
-        "UNKNOWN": "iziwave_core",
-        "prior_chop_probe": "iziwave_core",
+        "CHOP": "hybrid_runner",
+        "IMPULSE": "hybrid_runner",
+        "TREND": "hybrid_runner",
+        "EXHAUSTED": "hybrid_runner",
+        "UNKNOWN": "hybrid_runner",
+        "prior_chop_probe": "hybrid_runner",
     },
     "regimes": copy.deepcopy(DEFAULT_REGIMES),
 }
@@ -172,7 +201,7 @@ def validate_regimes_config(
 
     default_regime = str(data.get("default_regime") or "").strip().lower()
     if not default_regime:
-        default_regime = "iziwave_core" if "iziwave_core" in cleaned_regimes else next(iter(cleaned_regimes))
+        default_regime = "hybrid_runner" if "hybrid_runner" in cleaned_regimes else next(iter(cleaned_regimes))
     if default_regime not in cleaned_regimes:
         raise RegimeValidationError(
             f"default_regime {default_regime!r} is not defined in regimes"

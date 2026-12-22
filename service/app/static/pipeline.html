@@ -137,7 +137,7 @@
         for (const p of presets) {
           const btn = document.createElement("button");
           btn.id = "preset_" + p.name;
-          btn.textContent = p.name === "iziwave_core" ? "iziWave Core ★" : p.label.split(" (")[0];
+          btn.textContent = p.name === "hybrid_runner" ? "Hybrid Runner ★" : p.label.split(" (")[0];
           btn.title = p.description || p.label || p.name;
           btn.onclick = () => applyPreset(p.name);
           if (active === p.name) btn.classList.add("preset-active");

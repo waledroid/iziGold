@@ -418,7 +418,8 @@ public:
                                   double totalAdv, bool add1Fired, bool add2Fired,
                                   double add1EntryPx, bool allowAdd1, bool allowAdd2,
                                   const SFibState &f,
-                                  int &outSlot, double &outInternalSl, string &outTag) const
+                                  int &outSlot, double &outInternalSl, string &outTag,
+                                  bool useInternalSl = false) const
      {
       outSlot       = 0;
       outInternalSl = 0.0;
@@ -483,7 +484,18 @@ public:
                if(room161 < minRoom) return false;
               }
             outSlot       = 1;
-            outInternalSl = 0.0; // Option D: NO tight add SL (shares structural Fib broker SL)
+            outInternalSl = 0.0;
+            if(useInternalSl)
+              {
+               double minLock = isBuy ? (oldestOpenPx + 0.25 * atrVal) : (oldestOpenPx - 0.25 * atrVal);
+               double fibSl   = minLock;
+               if(f.ret618 > 0.0)
+                 {
+                  if(isBuy && f.ret618 > minLock && f.ret618 < currentPx - 0.25 * atrVal) fibSl = f.ret618;
+                  if(!isBuy && f.ret618 < minLock && f.ret618 > currentPx + 0.25 * atrVal) fibSl = f.ret618;
+                 }
+               outInternalSl = fibSl;
+              }
             outTag = (target1 > 0.0) ? StringFormat("Fib %s Add#1 (%.2f)", target1Lbl, target1)
                                      : "Fib Add#1 (+0.40 ATR winner)";
             return true;
@@ -529,7 +541,7 @@ public:
                if(room161 < minRoom) return false;
               }
             outSlot       = 2;
-            outInternalSl = 0.0; // Option D: NO tight add SL (shares structural Fib broker SL)
+            outInternalSl = useInternalSl ? add1EntryPx : 0.0;
             outTag        = (target2 > 0.0) ? StringFormat("Fib %s Add#2 (%.2f)", target2Lbl, target2)
                                             : "Fib Add#2 (+0.75 ATR winner)";
             return true;
@@ -554,7 +566,8 @@ public:
    //                        2-floor Fib cushion (stays BE at 161.8%, 200%->127.2%, 261.8%->161.8%)
    bool ComputeFibShelfStop(bool isBuy, double currentPx, double oldestOpenPx, double atrVal,
                             double totalAdv, string activeRegime, const SFibState &f,
-                            double &outTargetSl, string &outReason, bool bankerDone = false) const
+                            double &outTargetSl, string &outReason, bool bankerDone = false,
+                            bool beLocked = false) const
      {
       outTargetSl = 0.0;
       outReason   = "";
@@ -566,11 +579,8 @@ public:
          return false;
 
       // Hybrid-Runner keeps the base runner's original broker SL untouched until pyramid adds
-      // have been harvested (bankerDone == true). After harvest, it stays at Break-Even at 161.8%
-      // and leaves 1 extra Fib floor of pullback room (2-step cushion):
-      //   - Clears 200%   -> SL locks at 127.2% (room to retest 161.8%)
-      //   - Clears 261.8% -> SL locks at 161.8% (room to retest 200%)
-      if(!bankerDone)
+      // have been harvested (bankerDone == true) OR a 1-leg runner locked BE (+0.85 ATR brake).
+      if(!bankerDone && !beLocked)
          return false;
 
       if(IsLevelAheadOfEntry(isBuy, f.ext2618, oldestOpenPx) &&
@@ -604,7 +614,8 @@ public:
                             double totalAdv, double basketProfit, int openCount, bool bankerDone,
                             string activeRegime, const SWaveState &w, const SFibState &f,
                             string fibArmedKey, string fibPeakKey,
-                            double &outTargetSl, string &outReason, double addsProfit = 0.0) const
+                            double &outTargetSl, string &outReason, double addsProfit = 0.0,
+                            bool beLocked = false) const
      {
       outTargetSl = 0.0;
       outReason   = "";
@@ -627,8 +638,33 @@ public:
          return FIB_ACTION_NONE;
         }
 
-      // Quick-Bank ALL pyramid adds ONLY (base runner keeps its original Fib SL untouched — Option D)
-      if(!bankerDone && openCount > 1 && addsProfit > 0.0)
+      // Active HYBRID_RUNNER: Banker Harvest adds @ 127.2% cluster / 161.8% / +1.75 ATR (+ BE lock)
+      if(activeRegime == "hybrid_runner")
+        {
+         if(!bankerDone && openCount > 1 && totalAdv >= 0.75 * atrVal && addsProfit > 0.0)
+           {
+            bool harvest127Cluster = (f.ext1272 > 0.0 && f.ext1272Cluster >= 2) &&
+                                     (isBuy ? (currentPx >= f.ext1272) : (currentPx <= f.ext1272));
+            bool harvest161        = (f.ext1618 > 0.0) &&
+                                     (isBuy ? (currentPx >= f.ext1618 - 0.10 * atrVal)
+                                            : (currentPx <= f.ext1618 + 0.10 * atrVal));
+            bool fallbackHarvest   = (f.ext1618 <= 0.0 && totalAdv >= 1.75 * atrVal);
+            if(harvest127Cluster || harvest161 || fallbackHarvest)
+              {
+               outTargetSl = oldestOpenPx;
+               if(harvest127Cluster)
+                  outReason = StringFormat("Fib Trade [hybrid_runner] Banker Harvest adds @ 127.2%% Cluster *%d (%.2f)",
+                                           f.ext1272Cluster, f.ext1272);
+               else if(harvest161)
+                  outReason = StringFormat("Fib Trade [hybrid_runner] Banker Harvest adds @ 161.8%% (%.2f)", f.ext1618);
+               else
+                  outReason = "Fib Trade [hybrid_runner] Banker Harvest adds (+1.75 ATR fallback)";
+               return FIB_ACTION_HARVEST_ADDS;
+              }
+           }
+        }
+      // Parked iziwave_core (Option D): Quick-Bank ALL pyramid adds ONLY (runner keeps Fib SL unless BE brake is ON)
+      else if(!bankerDone && openCount > 1 && addsProfit > 0.0)
         {
          bool qbFib  = (f.curExtPct >= 1.00 && totalAdv >= 0.65 * atrVal);
          bool qbFail = (totalAdv >= 0.85 * atrVal);
@@ -644,7 +680,7 @@ public:
            }
         }
 
-      // Extension spike exit runs only if explicitly enabled (OFF by default in iziwave_core)
+      // Always evaluate 161.8% -> 200% -> 261.8% peak watcher BEFORE post-harvest shelf SL
       if(UseExtExit161())
         {
          string hyReason = "";
@@ -658,7 +694,7 @@ public:
       if(activeRegime == "hybrid_runner")
         {
          if(ComputeFibShelfStop(isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, activeRegime, f,
-                                outTargetSl, outReason, bankerDone))
+                                outTargetSl, outReason, bankerDone, beLocked))
             return FIB_ACTION_TIGHTEN_SL;
         }
       return FIB_ACTION_NONE;

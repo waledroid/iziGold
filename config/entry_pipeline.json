@@ -70,26 +70,26 @@
     "sr_pyramid_guard": true,
     "add1": true,
     "add2": true,
-    "internal_sl_ladder": false
+    "internal_sl_ladder": true
   },
   "stage6_exit_ride": {
     "enabled": true,
     "sr_wall_watcher": {
       "enabled": true,
       "adds_only": false,
-      "h4_only": true,
-      "m15_extended": false
+      "h4_only": false,
+      "m15_extended": true
     },
     "banker_harvest": true,
-    "half_atr_breakeven": false,
+    "half_atr_breakeven": true,
     "trend_trail": {
       "enabled": false,
       "bar_close_only": true,
-      "wide_1_5_atr": false
+      "wide_1_5_atr": true
     },
     "wave_retracement": {
       "enabled": true,
-      "ema21_reversal": false,
+      "ema21_reversal": true,
       "atr_reversal_cap": true
     },
     "ht_flip_exit": true
@@ -107,7 +107,7 @@
     "shadow_log": true,
     "pullback_golden_zone": true,
     "sr_confluence": true,
-    "ext_exit_161": false,
+    "ext_exit_161": true,
     "pyramid_ext_guard": true,
     "flip_retrace_sizing": true,
     "draw_chart": true,

@@ -143,21 +143,21 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert "stage6_exit_ride.sr_wall_watcher=0" in hb.json()["entry_modules"]
     assert "stage6_exit_ride.trend_trail=0" in hb.json()["entry_modules"]
 
-    # Unified regime preset via API preserves Stage 1..4 custom toggles
+    # Active hybrid_runner preset & parked iziwave_core preset preserve Stage 1..4 custom toggles
     r_ic = client.put("/api/entry-pipeline", json={"preset": "iziwave_core"}, headers=hdrs)
     assert r_ic.status_code == 200
     assert r_ic.json()["active_preset"] == "iziwave_core"
     assert r_ic.json()["pipeline"]["stage5_pyramid_adds"]["enabled"] is True
     assert r_ic.json()["pipeline"]["stage5_pyramid_adds"]["internal_sl_ladder"] is False
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is True
-    assert r_ic.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is True
+    assert r_ic.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
-    assert r_ic.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
+    assert r_ic.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is True
+    assert r_ic.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["ema21_reversal"] is True
     assert r_ic.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
     assert r_ic.json()["pipeline"]["stage4_secondary_reentry"]["same_wave"]["triggers"]["sr_bounce"] is False
 
     # Retired/unknown presets rejected with 400
-    assert client.put("/api/entry-pipeline", json={"preset": "hybrid_runner"}, headers=hdrs).status_code == 400
     assert client.put("/api/entry-pipeline", json={"preset": "wave_rider"}, headers=hdrs).status_code == 400
     assert client.put("/api/entry-pipeline", json={"preset": "chop_defense"}, headers=hdrs).status_code == 400
     assert client.put("/api/entry-pipeline", json={"preset": "bogus"}, headers=hdrs).status_code == 400
@@ -170,21 +170,21 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     )
     assert r3.status_code == 400
 
-    # Reset restores Option D iziwave_core defaults
+    # Reset restores active hybrid_runner defaults (fixed brakes + safe booster)
     r4 = client.put("/api/entry-pipeline", json={"reset": True}, headers=hdrs)
     assert r4.status_code == 200
-    assert r4.json()["active_preset"] == "iziwave_core"
+    assert r4.json()["active_preset"] == "hybrid_runner"
     assert r4.json()["pipeline"]["stage5_pyramid_adds"]["add2"] is True
-    assert r4.json()["pipeline"]["stage5_pyramid_adds"]["internal_sl_ladder"] is False
+    assert r4.json()["pipeline"]["stage5_pyramid_adds"]["internal_sl_ladder"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is True
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["m15_extended"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["m15_extended"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["enabled"] is True
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["ema21_reversal"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["ema21_reversal"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["atr_reversal_cap"] is True
     assert r4.json()["pipeline"]["stage7_volume_profile"]["enabled"] is True
     assert r4.json()["pipeline"]["stage7_volume_profile"]["outside_va"] is False
@@ -192,7 +192,7 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r4.json()["pipeline"]["stage7_volume_profile"]["no_poc_adds"] is False
     assert r4.json()["pipeline"]["stage7_volume_profile"]["apply_to_reentries"] is False
     assert r4.json()["pipeline"]["stage7_volume_profile"]["draw_chart"] is False
-    assert r4.json()["pipeline"]["stage8_fibonacci"]["ext_exit_161"] is False
+    assert r4.json()["pipeline"]["stage8_fibonacci"]["ext_exit_161"] is True
 
     # Stage 7 master toggle works independently via API and preserves active preset
     r5 = client.put(
@@ -202,7 +202,7 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     )
     assert r5.status_code == 200
     assert "stage7_volume_profile=0" in r5.json()["entry_modules"]
-    assert r5.json()["active_preset"] == "iziwave_core"
+    assert r5.json()["active_preset"] == "hybrid_runner"
 
 
 def test_blank_password_fails_closed(tmp_path, monkeypatch):
@@ -247,9 +247,9 @@ def test_telegram_pipeline_command_and_no_channel_mirror(client):
     )
     assert "Validation failed" in refused
 
-    # Presets in Telegram (single unified iziwave_core architecture)
+    # Presets in Telegram (hybrid_runner active + iziwave_core parked)
     plist = handle_command("/pipeline test_secret_pw preset", client.app)
-    assert "iziwave_core" in plist and "hybrid_runner" not in plist and "chop_defense" not in plist
+    assert "hybrid_runner" in plist and "iziwave_core" in plist and "chop_defense" not in plist
 
     papply = handle_command("/pipeline test_secret_pw preset iziwave_core", client.app)
     assert "Applied preset 'iziwave_core'" in papply
@@ -259,10 +259,10 @@ def test_telegram_pipeline_command_and_no_channel_mirror(client):
     # Reset in Telegram
     res = handle_command("/pipeline test_secret_pw reset", client.app)
     assert "reset" in res.lower()
-    assert detect_preset(load_pipeline()) == "iziwave_core"
+    assert detect_preset(load_pipeline()) == "hybrid_runner"
     assert load_pipeline()["stage2_risk_gates"]["adx"] is True
 
-    # Auto-Regime toggle in Telegram (default OFF for single unified regime)
+    # Auto-Regime toggle in Telegram (default OFF)
     assert "OFF" in handle_command("/pipeline test_secret_pw auto", client.app)
     assert "ENABLED" in handle_command("/pipeline test_secret_pw auto on", client.app)
     assert "ON" in handle_command("/pipeline test_secret_pw auto", client.app)
@@ -287,9 +287,9 @@ def test_regimes_json_schema_hot_reload_and_heartbeat(client):
     r = client.get("/api/regimes", headers=hdrs)
     assert r.status_code == 200
     assert r.json()["auto_regime"] is False
-    assert "CHOP=iziwave_core" in r.json()["regime_auto_rules"]
+    assert "CHOP=hybrid_runner" in r.json()["regime_auto_rules"]
+    assert "hybrid_runner:" in r.json()["regime_profiles"]
     assert "iziwave_core:" in r.json()["regime_profiles"]
-    assert "hybrid_runner:" not in r.json()["regime_profiles"]
     assert "chop_defense:" not in r.json()["regime_profiles"]
 
     # Add a custom 4th modular regime via PUT /api/regimes and toggle auto_regime=true
@@ -374,7 +374,7 @@ def test_stage8_fibonacci_defaults_toggle_and_scorecard(client):
     assert r_f_off.status_code == 200
     assert "stage8_fibonacci=0" in r_f_off.json()["entry_modules"]
     assert "stage8_fibonacci.fib_trade=1" in r_f_off.json()["entry_modules"]
-    assert r_f_off.json()["active_preset"] == "iziwave_core"
+    assert r_f_off.json()["active_preset"] == "hybrid_runner"
 
     r_t_off = client.put("/api/entry-pipeline", json={"id": "stage8_fibonacci.fib_trade", "enabled": False}, headers=hdrs)
     assert r_t_off.status_code == 200
@@ -499,14 +499,16 @@ def test_fib_engine_daily_ops_hardening_and_tg_command(client):
     shared_js = (ROOT / "service" / "app" / "static" / "chart_shared.js").read_text(encoding="utf-8")
     reports_html = (ROOT / "service" / "app" / "static" / "reports.html").read_text(encoding="utf-8")
 
-    # 1. Option D iziWave Core unified regime:
-    #    - Quick-Bank closes ONLY adds (addsProfit > 0) @ Fib >= 100% (+0.65 ATR) or +0.85 ATR failsafe
-    #    - Base runner keeps its original Fib SL completely untouched (outTargetSl = 0.0)
-    #    - Intra-bar extension exit runs ONLY if ext_exit_161 is explicitly enabled (OFF by default)
-    #    - ExitManager passes AddsProfit(oldestTk) and only calls LockRunnerAtBreakeven when targetSl > 0.0
-    #    - RegimeManager stays locked on iziwave_core in single-profile unified mode
+    # 1. Active hybrid_runner + parked iziwave_core:
+    #    - hybrid_runner: Banker Harvest adds @ 127.2% cluster / 161.8% / +1.75 ATR (+ BE lock)
+    #    - parked iziwave_core: Quick-Bank closes ONLY adds (addsProfit > 0) @ Fib >= 100% (+0.65 ATR) or +0.85 ATR
+    #    - ExitManager passes AddsProfit(oldestTk) + beLocked and locks BE when targetSl > 0.0 || m_plExitHalfBe
+    #    - RegimeManager seeds both hybrid_runner (default) and parked iziwave_core
     exit_fn = stage8.split("int EvaluateFibTradeExit(", 1)[1]
     assert "double addsProfit = 0.0" in exit_fn
+    assert "bool beLocked = false" in exit_fn
+    assert 'if(activeRegime == "hybrid_runner")' in exit_fn
+    assert "Banker Harvest adds @ 161.8%%" in exit_fn
     assert "!bankerDone && openCount > 1 && addsProfit > 0.0" in exit_fn
     assert "f.curExtPct >= 1.00 && totalAdv >= 0.65 * atrVal" in exit_fn
     assert "totalAdv >= 0.85 * atrVal" in exit_fn
@@ -514,9 +516,11 @@ def test_fib_engine_daily_ops_hardening_and_tg_command(client):
     assert "if(UseExtExit161())" in exit_fn
     assert "chop_defense" not in stage8
     assert "AddsProfit(oldestTk)" in exit_src
-    assert "if(targetSl > 0.0)\n                  m_trades.LockRunnerAtBreakeven();" in exit_src
+    assert "bool lockBe = (targetSl > 0.0 || m_plExitHalfBe);" in exit_src
+    assert "if(lockBe)\n                  m_trades.LockRunnerAtBreakeven();" in exit_src
     reg_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "RegimeManager.mqh").read_text(encoding="utf-8")
     assert 'm_profileCount <= 1 || (m_ruleExhausted == m_ruleTrend && m_ruleChop == m_ruleTrend)' in reg_src
+    assert '"hybrid_runner"' in reg_src and '"iziwave_core"' in reg_src
     assert '"chop_defense"' not in reg_src
 
     # 2. Per-wave ruler lock
@@ -595,15 +599,19 @@ def test_fib_next_step_pyramid_ladder_and_breakout_unlock():
     assert "if(f.curExtPct >= 1.272)" in stage8
     assert 'string lbls1[4]  = { "50%", "61.8%", "78.6%", "100%" };' in stage8
     assert 'string lbls2[4]  = { "61.8%", "78.6%", "100%", "127.2%" };' in stage8
-    assert "outInternalSl = 0.0;" in stage8
+    assert "outInternalSl = useInternalSl ? add1EntryPx : 0.0;" in stage8
+    assert "bool useInternalSl = false" in stage8
 
     assert "m_fibEngine.State().curExtPct >= 1.272" in pyr_mgr
     assert "m_risk.GetCurrentAdx()" in pyr_mgr and "adxNow < 20.0" in pyr_mgr
+    assert "if(isDeadChop) return;" in pyr_mgr
+    assert "if(m_plUseInternalSl)" in pyr_mgr and "m_vpEnergyLevel <= 0" in pyr_mgr
     assert "bool halfPyr = (!fibPyrMode && m_vpEnergyLevel == 1);" in pyr_mgr
     assert "if(m_pipeline != NULL && m_pipeline.m_stage8.UseFibPyramids()) return false;" in pyr_mgr
 
-    assert "fc.curExtPct >= 1.50" in dec_mgr
-    assert "if(forceLockPyr)" not in dec_mgr
+    assert "fc.curExtPct >= 1.50 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
+    assert "extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
+    assert "if(forceLockPyr)" in dec_mgr
 
 
 def test_ema50_4bar_continuous_wave_gate():
@@ -651,9 +659,16 @@ def test_runner_momentum_booster_ema21_adx22():
     assert "(GlobalVariableGet(m_trades.BoosterTicketKeyPub()) > 0.5)" in exit_src
 
     assert "void EvaluateRunnerBooster(" in pyr_src
+    assert "if(!beFlag && !slAtBe) return;" in pyr_src
+    assert "if(totalAdv < 0.75 * atrVal) return;" in pyr_src
+    assert "m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP" in pyr_src
+    assert "refPx - 1.00 * atrVal" in pyr_src and "ema21Val - 0.35 * atrVal" in pyr_src
     assert "adx1 < 22.0 || adx2 <= 0.0 || adx1 <= adx2" in pyr_src
     assert "GlobalVariableSet(m_trades.BankerHarvestedKeyPub(), 1.0);" in pyr_src
     assert "POSITION_COMMISSION" not in pyr_src
+
+    assert "Fixed BE Brake (+%.2f ATR >= 0.85)" in exit_src
+    assert "if(!bankerDone && !beLocked)" in (ROOT / "mt5" / "Include" / "iziWave" / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
 
     assert "EvaluateBarCloseRunnerBooster(" in ea_src
     assert ea_src.count("EvaluateBarCloseRunnerBooster(") >= 3

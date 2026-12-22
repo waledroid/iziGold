@@ -207,7 +207,7 @@ public:
         m_srRoomAtr(0.30),
         m_srTiers("H4,H1"),
         m_srEnforceEntry(true),
-        m_activeRegime("iziwave_core"),
+        m_activeRegime("hybrid_runner"),
         m_waitWaveId(0),
         m_waitingBreak(false),
         m_waitBreakLevel(0.0),
@@ -427,22 +427,22 @@ public:
          if(fibStretchMode)
            {
             double extPct = m_fibEngine.State().curExtPct;
-            if(extPct >= 1.618)
+            if(extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
               {
-               // Zone 3 (Climax >= 161.8%): defer flip -> wait for Golden Pocket (38.2-61.8%) pullback probe
+               // Exhausted/late flip (>= 127.2% Fib OR >= 3.20 ATR stretch): defer -> wait for pullback probe
                m_stretchDeferWaveId = w.waveId;
                PersistStretchDefer();
-               outWhy = StringFormat("Wave INCEPTION deferred — Fib climax %.0f%% >= 161.8%% (waiting Golden Pocket 38.2-61.8%% pullback probe)",
-                                     extPct * 100.0);
+               outWhy = StringFormat("Wave INCEPTION deferred — late/exhausted flip (Fib %.0f%%, travel=%.2f ATR >= %.2f ATR) — waiting pullback",
+                                     extPct * 100.0, w.waveTotalTravelAtr, m_maxInceptionStretchAtr);
                if(m_bus != NULL)
                   m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, extPct, "STRETCH_FIB", outWhy);
                return false;
               }
             else if(extPct >= 1.00)
               {
-               // Zone 2 (Extended 100%-161.8%): Probe First (0.65x, pyramids locked) instead of skipping
+               // Extended 100%-127.2% (< max stretch): Probe First (0.65x, pyramids locked)
                outStretchProbe = true;
-               PrintFormat("DecisionManager: 📐 [Stage8Fib] Extended flip (Fib %.0f%% in 100-161.8%%) -> 0.65x PROBE first",
+               PrintFormat("DecisionManager: 📐 [Stage8Fib] Extended flip (Fib %.0f%% in 100-127.2%%) -> 0.65x PROBE first",
                            extPct * 100.0);
               }
            }
@@ -543,10 +543,10 @@ public:
             ClearWaitInternal();
             return SIGNAL_NONE;
            }
-         if(fc.curExtPct >= 1.50)
+         if(fc.curExtPct >= 1.50 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
            {
-            PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — Fib %.0f%% >= 150%%",
-                        w.waveId, fc.curExtPct * 100.0);
+            PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — exhausted (Fib %.0f%%, travel=%.2f ATR >= %.2f ATR)",
+                        w.waveId, fc.curExtPct * 100.0, w.waveTotalTravelAtr, m_maxInceptionStretchAtr);
             ClearWaitInternal();
             return SIGNAL_NONE;
            }
@@ -685,6 +685,13 @@ public:
          if(m_bus != NULL)
             m_bus.EmitSimple(EVT_DECISION_BLOCK, m_id, sig, active.WaveId(), entryPx, 0.0, "VP", blkMsg);
          return false;
+        }
+      if(forceLockPyr)
+        {
+         outEffScale = MathMin(outEffScale, 0.65);
+         outAllowPyr = false;
+         m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
+                                        m_pipeline.m_stage7.CurrentPoc(), (int)VP_ENERGY_LOW);
         }
       double effSl = ResolveEntryStop(sig, entryPx, baseSl, atrVal);
       if(!m_trades.OnSignal(sig, atrVal, effSl, useFixedLots, fixedLots,
