@@ -624,7 +624,8 @@ def test_ema50_4bar_continuous_wave_gate():
     ea_src = (ROOT / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
     ov_src = (ROOT / "service" / "app" / "overlays.py").read_text(encoding="utf-8")
 
-    assert "m_emaGateEnabled(true), m_emaGateMaxBars(4)" in ht_src
+    assert "m_emaGateEnabled(false), m_emaGateMaxBars(4)" in ht_src
+    assert "void           SetEmaGate(bool enabled, int maxBars = 4)" in ht_src
     assert "StepHalfTrendBar(" in ht_src and "pendBars > m_emaGateMaxBars && !pendTouchedEma" in ht_src
     assert "effTrend != prevEffTrend" in ht_src
     assert "MathMax(effHt, lowPrice)" in ht_src and "MathMin(effHt, highPrice)" in ht_src
@@ -633,12 +634,14 @@ def test_ema50_4bar_continuous_wave_gate():
     assert 'DrawSeg("xau_ht_raw_"' not in ht_src and 'ObjectsDeleteAll(0, "xau_ht_raw_");' in ht_src and "ShowEma34" not in ea_src
     assert "PendingCounterFlip()" in strat_src and "ConsumeFakeFlipRecovery(" in strat_src
     assert "IndicatorRelease(lEmaH)" in wave_src and "lPendBars > 4" in wave_src
+    assert "m_htEmaGateEnabled(false)" in wave_src
     assert "bool pendingCounterFlip = false" in pyr_src
     assert "TryFakeFlipRecoveryEntry(" in dec_src
     assert "pending counter-flip probe" in ea_src and "CloseAddsOnly(" in ea_src
-    assert ov_src.count("ema_gate_period=ema_len, ema_gate_max_bars=4") == 3
+    assert "HT_EMA_GATE_ENABLED = False" in ov_src
+    assert ov_src.count("ema_gate_period=(ema_len if HT_EMA_GATE_ENABLED else 0)") == 3
     prev_src = (ROOT / "service" / "app" / "preview.py").read_text(encoding="utf-8")
-    assert "ema_gate_period=ema_len, ema_gate_max_bars=4" in prev_src
+    assert "ema_gate_period=(ema_len if HT_EMA_GATE_ENABLED else 0)" in prev_src
 
 
 def test_runner_momentum_booster_ema21_adx22():

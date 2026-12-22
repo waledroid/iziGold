@@ -633,7 +633,7 @@ public:
       : m_id(id), m_amplitude(amplitude), m_emaLen(emaLen), m_confirm(confirmCloses),
         m_confirmClearAtr(confirmClearAtr),
         m_warmupBars(600), m_stopBufferAtr(stopBufferAtr), m_trend(-1), m_rawTrend(-1), m_nextTrend(0),
-        m_emaGateEnabled(true), m_emaGateMaxBars(4), m_pendingFlip(false), m_pendingBars(0),
+        m_emaGateEnabled(false), m_emaGateMaxBars(4), m_pendingFlip(false), m_pendingBars(0),
         m_pendingTouchedEma(false), m_effHt(0.0), m_fakeFlipRecoveredBar(0), m_fakeFlipRecoveryConsumed(true),
         m_maxLowPrice(0), m_minHighPrice(0), m_extreme(0),
         m_consecAbove(0), m_consecBelow(0), m_barsSinceFlip(0), m_signalDead(false), m_fired(false), m_lastProcessed(0),
@@ -1059,6 +1059,7 @@ public:
    virtual long   WaveId() const override          { return m_waveId; }
    virtual double WaveOriginPrice() const override { return m_confirmClose; }
    virtual int    HtAmplitude() const override     { return m_amplitude; }
+   void           SetEmaGate(bool enabled, int maxBars = 4) { m_emaGateEnabled = enabled; if(maxBars > 0) m_emaGateMaxBars = maxBars; }
    virtual double GetEma55(int shift = 1) override { return GetSafeEma(shift); }
    virtual bool   PendingCounterFlip() const override { return m_pendingFlip; }
    virtual int    PendingFlipBars() const override    { return m_pendingBars; }

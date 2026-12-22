@@ -21,6 +21,7 @@ private:
    double      m_btcDeadChopThresh;  // BTC prior-3-waves chopRatio < 0.15 -> dead chop box
    long        m_lastHistWaveId;     // Cache key: waveId for prior-wave history replay
    datetime    m_lastScanBar;        // Cache key: latest closed bar scanned
+   bool        m_htEmaGateEnabled;   // Parked: set true to restore EMA50 + 4-bar gated HalfTrend wave history
 
    void PushHistoryNewest(const SWaveRecord &rec)
      {
@@ -177,7 +178,7 @@ private:
       int    lTrend = -1, lRawTrend = -1, lNext = 0, lPendBars = 0;
       bool   lPendFlip = false, lPendTouched = false;
       double lMaxLow = 0.0, lMinHigh = 0.0;
-      int    lEmaH = iMA(_Symbol, tf, 50, 0, MODE_EMA, PRICE_CLOSE);
+      int    lEmaH = m_htEmaGateEnabled ? iMA(_Symbol, tf, 50, 0, MODE_EMA, PRICE_CLOSE) : INVALID_HANDLE;
 
       SWaveRecord chron[WAVE_HISTORY_CAP];
       for(int z = 0; z < WAVE_HISTORY_CAP; z++) chron[z].Reset();
@@ -240,7 +241,7 @@ private:
               { lRawTrend = 0; lNext = 1; lMaxLow = lowPrice; }
            }
 
-         if(lRawTrend != lTrend)
+         if(m_htEmaGateEnabled && lRawTrend != lTrend)
            {
             double emaBuf[];
             double e50 = (lEmaH != INVALID_HANDLE && CopyBuffer(lEmaH, 0, s, 1, emaBuf) == 1 && emaBuf[0] > 0.0 && emaBuf[0] != EMPTY_VALUE)
@@ -265,6 +266,7 @@ private:
          else
            {
             lPendFlip = false; lPendBars = 0; lPendTouched = false;
+            if(!m_htEmaGateEnabled) lTrend = lRawTrend;
            }
 
          if(lTrend != prevT && inWave)
@@ -501,7 +503,8 @@ public:
         m_chopProbeThresh(0.25),
         m_btcDeadChopThresh(0.15),
         m_lastHistWaveId(0),
-        m_lastScanBar(0)
+        m_lastScanBar(0),
+        m_htEmaGateEnabled(false)
      {
       m_maxWaveMaeAtr = DefaultWaveMaeCap();
       m_state.Reset();
@@ -523,6 +526,7 @@ public:
      }
 
    // ---- Read-only Backbone API for ALL subscriber modules ----
+   void               SetHtEmaGate(bool enabled) { m_htEmaGateEnabled = enabled; }
    const SWaveState   State() const              { return m_state; }
    ENUM_WAVE_PHASE    Phase() const              { return m_state.phase; }
    ENUM_WAVE_CATEGORY Category() const           { return m_state.category; }

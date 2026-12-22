@@ -29,6 +29,7 @@ from pathlib import Path
 
 from app import chart_spec
 from app.indicators import ema, halftrend
+from app.overlays import HT_EMA_GATE_ENABLED, HT_EMA_GATE_MAX_BARS
 from app.regime import last_atr
 
 _STRATEGY_PATH = Path(__file__).resolve().parents[2] / "config" / "strategy.json"
@@ -86,7 +87,12 @@ def build_preview(candles, strategy_id: str = "iziGold15",
         if len(candles) < max(amplitude + 2, ema_len + 1):
             return None
 
-        ht = halftrend(candles, amplitude=amplitude, ema_gate_period=ema_len, ema_gate_max_bars=4)
+        ht = halftrend(
+            candles,
+            amplitude=amplitude,
+            ema_gate_period=(ema_len if HT_EMA_GATE_ENABLED else 0),
+            ema_gate_max_bars=HT_EMA_GATE_MAX_BARS,
+        )
         last_ht = ht[-1]
         if last_ht is None:
             return None
