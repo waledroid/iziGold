@@ -389,8 +389,12 @@ def test_waiting_break_not_wiped_by_opposing_basket_on_flip():
     assert "bool hasSameDirPos = (g_trades.OpenCount() > 0 && tDir != SIGNAL_NONE && g_trades.BasketDirection() == tDir);" in ea
     assert "closing opposing %s basket immediately" in ea
     assert "if(evt.waveId <= 0 || m_waitWaveId <= 0 || evt.waveId == m_waitWaveId)" in dec_mgr
-    assert 'opposing H4 wall (break %s %.2f)' in dec_mgr
+    assert 'opposing %s wall (break %s %.2f)' in dec_mgr
     assert "m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);" in dec_mgr
+    wave_mod = (ROOT / "mt5" / "Include" / "iziWave" / "Core" / "WaveInfoModule.mqh").read_text(encoding="utf-8")
+    vis_mod = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "VisualsModule.mqh").read_text(encoding="utf-8")
+    assert 'VerdictWithEdge(dir, evalPx, m_h4RoomAtr * effAtr, "H4,H1", wTier, wEdge, wFar) == 0' in wave_mod
+    assert 'ws.waitReason == "H1"' in vis_mod and '"H1.R2"' in vis_mod
 
 
 def test_stage43_breakout_reentry_three_level_escalation():

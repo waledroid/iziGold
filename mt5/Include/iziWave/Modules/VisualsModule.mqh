@@ -259,8 +259,13 @@ public:
       if(srArmed == "" && openCount == 0 && m_waveInfo != NULL)
         {
          SWaveState ws = m_waveInfo.State();
-         if(ws.waitingBreak && ws.waitReason == "H4")
-            srArmed = (ws.dir == SIGNAL_BUY) ? "H4.R3" : ((ws.dir == SIGNAL_SELL) ? "H4.S3" : "");
+         if(ws.waitingBreak && (ws.waitReason == "H4" || ws.waitReason == "H1"))
+           {
+            if(ws.waitReason == "H1")
+               srArmed = (ws.dir == SIGNAL_BUY) ? "H1.R2" : ((ws.dir == SIGNAL_SELL) ? "H1.S2" : "");
+            else
+               srArmed = (ws.dir == SIGNAL_BUY) ? "H4.R3" : ((ws.dir == SIGNAL_SELL) ? "H4.S3" : "");
+           }
         }
       m_srArmedWall = srArmed;
       if(m_srBoxes != NULL)

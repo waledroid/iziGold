@@ -476,17 +476,18 @@ public:
          if(sig == SIGNAL_BUY  && w.peakPrice > breakLvl) breakLvl = w.peakPrice;
          if(sig == SIGNAL_SELL && w.peakPrice > 0.0 && w.peakPrice < breakLvl) breakLvl = w.peakPrice;
 
+         string wallTier  = (w.srNearestTier == "H1") ? "H1" : "H4";
          m_waitWaveId     = w.waveId;
          m_waitingBreak   = true;
          m_waitBreakLevel = breakLvl;
-         m_waitReason     = "H4";
+         m_waitReason     = wallTier;
          PersistWait();
          if(m_waveMut != NULL)
             m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);
-         outWhy = StringFormat("Wave INCEPTION deferred — opposing H4 wall (break %s %.2f)",
-                               (sig == SIGNAL_BUY ? ">" : "<"), breakLvl);
+         outWhy = StringFormat("Wave INCEPTION deferred — opposing %s wall (break %s %.2f)",
+                               wallTier, (sig == SIGNAL_BUY ? ">" : "<"), breakLvl);
          if(m_bus != NULL)
-            m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, breakLvl, "H4", outWhy);
+            m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, breakLvl, wallTier, outWhy);
          return false;
         }
       if(enforceExtremeHvn && w.vpDensity >= m_extremeHvnCap)
@@ -637,7 +638,8 @@ public:
         }
       if(enforceH4Wall && w.h4WallAhead)
         {
-         outWhy = "opposing H4 wall ahead";
+         string blkTier = (w.srNearestTier == "H1") ? "H1" : "H4";
+         outWhy = "opposing " + blkTier + " wall ahead";
          return false;
         }
       if(enforceExtremeHvn && w.vpDensity >= m_extremeHvnCap)

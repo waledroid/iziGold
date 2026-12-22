@@ -761,20 +761,22 @@ public:
         {
          string wTier = "";
          double wEdge = 0.0, wFar = 0.0;
-         if(srZones.VerdictWithEdge(dir, evalPx, m_h4RoomAtr * effAtr, "H4", wTier, wEdge, wFar) == 0)
+         if(srZones.VerdictWithEdge(dir, evalPx, m_h4RoomAtr * effAtr, "H4,H1", wTier, wEdge, wFar) == 0)
            {
-            m_state.h4WallAhead = true;
-            m_state.h4WallEdge  = wEdge;
-            m_state.h4FarEdge   = wFar;
+            m_state.h4WallAhead   = true;
+            m_state.h4WallEdge    = wEdge;
+            m_state.h4FarEdge     = wFar;
+            m_state.srAgree       = 0;
+            m_state.srNearestTier = wTier;
            }
-         string anyTier = "";
-         double anyEdge = 0.0, anyFar = 0.0;
-         int srV = srZones.VerdictWithEdge(dir, evalPx, m_h4RoomAtr * effAtr, "H4,H1", anyTier, anyEdge, anyFar);
-         m_state.srAgree = (srV == 0) ? 0 : 1;
-         if(srV == 0)
-            m_state.srNearestTier = anyTier;
-         else if(srZones.VerdictWithEdge(dir, evalPx, 0.50 * effAtr, "H4,H1,M15", anyTier, anyEdge, anyFar) == 0)
-            m_state.srNearestTier = anyTier;
+         else
+           {
+            m_state.srAgree = 1;
+            string anyTier = "";
+            double anyEdge = 0.0, anyFar = 0.0;
+            if(srZones.VerdictWithEdge(dir, evalPx, 0.50 * effAtr, "H4,H1,M15", anyTier, anyEdge, anyFar) == 0)
+               m_state.srNearestTier = anyTier;
+           }
         }
 
       int conf = 0;
