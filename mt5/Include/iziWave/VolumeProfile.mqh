@@ -126,7 +126,7 @@ private:
          ObjectSetInteger(0, lbl, OBJPROP_COLOR, clr);
          ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, fontSize);
          ObjectSetString(0, lbl, OBJPROP_FONT, "Consolas");
-         ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
+         ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER);
          ObjectSetInteger(0, lbl, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, lbl, OBJPROP_HIDDEN, true);
          ObjectSetInteger(0, lbl, OBJPROP_BACK, false);
@@ -337,11 +337,12 @@ public:
       if(marginBars < 6) marginBars = 6;
       if(marginBars > 20) marginBars = 20;
 
-      int histW = MathMin(m_maxBarWidth, MathMax(4, marginBars / 2));
+      int histW = MathMin(m_maxBarWidth, MathMax(4, marginBars / 3));
+      if(histW > 6) histW = 6;
       datetime baseEnd   = now + marginBars * barSecs;
       datetime lineStart = now - 20 * barSecs;
       datetime lineEnd   = baseEnd;
-      datetime lblTime   = now + MathMax(1, marginBars - histW - 2) * barSecs;
+      datetime lblTime   = now + MathMax(2, marginBars - histW - 1) * barSecs;
 
       color pocClr = (m_theme == VP_THEME_INSTITUTIONAL) ? C'245,158,11' : C'255,191,0';
       color vaClr  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'88,115,152' : C'100,149,237';

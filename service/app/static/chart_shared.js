@@ -127,16 +127,9 @@
       const h = rect.height;
       const compact = !!opts.compact;
 
-      let priceScaleW = compact ? 62 : 66;
-      try {
-        const psW = chart.priceScale("right") && chart.priceScale("right").width();
-        if (isFiniteNum(psW) && psW > 20) priceScaleW = psW;
-      } catch (e) {}
-
-      const xRight = Math.max(compact ? 70 : 80, w - priceScaleW - 4);
-      const histMaxW = compact
-        ? Math.min(76, Math.max(36, Math.round(w * 0.11)))
-        : Math.min(84, Math.max(42, Math.round(w * 0.085)));
+      const layout = computeRightMarginLayout(chart, w, compact, true);
+      const xRight = layout.vpRight;
+      const histMaxW = layout.histMaxW;
 
       // Rail start: 20 bars left of latest candle (matches MT5 lineStart = now - 20 * barSecs)
       let railStartX = Math.max(8, xRight - histMaxW - (compact ? 180 : 220));
@@ -201,7 +194,7 @@
 
       // 2. POC (#f59e0b) + VAH/VAL (#587398) trigger rails
       const waveDir = opts.waveDir || null;
-      const lblX = xRight - histMaxW - (compact ? 5 : 6);
+      const lblX = layout.vpLblX;
       const rails = [
         { price: vp.poc, color: "#f59e0b", dash: [], label: "POC" },
         { price: vp.vah, color: "#587398", dash: waveDir === "BUY" ? [5, 3] : [2, 3], label: waveDir === "BUY" ? "VAH > BUY" : "VAH" },
@@ -576,6 +569,27 @@
   }
 
   /**
+   * Shared right-margin lane geometry so Volume Profile, Fib plot, and S/R wall labels
+   * stay cleanly separated with zero overlap on both desktop (:9000) and mobile (:9101).
+   */
+  function computeRightMarginLayout(chart, w, compact, vpVisible = true) {
+    let priceScaleW = compact ? 62 : 66;
+    try {
+      const psW = chart && chart.priceScale && chart.priceScale("right") && chart.priceScale("right").width();
+      if (isFiniteNum(psW) && psW > 20) priceScaleW = psW;
+    } catch (e) {}
+    const vpRight = Math.max(compact ? 70 : 80, w - priceScaleW - 4);
+    const histMaxW = compact
+      ? Math.min(64, Math.max(32, Math.round(w * 0.10)))
+      : Math.min(72, Math.max(38, Math.round(w * 0.075)));
+    const vpLblX = vpRight - histMaxW - (compact ? 5 : 6);
+    const contentRight = vpVisible
+      ? Math.max(compact ? 110 : 180, vpRight - histMaxW - (compact ? 64 : 98))
+      : Math.max(compact ? 70 : 80, vpRight - 6);
+    return { priceScaleW, vpRight, histMaxW, vpLblX, contentRight };
+  }
+
+  /**
    * Unified Real-Time Per-Wave Fibonacci Overlay Renderer shared by Webapp (:9000)
    * and Telegram Mini-App (:9101), consuming live `fib_levels` streamed from MT5 CFibEngineModule.
    */
@@ -598,10 +612,14 @@
       const w = rect.width;
       const h = rect.height;
       const compact = !!opts.compact;
-      const xRight = w - (compact ? 42 : 52);
+      const vpVisible = opts.vpVisible !== false;
+      const layout = computeRightMarginLayout(chart, w, compact, vpVisible);
+      // Stop Fib cleanly to the left of Volume Profile labels + histogram with an empty breathing gap
+      const xRight = layout.contentRight;
 
-      // Anchor left edge at wave swing start t_a (fallback to last 35% of canvas)
-      let xLeft = Math.max(12, xRight - Math.min(w * 0.45, compact ? 170 : 280));
+      // Elongate Fib left edge so numbers sit clearly left of S/R wall labels & candles
+      const minSpan = compact ? 150 : 280;
+      let xLeft = Math.max(8, xRight - Math.min(w * 0.60, compact ? 230 : 440));
       if (isFiniteNum(Number(fib.t_a)) && Number(fib.t_a) > 0) {
         try {
           let tA = Number(fib.t_a);
@@ -621,7 +639,7 @@
           }
           const cx = chart.timeScale().timeToCoordinate(tA);
           if (isFiniteNum(cx)) {
-            xLeft = Math.max(8, Math.min(xRight - 60, cx));
+            xLeft = Math.max(8, Math.min(cx, xRight - minSpan));
           }
         } catch (e) {}
       }
@@ -656,7 +674,7 @@
         }
       }
 
-      // 2. Helper to draw a Fib ray + right-aligned label
+      // 2. Helper to draw a Fib ray + left-anchored label (never clashes with right-edge S/R labels or VP)
       function drawLevel(price, label, color, lineWidth, dash, bold) {
         if (!isFiniteNum(price) || price <= 0) return;
         const y = series.priceToCoordinate(price);
@@ -672,10 +690,14 @@
         if (ctx.setLineDash) ctx.setLineDash([]);
 
         ctx.font = (bold ? "700 " : "500 ") + (compact ? "9px" : "10px") + ' "JetBrains Mono", monospace';
-        ctx.fillStyle = color;
         const tw = ctx.measureText(label).width;
-        const tx = Math.max(xLeft + 4, xRight - tw - 4);
+        const tx = Math.max(6, Math.min(xRight - tw - 6, xLeft + 5));
         const ty = Math.max(11, Math.min(h - 4, y - 3));
+        const padX = 3;
+        const lblH = compact ? 11 : 12;
+        ctx.fillStyle = "rgba(7, 11, 19, 0.72)";
+        ctx.fillRect(tx - padX, ty - lblH + 2, tw + padX * 2, lblH);
+        ctx.fillStyle = color;
         ctx.fillText(label, tx, ty);
         ctx.restore();
       }
@@ -1156,6 +1178,7 @@
   global.IziShared = {
     VolumeProfile: IziVolumeProfile,
     FibOverlay: IziFibOverlay,
+    rightMarginLayout: computeRightMarginLayout,
     Viewport: IziChartViewport,
     MoveSlMath: IziMoveSlMath,
     SlDragger: IziSlDragger,

@@ -150,8 +150,8 @@ private:
 
       // Barrier edge facing current price (Resistance floor = z.lo, Support ceiling = z.hi)
       double edge = (z.role == SR_ROLE_RES) ? boxLo : boxHi;
-      // Right-edge discipline: stop cleanly at +3 bars so TradeBox (+0..+7) and VP (+10..+17) stay uncluttered
-      datetime rightT = now + 3 * barSecs;
+      // Right-edge discipline: stop cleanly at +2 bars so TradeBox, Fib, and VP stay cleanly separated
+      datetime rightT = now + 2 * barSecs;
 
       color clr = Outline(z.role);
 

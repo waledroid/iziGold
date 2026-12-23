@@ -173,9 +173,9 @@ private:
         }
      }
 
-   // Upgrade #3b: Zero-flicker in-place horizontal ray + right-edge label upsert
+   // Upgrade #3b: Zero-flicker in-place horizontal ray + left-edge label upsert
    void DrawRay(string suffix, double price, datetime tLeft, datetime tRight,
-                color clr, ENUM_LINE_STYLE style, int width, string label)
+                color clr, ENUM_LINE_STYLE style, int width, string label, datetime lblTime = 0)
      {
       string ln = XAU_FIB_OBJ_PREFIX + suffix + "_ln";
       string lb = XAU_FIB_OBJ_PREFIX + suffix + "_lb";
@@ -207,13 +207,14 @@ private:
          ObjectSetInteger(0, ln, OBJPROP_WIDTH, width);
         }
 
+      datetime effectiveLblTime = (lblTime > 0) ? lblTime : tLeft;
       if(ObjectFind(0, lb) < 0)
         {
-         if(ObjectCreate(0, lb, OBJ_TEXT, 0, tRight, price))
+         if(ObjectCreate(0, lb, OBJ_TEXT, 0, effectiveLblTime, price))
            {
             ObjectSetInteger(0, lb, OBJPROP_FONTSIZE, 7);
             ObjectSetString(0, lb, OBJPROP_FONT, "Consolas");
-            ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_LEFT);
+            ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
             ObjectSetInteger(0, lb, OBJPROP_SELECTABLE, false);
             ObjectSetInteger(0, lb, OBJPROP_HIDDEN, true);
             ObjectSetInteger(0, lb, OBJPROP_BACK, false);
@@ -221,12 +222,13 @@ private:
         }
       else
         {
-         ObjectMove(0, lb, 0, tRight, price);
+         ObjectMove(0, lb, 0, effectiveLblTime, price);
         }
       if(ObjectFind(0, lb) >= 0)
         {
          ObjectSetString(0, lb, OBJPROP_TEXT, " " + label);
          ObjectSetInteger(0, lb, OBJPROP_COLOR, clr);
+         ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
         }
      }
 
@@ -743,10 +745,22 @@ public:
       if(key == m_lastDrawKey) return;
       m_lastDrawKey = key;
 
+      // Elongate Fib left (>= 28 bars, up to 56 bars) and keep right edge cleanly left of S/R (+2) and VP margin
       datetime tLeft  = (m_state.retAnchorATime > 0 && m_state.retAnchorATime < now)
-                        ? MathMax(m_state.retAnchorATime, now - 40 * barSecs)
-                        : (now - 16 * barSecs);
-      datetime tRight = now + 4 * barSecs;
+                        ? MathMax(MathMin(m_state.retAnchorATime, now - 28 * barSecs), now - 56 * barSecs)
+                        : (now - 28 * barSecs);
+      datetime tRight = now + 1 * barSecs;
+
+      // Anchor Fib numbers at the left end (clamped inside visible viewport) so they never clash with S/R or VP
+      datetime lblTime = tLeft;
+      int firstVis = (int)ChartGetInteger(0, CHART_FIRST_VISIBLE_BAR);
+      if(firstVis > 2)
+        {
+         datetime visLeft = iTime(_Symbol, PERIOD_CURRENT, firstVis - 2);
+         if(visLeft > 0 && visLeft > lblTime) lblTime = visLeft;
+        }
+      datetime maxLblTime = now - 2 * barSecs;
+      if(lblTime > maxLblTime) lblTime = maxLblTime;
 
       // Shaded Golden Pocket (38.2% - 61.8%) rectangle — updated in-place (zero flicker)
       string gpBox = XAU_FIB_OBJ_PREFIX + "gp_box";
@@ -777,13 +791,13 @@ public:
          color c618 = (m_state.goldenRejected || m_state.activeLevelLabel == "61.8%") ? C'244,114,182' : C'217,70,239';
 
          DrawRay("r382", m_state.ret382, tLeft, tRight, c382, STYLE_DOT,  1,
-                 "F 38.2%" + ClusterBadge(m_state.ret382Cluster));
+                 "F 38.2%" + ClusterBadge(m_state.ret382Cluster), lblTime);
          DrawRay("r500", m_state.ret500, tLeft, tRight, c500, STYLE_DASH, 1,
-                 "F 50.0%" + ClusterBadge(m_state.ret500Cluster));
+                 "F 50.0%" + ClusterBadge(m_state.ret500Cluster), lblTime);
          DrawRay("r618", m_state.ret618, tLeft, tRight, c618, STYLE_SOLID, gpActive ? 2 : 1,
-                 (m_state.goldenRejected ? "F 61.8% REJ" : "F 61.8%") + ClusterBadge(m_state.ret618Cluster));
+                 (m_state.goldenRejected ? "F 61.8% REJ" : "F 61.8%") + ClusterBadge(m_state.ret618Cluster), lblTime);
          if(m_state.ret786 > 0.0)
-            DrawRay("r786", m_state.ret786, tLeft, tRight, C'120,130,150', STYLE_DOT, 1, "F 78.6%");
+            DrawRay("r786", m_state.ret786, tLeft, tRight, C'120,130,150', STYLE_DOT, 1, "F 78.6%", lblTime);
          else
             RemoveRay("r786");
         }
@@ -798,7 +812,7 @@ public:
         {
          bool hit100 = (m_state.zone == FIB_ZONE_EXT_100);
          DrawRay("e1000", m_state.ext1000, tLeft, tRight, hit100 ? C'45,212,191' : C'71,130,138',
-                 STYLE_DOT, 1, "F 100%");
+                 STYLE_DOT, 1, "F 100%", lblTime);
         }
       else RemoveRay("e1000");
 
@@ -806,7 +820,7 @@ public:
         {
          color c127 = (m_state.activeLevelLabel == "127.2%") ? C'56,189,248' : C'71,126,162';
          DrawRay("e1272", m_state.ext1272, tLeft, tRight, c127, STYLE_DOT, 1,
-                 "Ext 127.2%" + ClusterBadge(m_state.ext1272Cluster));
+                 "Ext 127.2%" + ClusterBadge(m_state.ext1272Cluster), lblTime);
         }
       else RemoveRay("e1272");
 
@@ -815,7 +829,7 @@ public:
          bool hit161 = (m_state.activeExtTier == 2 || m_state.activeLevelLabel == "161.8%");
          color c161  = hit161 ? C'255,87,34' : C'251,146,60';
          DrawRay("e1618", m_state.ext1618, tLeft, tRight, c161, STYLE_SOLID, hit161 ? 2 : 1,
-                 (hit161 ? "Ext 161.8% !" : "Ext 161.8%") + ClusterBadge(m_state.ext1618Cluster));
+                 (hit161 ? "Ext 161.8% !" : "Ext 161.8%") + ClusterBadge(m_state.ext1618Cluster), lblTime);
         }
       else RemoveRay("e1618");
 
@@ -823,7 +837,7 @@ public:
         {
          bool hit200 = (m_state.activeExtTier == 3 || m_state.activeLevelLabel == "200.0%");
          DrawRay("e2000", m_state.ext2000, tLeft, tRight, hit200 ? C'255,87,34' : C'245,158,11',
-                 STYLE_DASH, hit200 ? 2 : 1, "Ext 200%" + ClusterBadge(m_state.ext2000Cluster));
+                 STYLE_DASH, hit200 ? 2 : 1, "Ext 200%" + ClusterBadge(m_state.ext2000Cluster), lblTime);
         }
       else RemoveRay("e2000");
 
@@ -831,7 +845,7 @@ public:
         {
          bool hit261 = (m_state.activeExtTier == 4 || m_state.activeLevelLabel == "261.8%");
          DrawRay("e2618", m_state.ext2618, tLeft, tRight, C'239,68,68', STYLE_SOLID, hit261 ? 2 : 1,
-                 "Ext 261.8%" + ClusterBadge(m_state.ext2618Cluster));
+                 "Ext 261.8%" + ClusterBadge(m_state.ext2618Cluster), lblTime);
         }
       else RemoveRay("e2618");
      }

@@ -1785,8 +1785,10 @@ function renderSrBoxes(){
   const w = rect.width;
   const h = rect.height;
 
-  // Long length extending across the chart towards the price scale
-  let xRightEdge = w - 45;
+  // Stop S/R wall lines & right-aligned labels cleanly left of Volume Profile (+ opposite left-anchored Fib numbers)
+  let xRightEdge = (window.IziShared && window.IziShared.rightMarginLayout)
+    ? window.IziShared.rightMarginLayout(chart, w, false, _vpWanted).contentRight
+    : (w - 45);
 
   _activeWallStates.forEach(item => {
     try {
@@ -1878,6 +1880,7 @@ function renderFibOverlay(fib){
   window.IziShared.FibOverlay.render($('fibCanvas'), chart, candleSeries, _lastFibLevels, {
     enabled: _fibWanted,
     compact: false,
+    vpVisible: _vpWanted,
     candles: _pcData && Array.isArray(_pcData.candles) ? _pcData.candles : null,
   });
 }
@@ -1890,6 +1893,8 @@ function toggleVp(){
     btn.textContent = 'VP';
   }
   renderVolumeProfile(_lastVpData);
+  renderFibOverlay();
+  renderSrBoxes();
 }
 
 function renderVolumeProfile(vp){

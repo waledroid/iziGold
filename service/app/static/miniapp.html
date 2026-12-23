@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
-<script src="/static/chart_shared.js?v=20261209_6walls1"></script>
+<script src="/static/chart_shared.js?v=20261223_fiblayout1"></script>
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 <style>
 :root {
@@ -1686,6 +1686,7 @@ body {
       {
         enabled: _fibWanted,
         compact: true,
+        vpVisible: _vpWanted,
         candles: _lastCandles
       }
     );
@@ -1891,7 +1892,9 @@ body {
 
   function _drawActiveSrZones(ctx, w, h) {
     if (!_srWanted || !series || !chart || !_activeSrWallStates.length) return;
-    var xRight = Math.max(60, w - 58);
+    var xRight = (window.IziShared && window.IziShared.rightMarginLayout)
+      ? window.IziShared.rightMarginLayout(chart, w, true, _vpWanted).contentRight
+      : Math.max(60, w - 58);
     for (var i = 0; i < _activeSrWallStates.length; i++) {
       var item = _activeSrWallStates[i];
       if (!item || (item.state !== "testing" && item.state !== "armed")) continue;
@@ -3217,6 +3220,8 @@ body {
     var btn = document.getElementById("btnVp");
     if (btn) btn.classList.toggle("active", _vpWanted);
     renderVolumeProfile();
+    renderFibOverlay();
+    try { renderRiskRewardTool(); } catch (e) {}
   }
 
   function toggleSr() {

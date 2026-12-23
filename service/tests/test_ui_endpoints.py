@@ -264,7 +264,7 @@ def test_dashboard_group_trades_simultaneous_sl_and_direction_matching(client):
     dash_html = client.get("/static/dashboard.html").text
     dash_js = client.get("/static/dashboard.js").text
 
-    assert "/static/dashboard.js?v=20261223_groupfix2" in dash_html
+    assert "/static/dashboard.js?v=20261223_fiblayout1" in dash_html
     assert "diffTickets" in dash_js
     assert "c.direction === dir" in dash_js
     assert "Closed (unlogged)" in dash_js
@@ -369,3 +369,31 @@ console.log(JSON.stringify({ ok: true }));
 """
     proc = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
     assert json.loads(proc.stdout.strip()) == {"ok": True}
+
+
+def test_chart_overlay_lane_separation_vp_fib_sr(client):
+    """Verify Volume Profile, elongated Fib plot, and S/R wall labels occupy separate lanes."""
+    from pathlib import Path
+
+    shared = client.get("/static/chart_shared.js").text
+    dash_html = client.get("/static/dashboard.html").text
+    dash_js = client.get("/static/dashboard.js").text
+    mini_html = client.get("/static/miniapp.html").text
+
+    assert "function computeRightMarginLayout(" in shared
+    assert "rightMarginLayout: computeRightMarginLayout" in shared
+    assert "const xRight = layout.contentRight;" in shared
+    assert "vpVisible: _vpWanted" in dash_js
+    assert "vpVisible: _vpWanted" in mini_html
+    assert "chart_shared.js?v=20261223_fiblayout1" in dash_html
+    assert "chart_shared.js?v=20261223_fiblayout1" in mini_html
+
+    root = Path(__file__).resolve().parents[2]
+    fib_mqh = (root / "mt5" / "Include" / "iziWave" / "Modules" / "FibEngineModule.mqh").read_text(encoding="utf-8")
+    vp_mqh = (root / "mt5" / "Include" / "iziWave" / "VolumeProfile.mqh").read_text(encoding="utf-8")
+    sr_mqh = (root / "mt5" / "Include" / "iziWave" / "SrBoxes.mqh").read_text(encoding="utf-8")
+
+    assert "now - 28 * barSecs" in fib_mqh and "now - 56 * barSecs" in fib_mqh
+    assert "datetime tRight = now + 1 * barSecs;" in fib_mqh
+    assert "ANCHOR_RIGHT_LOWER" in vp_mqh
+    assert "datetime rightT = now + 2 * barSecs;" in sr_mqh
