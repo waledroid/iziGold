@@ -618,11 +618,15 @@
       // Stop Fib cleanly to the left of Volume Profile labels + histogram with an empty gap
       const xRight = layout.fibRight;
 
-      // Anchor Fib left edge strictly at the current wave's start (t_a) — never stretch into previous wave
+      // Anchor visual Fib box strictly at the current HalfTrend wave flip (wave_id),
+      // never stretching back into the previous wave (fallback t_a if wave_id missing).
+      const anchorTs = (isFiniteNum(Number(fib.wave_id)) && Number(fib.wave_id) > 0)
+        ? Number(fib.wave_id)
+        : Number(fib.t_a);
       let xLeft = Math.max(8, xRight - (compact ? 80 : 120));
-      if (isFiniteNum(Number(fib.t_a)) && Number(fib.t_a) > 0) {
+      if (isFiniteNum(anchorTs) && anchorTs > 0) {
         try {
-          let tA = Number(fib.t_a);
+          let tA = anchorTs;
           const candles = Array.isArray(opts.candles) ? opts.candles : null;
           if (candles && candles.length) {
             // Snap tA to nearest candle time <= tA

@@ -756,9 +756,11 @@ public:
       int vpHistW = MathMin(6, MathMax(4, marginBars / 3));
       int fibEndBars = MathMax(3, marginBars - vpHistW - 6);
 
-      // Anchor Fib strictly at the current wave's start (A) so it never bleeds into the previous wave
-      datetime tLeft  = (m_state.retAnchorATime > 0 && m_state.retAnchorATime <= now)
-                        ? MathMax(m_state.retAnchorATime, now - 56 * barSecs)
+      // Anchor visual Fib box strictly at the current HalfTrend wave flip (waveId),
+      // while keeping the swing-high/low price math anchored at retAnchorA (A -> B).
+      datetime waveFlipT = (m_state.waveId > 0) ? (datetime)m_state.waveId : m_state.retAnchorATime;
+      datetime tLeft  = (waveFlipT > 0 && waveFlipT <= now)
+                        ? MathMax(waveFlipT, now - 56 * barSecs)
                         : (now - 1 * barSecs);
       datetime tRight = now + fibEndBars * barSecs;
       datetime lblTime = tRight;

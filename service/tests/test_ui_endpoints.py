@@ -387,8 +387,9 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     assert ".srRight" in mini_html
     assert "vpVisible: _vpWanted" in dash_js
     assert "vpVisible: _vpWanted" in mini_html
-    assert "chart_shared.js?v=20261223_fibanchor1" in dash_html
-    assert "chart_shared.js?v=20261223_fibanchor1" in mini_html
+    assert "chart_shared.js?v=20261223_fibanchor2" in dash_html
+    assert "chart_shared.js?v=20261223_fibanchor2" in mini_html
+    assert "Number(fib.wave_id)" in shared
     assert "Math.min(cx, xRight - 28)" in shared
 
     root = Path(__file__).resolve().parents[2]
@@ -396,7 +397,8 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     vp_mqh = (root / "mt5" / "Include" / "iziWave" / "VolumeProfile.mqh").read_text(encoding="utf-8")
     sr_mqh = (root / "mt5" / "Include" / "iziWave" / "SrBoxes.mqh").read_text(encoding="utf-8")
 
-    assert "MathMax(m_state.retAnchorATime, now - 56 * barSecs)" in fib_mqh
+    assert "MathMax(waveFlipT, now - 56 * barSecs)" in fib_mqh
+    assert "(datetime)m_state.waveId" in fib_mqh
     assert "now - 28 * barSecs" not in fib_mqh
     assert "int fibEndBars = MathMax(3, marginBars - vpHistW - 6);" in fib_mqh
     assert "ANCHOR_RIGHT_LOWER" in fib_mqh
