@@ -264,7 +264,7 @@ def test_dashboard_group_trades_simultaneous_sl_and_direction_matching(client):
     dash_html = client.get("/static/dashboard.html").text
     dash_js = client.get("/static/dashboard.js").text
 
-    assert "/static/dashboard.js?v=20261223_groupfix1" in dash_html
+    assert "/static/dashboard.js?v=20261223_groupfix2" in dash_html
     assert "diffTickets" in dash_js
     assert "c.direction === dir" in dash_js
     assert "Closed (unlogged)" in dash_js
@@ -316,4 +316,56 @@ assert.ok(Math.abs(newer.totalProfit - 3.0) < 0.001);
 console.log(JSON.stringify({ ok: true }));
 """
     proc = subprocess.run([node, "-e", sample_script], capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout.strip()) == {"ok": True}
+
+
+def test_dashboard_live_heartbeat_prevents_false_holding(client):
+    """Cross-check live MT5 heartbeat positions so flat symbols never stick on Holding."""
+    import json
+    import shutil
+    import subprocess
+
+    dash_js = client.get("/static/dashboard.js").text
+    assert "function liveSymbolIsFlat(" in dash_js
+    assert "Closed (sync pending)" in dash_js
+    assert "_lastLivePosSig" in dash_js
+
+    node = shutil.which("node")
+    if not node:
+        return
+
+    start = dash_js.index("function liveSymbolIsFlat(")
+    end = dash_js.index("\nfunction _computeLivePosSig(", start)
+    fn_src = "let _lastStateSnapshot = null;\n" + dash_js[start:end]
+
+    script = fn_src + r"""
+const assert = require('assert');
+// Fresh flat per-symbol heartbeat -> true
+assert.strictEqual(liveSymbolIsFlat('BTCUSD', {
+  heartbeats: { BTCUSD: { age_s: 1.2, heartbeat: { positions: [] } } },
+}), true);
+// Fresh open position on symbol -> false
+assert.strictEqual(liveSymbolIsFlat('BTCUSD', {
+  heartbeats: { BTCUSD: { age_s: 1.2, heartbeat: { positions: [{ ticket: 1 }] } } },
+}), false);
+// Stale heartbeat (>30s) -> false (fail-safe)
+assert.strictEqual(liveSymbolIsFlat('BTCUSD', {
+  heartbeats: { BTCUSD: { age_s: 45, heartbeat: { positions: [] } } },
+}), false);
+// Missing per-symbol entry falls back to fresh all_positions
+assert.strictEqual(liveSymbolIsFlat('BTCUSD', {
+  age_s: 2.0,
+  heartbeats: {},
+  all_positions: [{ symbol: 'XAUUSD' }],
+}), true);
+assert.strictEqual(liveSymbolIsFlat('XAUUSD', {
+  age_s: 2.0,
+  heartbeats: {},
+  all_positions: [{ symbol: 'XAUUSD' }],
+}), false);
+// Null snapshot -> false
+assert.strictEqual(liveSymbolIsFlat('BTCUSD', null), false);
+console.log(JSON.stringify({ ok: true }));
+"""
+    proc = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
     assert json.loads(proc.stdout.strip()) == {"ok": True}

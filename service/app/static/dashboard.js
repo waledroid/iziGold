@@ -198,6 +198,38 @@ function switchDockTab(tabId){
 }
 
 let _lastStateSnapshot = null;
+let _lastLivePosSig = '';
+
+function liveSymbolIsFlat(symbol, snapshot){
+  const s = (snapshot !== undefined) ? snapshot : _lastStateSnapshot;
+  if(!s || typeof s !== 'object') return false;
+  const sym = (symbol || 'XAUUSD').toUpperCase();
+  const hbs = s.heartbeats || {};
+  const hbEntry = hbs[sym] || null;
+  if(hbEntry && hbEntry.age_s != null && Number(hbEntry.age_s) <= 30 && hbEntry.heartbeat && Array.isArray(hbEntry.heartbeat.positions)){
+    return hbEntry.heartbeat.positions.length === 0;
+  }
+  if(s.age_s != null && Number(s.age_s) <= 30 && Array.isArray(s.all_positions)){
+    return !s.all_positions.some(p => ((p && p.symbol) || '').toUpperCase() === sym);
+  }
+  return false;
+}
+
+function _computeLivePosSig(s){
+  if(!s || typeof s !== 'object') return '';
+  const hbs = s.heartbeats || {};
+  const keys = Object.keys(hbs).sort();
+  if(keys.length){
+    return keys.map(k => {
+      const e = hbs[k];
+      const fresh = e && e.age_s != null && Number(e.age_s) <= 30;
+      const cnt = (fresh && e.heartbeat && Array.isArray(e.heartbeat.positions)) ? e.heartbeat.positions.length : '?';
+      return `${k}:${cnt}`;
+    }).join('|');
+  }
+  const freshAll = s.age_s != null && Number(s.age_s) <= 30 && Array.isArray(s.all_positions);
+  return freshAll ? `ALL:${s.all_positions.length}` : '';
+}
 
 function evalVpEnergy(vp, dir, px){
   return window.IziShared ? window.IziShared.VolumeProfile.evalEnergy(vp, dir, px) : '';
@@ -365,6 +397,13 @@ async function state(){
   try {
     const s=await j('/api/state');
     _lastStateSnapshot = s;
+    const livePosSig = _computeLivePosSig(s);
+    if(livePosSig !== _lastLivePosSig){
+      _lastLivePosSig = livePosSig;
+      if(_activeTab === 'trades' && _trades && _trades.length){
+        renderTradesTable(_trades);
+      }
+    }
     updateAssetPauseButtons(s);
     svcOk();
     $('stale').style.display=(s.age_s==null||s.age_s>30)?'flex':'none';
@@ -2510,8 +2549,12 @@ function renderTradesTable(trades){
         ? '<span class="chip chip-pos" style="font-weight:800;font-size:11px;letter-spacing:0.02em;">▲ BUY</span>'
         : '<span class="chip chip-neg" style="font-weight:800;font-size:11px;letter-spacing:0.02em;">▼ SELL</span>';
       
-      const timeSpanStr = formatGroupTimeSpan(c.startTs, c.endTs, c.closed);
-      const isHolding = !c.closed && c.exits.length === 0;
+      const ageSinceOpen = c.startTs ? ((Date.now() / 1000) - Number(c.startTs)) : 999;
+      const symFlat = !c.closed && ageSinceOpen > 15 && liveSymbolIsFlat(c.symbol);
+      const effectiveClosed = c.closed || symFlat;
+      const timeSpanStr = formatGroupTimeSpan(c.startTs, c.endTs, effectiveClosed);
+      const isHolding = !effectiveClosed && c.exits.length === 0;
+      const effectiveReason = (!c.closed && symFlat && !c.finalReason) ? 'Closed (sync pending)' : (c.finalReason || 'Closed');
       const pnlHtml = isHolding
         ? '<span class="chip chip-gold mono" style="font-weight:700;font-size:11px;">Holding</span>'
         : (c.exits.length === 0
@@ -2523,7 +2566,7 @@ function renderTradesTable(trades){
         : 'Single Leg';
 
       const statusBadge = !isHolding
-        ? `<span class="chip chip-muted" style="font-size:10.5px;">${esc(c.finalReason || 'Closed')}</span>`
+        ? `<span class="chip chip-muted" style="font-size:10.5px;">${esc(effectiveReason)}</span>`
         : `<span class="chip chip-pos" style="font-size:10.5px;font-weight:700;">● Active</span>`;
 
       // Build rows for each leg: Entry, Pyramids, Exits
@@ -2593,7 +2636,7 @@ function renderTradesTable(trades){
           `</tr>`);
       });
 
-      const activeNotice = (!c.closed && !c.exits.length)
+      const activeNotice = isHolding
         ? `<div style="padding:6px 12px;font-size:11px;color:var(--gold-primary);background:rgba(245,158,11,0.06);border-top:1px solid rgba(245,158,11,0.12);display:flex;align-items:center;gap:6px;"><span>⏳</span><span>Position active — riding HalfTrend wave</span></div>`
         : '';
 
