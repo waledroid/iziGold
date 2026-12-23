@@ -2292,17 +2292,28 @@ function groupTrades(rawTrades){
   });
 
   // Client-side de-duplication: discard duplicate trade events within 3s
+  // without dropping distinct multi-leg closes that share timestamp & price.
   const deduped = [];
   for (const t of sorted) {
     if (deduped.length > 0) {
       const prev = deduped[deduped.length - 1];
+      const tkCur = Number(t.ticket) || 0;
+      const tkPrev = Number(prev.ticket) || 0;
+      const diffTickets = (tkCur > 0 && tkPrev > 0 && tkCur !== tkPrev);
+      const sameTicket = (tkCur > 0 && tkCur === tkPrev);
       const sameEvent = (t.event || '').toLowerCase() === (prev.event || '').toLowerCase();
       const sameSym = (t.symbol || 'XAUUSD').toUpperCase() === (prev.symbol || 'XAUUSD').toUpperCase();
       const sameDir = (t.direction || '').toUpperCase() === (prev.direction || '').toUpperCase();
       const samePx = Math.abs((Number(t.price) || 0) - (Number(prev.price) || 0)) < 0.001;
       const sameLots = Math.abs((Number(t.lots) || 0) - (Number(prev.lots) || 0)) < 0.001;
+      const samePnl = Math.abs((Number(t.profit) || 0) - (Number(prev.profit) || 0)) < 0.005;
       const sameTs = Math.abs((t.ts || 0) - (prev.ts || 0)) <= 3;
-      if (sameEvent && sameSym && sameDir && samePx && sameLots && sameTs) {
+      const isDup = !diffTickets && sameEvent && sameSym && sameDir && sameTs && (sameTicket || (samePx && sameLots && samePnl));
+      if (isDup) {
+        const tIsFinal = (t.final === 1 || t.final === true || String(t.final).toLowerCase() === 'true');
+        if (tIsFinal) {
+          deduped[deduped.length - 1] = Object.assign({}, prev, { final: 1 });
+        }
         continue;
       }
     }
@@ -2314,15 +2325,24 @@ function groupTrades(rawTrades){
 
   for (const t of deduped) {
     const sym = (t.symbol || 'XAUUSD').toUpperCase();
+    const dir = (t.direction || 'BUY').toUpperCase();
     const strat = t.strategy_id || 'izi5';
     const ev = (t.event || '').toLowerCase();
 
     if (ev === 'open') {
+      // iziWave runs a single basket per symbol; auto-close any stale unclosed campaign.
+      for (let idx = openCampaigns.length - 1; idx >= 0; idx--) {
+        if (openCampaigns[idx].symbol === sym && !openCampaigns[idx].closed) {
+          openCampaigns[idx].closed = true;
+          if (!openCampaigns[idx].finalReason) openCampaigns[idx].finalReason = 'Closed (unlogged)';
+          openCampaigns.splice(idx, 1);
+        }
+      }
       const camp = {
         id: 'c_' + (t.id || Math.random().toString(36).slice(2)),
         symbol: sym,
         strategy_id: strat,
-        direction: (t.direction || 'BUY').toUpperCase(),
+        direction: dir,
         startTs: t.ts || 0,
         endTs: t.ts || 0,
         entry: t,
@@ -2335,13 +2355,13 @@ function groupTrades(rawTrades){
       campaigns.push(camp);
       openCampaigns.push(camp);
     } else if (ev === 'add') {
-      let camp = openCampaigns.slice().reverse().find(c => c.symbol === sym && !c.closed);
+      let camp = openCampaigns.slice().reverse().find(c => c.symbol === sym && c.direction === dir && !c.closed);
       if (!camp) {
         camp = {
           id: 'c_add_' + (t.id || Math.random().toString(36).slice(2)),
           symbol: sym,
           strategy_id: strat,
-          direction: (t.direction || 'BUY').toUpperCase(),
+          direction: dir,
           startTs: t.ts || 0,
           endTs: t.ts || 0,
           entry: null,
@@ -2358,9 +2378,9 @@ function groupTrades(rawTrades){
       camp.openLots += (Number(t.lots) || 0);
       if (t.ts && t.ts > camp.endTs) camp.endTs = t.ts;
     } else if (ev === 'close') {
-      let camp = openCampaigns.find(c => c.symbol === sym && !c.closed && c.openLots > 0.001);
+      let camp = openCampaigns.find(c => c.symbol === sym && c.direction === dir && !c.closed && c.openLots > 0.001);
       if (!camp) {
-        camp = openCampaigns.find(c => c.symbol === sym && !c.closed);
+        camp = openCampaigns.find(c => c.symbol === sym && c.direction === dir && !c.closed);
       }
       if (!camp) {
         camp = {
@@ -2492,9 +2512,11 @@ function renderTradesTable(trades){
       
       const timeSpanStr = formatGroupTimeSpan(c.startTs, c.endTs, c.closed);
       const isHolding = !c.closed && c.exits.length === 0;
-      const pnlHtml = !isHolding
-        ? `<span class="${c.totalProfit >= 0 ? 'pos' : 'neg'} mono" style="font-size:13px;font-weight:800;">${c.totalProfit >= 0 ? '+' : ''}$${fmt(c.totalProfit, 2)}</span>`
-        : '<span class="chip chip-gold mono" style="font-weight:700;font-size:11px;">Holding</span>';
+      const pnlHtml = isHolding
+        ? '<span class="chip chip-gold mono" style="font-weight:700;font-size:11px;">Holding</span>'
+        : (c.exits.length === 0
+            ? '<span class="mono" style="color:var(--text-dim);font-size:12px;">—</span>'
+            : `<span class="${c.totalProfit >= 0 ? 'pos' : 'neg'} mono" style="font-size:13px;font-weight:800;">${c.totalProfit >= 0 ? '+' : ''}$${fmt(c.totalProfit, 2)}</span>`);
 
       const legCountStr = c.pyramids.length > 0
         ? `1 Entry + ${c.pyramids.length} ${c.pyramids.length === 1 ? 'Pyramid' : 'Pyramids'} (${1 + c.pyramids.length} legs)`

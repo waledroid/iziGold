@@ -253,3 +253,67 @@ def test_trade_history_day_separation_webapp_and_miniapp(client):
     assert ".deal-card.deal-day-break" in mini_html
     assert ".deal-card.deal-day-break.deal-log-card" in mini_html
     assert 'deal-day-break' in mini_html
+
+
+def test_dashboard_group_trades_simultaneous_sl_and_direction_matching(client):
+    """Regression test for simultaneous multi-leg SL closes sharing timestamp & price."""
+    import json
+    import shutil
+    import subprocess
+
+    dash_html = client.get("/static/dashboard.html").text
+    dash_js = client.get("/static/dashboard.js").text
+
+    assert "/static/dashboard.js?v=20261223_groupfix1" in dash_html
+    assert "diffTickets" in dash_js
+    assert "c.direction === dir" in dash_js
+    assert "Closed (unlogged)" in dash_js
+
+    node = shutil.which("node")
+    if not node:
+        return
+
+    start = dash_js.index("function groupTrades(rawTrades){")
+    end = dash_js.index("\nfunction _tradeDayKey(", start)
+    fn_src = dash_js[start:end]
+
+    sample_script = fn_src + r"""
+const assert = require('assert');
+const trades = [
+  { id: 359, ts: 1000, event: 'open',  symbol: 'BTCUSD', direction: 'BUY',  lots: 0.03, price: 45485.39, profit: 0.0,    ticket: 2188132435, final: 1 },
+  { id: 360, ts: 1100, event: 'add',   symbol: 'BTCUSD', direction: 'BUY',  lots: 0.03, price: 45670.56, profit: 0.0,    ticket: 2188192430, final: 1 },
+  { id: 362, ts: 2000, event: 'close', symbol: 'BTCUSD', direction: 'BUY',  lots: 0.03, price: 45018.40, profit: -14.01, ticket: 1760930242, final: 0 },
+  { id: 363, ts: 2000, event: 'close', symbol: 'BTCUSD', direction: 'BUY',  lots: 0.03, price: 45018.40, profit: -19.56, ticket: 1760930248, final: 1 },
+  // True duplicate (same ticket within 3s) should still be collapsed
+  { id: 3630, ts: 2001, event: 'close', symbol: 'BTCUSD', direction: 'BUY', lots: 0.03, price: 45018.40, profit: -19.56, ticket: 1760930248, final: 1 },
+  { id: 364, ts: 3000, event: 'open',  symbol: 'BTCUSD', direction: 'SELL', lots: 0.03, price: 44737.53, profit: 0.0,    ticket: 2188506919, final: 1 },
+  { id: 365, ts: 4000, event: 'close', symbol: 'BTCUSD', direction: 'SELL', lots: 0.03, price: 45400.53, profit: -19.89, ticket: 1761281352, final: 1 },
+];
+const out = groupTrades(trades);
+assert.strictEqual(out.length, 2, 'expected 2 campaigns');
+const sell = out.find(c => c.entry && c.entry.id === 364);
+const buy  = out.find(c => c.entry && c.entry.id === 359);
+assert.ok(sell && buy);
+assert.strictEqual(buy.closed, true);
+assert.strictEqual(buy.exits.length, 2);
+assert.ok(Math.abs(buy.totalProfit - (-33.57)) < 0.001, 'buy profit=' + buy.totalProfit);
+assert.strictEqual(sell.closed, true);
+assert.strictEqual(sell.direction, 'SELL');
+assert.ok(Math.abs(sell.totalProfit - (-19.89)) < 0.001, 'sell profit=' + sell.totalProfit);
+
+// Stale unclosed open on same symbol gets closed when next open arrives
+const staleOut = groupTrades([
+  { id: 1, ts: 100, event: 'open', symbol: 'BTCUSD', direction: 'BUY', lots: 0.03, price: 45000, profit: 0, ticket: 101, final: 1 },
+  { id: 2, ts: 500, event: 'open', symbol: 'BTCUSD', direction: 'SELL', lots: 0.03, price: 44900, profit: 0, ticket: 102, final: 1 },
+  { id: 3, ts: 600, event: 'close', symbol: 'BTCUSD', direction: 'SELL', lots: 0.03, price: 44800, profit: 3.0, ticket: 103, final: 1 },
+]);
+const stale = staleOut.find(c => c.entry && c.entry.id === 1);
+const newer = staleOut.find(c => c.entry && c.entry.id === 2);
+assert.strictEqual(stale.closed, true);
+assert.strictEqual(stale.finalReason, 'Closed (unlogged)');
+assert.strictEqual(newer.closed, true);
+assert.ok(Math.abs(newer.totalProfit - 3.0) < 0.001);
+console.log(JSON.stringify({ ok: true }));
+"""
+    proc = subprocess.run([node, "-e", sample_script], capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout.strip()) == {"ok": True}
