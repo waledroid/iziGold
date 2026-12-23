@@ -33,6 +33,21 @@ private:
    bool           m_plVpNoPocAdds;
    double         m_vpPocPrice;
    int            m_vpEnergyLevel;
+   string         m_lastPyrSkipKey;
+   datetime       m_lastPyrSkipTime;
+
+   void LogPyrSkip(string reason, double totalAdv, double atrVal)
+     {
+      if(atrVal <= 0.0 || totalAdv < 0.25 * atrVal) return;
+      long wid = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
+      string key = StringFormat("%I64d|%s", wid, reason);
+      datetime now = TimeCurrent();
+      if(key == m_lastPyrSkipKey && (now - m_lastPyrSkipTime) < 300) return;
+      m_lastPyrSkipKey  = key;
+      m_lastPyrSkipTime = now;
+      PrintFormat("PyramidManager: Add skipped (%s) | adv=+%.2f ATR | wave #%I64d",
+                  reason, totalAdv / atrVal, wid);
+     }
 
 public:
    CPyramidManager()
@@ -51,7 +66,9 @@ public:
         m_plUseInternalSl(true),
         m_plVpNoPocAdds(false),
         m_vpPocPrice(0.0),
-        m_vpEnergyLevel(2)
+        m_vpEnergyLevel(2),
+        m_lastPyrSkipKey(""),
+        m_lastPyrSkipTime(0)
      {}
 
    void Configure(CTradeManager *trades, CRiskManager *risk, CSrZoneSet *srZones,
@@ -103,45 +120,96 @@ public:
      {
       if(!m_enabled || pendingCounterFlip || m_trades == NULL || atrVal <= 0.0) return;
       if(!m_plAllowAdd1 && !m_plAllowAdd2) return;
+      if(bankerDone) return;
       if(m_risk != NULL && !m_risk.InTradingWindow()) return;
 
-      // Option D Fast NO-SL Fib Pyramids:
-      // - ADX >= 20 trend strength required; hard exhaustion ceiling at Fib >= 127.2%.
-      // - Chop / priorChopProbe / VP-LOW locks are bypassed in Fib mode so pyramids fire on winners >= +0.25/+0.30 ATR.
+      bool add1Fired = (GlobalVariableGet(m_trades.Add1FiredKeyPub()) >= 0.5);
+      bool add2Fired = (GlobalVariableGet(m_trades.Add2FiredKeyPub()) >= 0.5);
+      if(add1Fired && (!m_plAllowAdd2 || add2Fired)) return;
+
+      // Option 1 (Hybrid-Runner Fib Pyramids):
+      // - In Fib pyramid mode: do NOT hard-block Add #1 on prior-3-wave chop (chop3 < 0.25) or
+      //   wave travel >= 3.50 ATR (EXHAUSTED); real guards are ADX >= 20, Fib < 127.2%, EMA50, and internal SL.
+      //   Keep waveExhausted guard for Add #2 when internal SL ladder is active.
       // - When Fib Pyramids is OFF: legacy chop/EXHAUSTED/VP lock remains intact.
       bool fibPyrMode = (m_pipeline != NULL && m_fibEngine != NULL &&
                          m_pipeline.m_stage8.UseFibPyramids() && m_fibEngine.State().valid);
       bool isDeadChop = (m_waveInfo != NULL &&
                          (m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP));
-      if(isDeadChop) return;
       if(fibPyrMode)
         {
-         if(m_fibEngine.State().curExtPct >= 1.272) return;
+         double extPct = m_fibEngine.State().curExtPct;
+         if(extPct >= 1.272)
+           {
+            LogPyrSkip(StringFormat("Fib %.0f%% >= 127.2%% ceiling", extPct * 100.0), totalAdv, atrVal);
+            return;
+           }
          if(m_plUseInternalSl)
            {
             bool waveExhausted = (m_waveInfo != NULL && m_waveInfo.Category() == WAVE_CAT_EXHAUSTED);
-            if(waveExhausted || m_vpEnergyLevel <= 0) return;
+            if(add1Fired && waveExhausted)
+              {
+               LogPyrSkip("wave EXHAUSTED (Add #2)", totalAdv, atrVal);
+               return;
+              }
+            if(m_vpEnergyLevel <= 0)
+              {
+               LogPyrSkip("VP LOW", totalAdv, atrVal);
+               return;
+              }
            }
          if(m_risk != NULL)
            {
             double adxNow = m_risk.GetCurrentAdx();
-            if(adxNow > 0.0 && adxNow < 20.0) return;
+            if(adxNow > 0.0 && adxNow < 20.0)
+              {
+               LogPyrSkip(StringFormat("ADX %.1f < 20", adxNow), totalAdv, atrVal);
+               return;
+              }
            }
         }
       else
         {
+         if(isDeadChop)
+           {
+            LogPyrSkip("dead chop (legacy)", totalAdv, atrVal);
+            return;
+           }
          bool waveLocked = (m_waveInfo != NULL && m_waveInfo.Category() == WAVE_CAT_EXHAUSTED);
-         if(waveLocked || m_vpEnergyLevel <= 0) return;
+         if(waveLocked)
+           {
+            LogPyrSkip("wave EXHAUSTED (legacy)", totalAdv, atrVal);
+            return;
+           }
+         if(m_vpEnergyLevel <= 0)
+           {
+            LogPyrSkip("VP LOW (legacy)", totalAdv, atrVal);
+            return;
+           }
         }
 
       if(m_plVpNoPocAdds && m_vpPocPrice > 0.0)
         {
          double distPocAtr = (isBuy ? (m_vpPocPrice - currentPx) : (currentPx - m_vpPocPrice)) / atrVal;
-         if(distPocAtr > 0.0 && distPocAtr < 0.50) return;
+         if(distPocAtr > 0.0 && distPocAtr < 0.50)
+           {
+            LogPyrSkip(StringFormat("POC wall %.2f ATR away", distPocAtr), totalAdv, atrVal);
+            return;
+           }
         }
 
       string spWhy = "";
-      if(!m_trades.CheckSpreadWithinAtrBudget(atrVal, spWhy)) return;
+      if(!m_trades.CheckSpreadWithinAtrBudget(atrVal, spWhy))
+        {
+         LogPyrSkip((spWhy != "") ? ("spread: " + spWhy) : "spread > ATR budget", totalAdv, atrVal);
+         return;
+        }
+
+      if(m_plReqEma55 && !emaConfirmed)
+        {
+         LogPyrSkip("waiting EMA50 confirmation", totalAdv, atrVal);
+         return;
+        }
 
       int beforeCount = m_trades.OpenCount();
       bool halfPyr = (!fibPyrMode && m_vpEnergyLevel == 1);
@@ -157,12 +225,10 @@ public:
             effAllowAdd2 = false;
         }
 
-      // Layer B (Fib Trade): when Fib Pyramids is ON, trigger Add #1 @ 100% & Add #2 @ 127.2%
-      // instead of fixed +0.75 / +1.25 ATR (strictly winners-only, same margin/S/R/EMA50 rails).
+      // Layer B (Fib Trade): when Fib Pyramids is ON, trigger Add #1 @ 50-100% & Add #2 @ 61.8-127.2%
+      // (strictly winners-only, same margin/S/R/EMA50/internal-SL rails).
       if(m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UseFibPyramids())
         {
-         bool add1Fired   = (GlobalVariableGet(m_trades.Add1FiredKeyPub()) >= 0.5);
-         bool add2Fired   = (GlobalVariableGet(m_trades.Add2FiredKeyPub()) >= 0.5);
          double add1Px    = GlobalVariableGet(m_trades.Add1EntryKeyPub());
          int fibSlot      = 0;
          double fibIntSl  = 0.0;
@@ -182,6 +248,10 @@ public:
                m_plAllowAdd1, effAllowAdd2, m_plReqEma55, m_plUseSrGuard, bankerHarvestAtr,
                add2Vol, fibSlot, fibIntSl, fibAddTag);
             m_trades.SetLastEntryPrice(lastEntry);
+           }
+         else if((!add1Fired && m_plAllowAdd1) || (add1Fired && !add2Fired && effAllowAdd2))
+           {
+            LogPyrSkip("waiting Fib step / 161.8% room", totalAdv, atrVal);
            }
         }
       else

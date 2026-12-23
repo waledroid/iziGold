@@ -604,8 +604,10 @@ def test_fib_next_step_pyramid_ladder_and_breakout_unlock():
 
     assert "m_fibEngine.State().curExtPct >= 1.272" in pyr_mgr
     assert "m_risk.GetCurrentAdx()" in pyr_mgr and "adxNow < 20.0" in pyr_mgr
-    assert "if(isDeadChop) return;" in pyr_mgr
+    assert "if(add1Fired && waveExhausted)" in pyr_mgr
     assert "if(m_plUseInternalSl)" in pyr_mgr and "m_vpEnergyLevel <= 0" in pyr_mgr
+    assert "LogPyrSkip(" in pyr_mgr
+    assert 'LogPyrSkip("dead chop (legacy)"' in pyr_mgr
     assert "bool halfPyr = (!fibPyrMode && m_vpEnergyLevel == 1);" in pyr_mgr
     assert "if(m_pipeline != NULL && m_pipeline.m_stage8.UseFibPyramids()) return false;" in pyr_mgr
 
