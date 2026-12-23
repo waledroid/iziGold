@@ -756,10 +756,10 @@ public:
       int vpHistW = MathMin(6, MathMax(4, marginBars / 3));
       int fibEndBars = MathMax(3, marginBars - vpHistW - 6);
 
-      // Elongate Fib left (>= 28 bars, up to 56 bars) and place right-aligned Fib numbers cleanly in the middle lane
-      datetime tLeft  = (m_state.retAnchorATime > 0 && m_state.retAnchorATime < now)
-                        ? MathMax(MathMin(m_state.retAnchorATime, now - 28 * barSecs), now - 56 * barSecs)
-                        : (now - 28 * barSecs);
+      // Anchor Fib strictly at the current wave's start (A) so it never bleeds into the previous wave
+      datetime tLeft  = (m_state.retAnchorATime > 0 && m_state.retAnchorATime <= now)
+                        ? MathMax(m_state.retAnchorATime, now - 56 * barSecs)
+                        : (now - 1 * barSecs);
       datetime tRight = now + fibEndBars * barSecs;
       datetime lblTime = tRight;
 

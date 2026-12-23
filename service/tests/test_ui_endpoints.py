@@ -387,15 +387,17 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     assert ".srRight" in mini_html
     assert "vpVisible: _vpWanted" in dash_js
     assert "vpVisible: _vpWanted" in mini_html
-    assert "chart_shared.js?v=20261223_fiblayout2" in dash_html
-    assert "chart_shared.js?v=20261223_fiblayout2" in mini_html
+    assert "chart_shared.js?v=20261223_fibanchor1" in dash_html
+    assert "chart_shared.js?v=20261223_fibanchor1" in mini_html
+    assert "Math.min(cx, xRight - 28)" in shared
 
     root = Path(__file__).resolve().parents[2]
     fib_mqh = (root / "mt5" / "Include" / "iziWave" / "Modules" / "FibEngineModule.mqh").read_text(encoding="utf-8")
     vp_mqh = (root / "mt5" / "Include" / "iziWave" / "VolumeProfile.mqh").read_text(encoding="utf-8")
     sr_mqh = (root / "mt5" / "Include" / "iziWave" / "SrBoxes.mqh").read_text(encoding="utf-8")
 
-    assert "now - 28 * barSecs" in fib_mqh and "now - 56 * barSecs" in fib_mqh
+    assert "MathMax(m_state.retAnchorATime, now - 56 * barSecs)" in fib_mqh
+    assert "now - 28 * barSecs" not in fib_mqh
     assert "int fibEndBars = MathMax(3, marginBars - vpHistW - 6);" in fib_mqh
     assert "ANCHOR_RIGHT_LOWER" in fib_mqh
     assert "ANCHOR_RIGHT_LOWER" in vp_mqh

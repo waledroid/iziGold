@@ -618,9 +618,8 @@
       // Stop Fib cleanly to the left of Volume Profile labels + histogram with an empty gap
       const xRight = layout.fibRight;
 
-      // Elongate Fib left edge so numbers sit clearly left of S/R wall labels & candles
-      const minSpan = compact ? 150 : 280;
-      let xLeft = Math.max(8, xRight - Math.min(w * 0.60, compact ? 230 : 440));
+      // Anchor Fib left edge strictly at the current wave's start (t_a) — never stretch into previous wave
+      let xLeft = Math.max(8, xRight - (compact ? 80 : 120));
       if (isFiniteNum(Number(fib.t_a)) && Number(fib.t_a) > 0) {
         try {
           let tA = Number(fib.t_a);
@@ -640,7 +639,7 @@
           }
           const cx = chart.timeScale().timeToCoordinate(tA);
           if (isFiniteNum(cx)) {
-            xLeft = Math.max(8, Math.min(cx, xRight - minSpan));
+            xLeft = Math.max(8, Math.min(cx, xRight - 28));
           }
         } catch (e) {}
       }
