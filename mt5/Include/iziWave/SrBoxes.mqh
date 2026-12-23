@@ -125,15 +125,15 @@ private:
          if(startT < spanLimit) startT = spanLimit;
         }
 
-      // Uniform slim visual height across ALL S/R walls (H4, H1, M15) anchored to the active
+      // Extra-slim uniform visual height across ALL S/R walls (H4, H1, M15) anchored to the active
       // barrier edge facing live price (keeps MT5 charts clean alongside live Fib levels).
-      double uniformH = (approxAtr > 0.0) ? (0.15 * approxAtr) : (120.0 * _Point);
+      double uniformH = (approxAtr > 0.0) ? (0.07 * approxAtr) : (60.0 * _Point);
       if(m_maxVisualHeightPts > 0.0 && _Point > 0.0)
         {
          double capH = m_maxVisualHeightPts * _Point;
          if(approxAtr <= 0.0 && uniformH > capH) uniformH = capH;
         }
-      if(uniformH <= 0.0) uniformH = 100.0 * _Point;
+      if(uniformH <= 0.0) uniformH = 50.0 * _Point;
 
       double boxLo = z.lo;
       double boxHi = z.hi;

@@ -1845,40 +1845,40 @@ function renderSrBoxes(){
 
       ctx.save();
       if(item.state === 'testing' || item.state === 'armed'){
-        // Highlighted full zone body fill + solid 2px outline so user immediately sees active/triggered wall
-        const yHi = candleSeries.priceToCoordinate(z.hi);
-        const yLo = candleSeries.priceToCoordinate(z.lo);
-        const topZ = (yHi != null && yLo != null) ? Math.min(yHi, yLo) : Math.round(yEdge - 4);
-        const hZ = (yHi != null && yLo != null) ? Math.max(6, Math.abs(yLo - yHi)) : 8;
-        ctx.fillStyle = item.fillRgba;
+        // Stick to crisp lines on Webapp (no thick filled boxes)
+        const lineY = Math.round(yEdge) + 0.5;
         ctx.strokeStyle = clr;
         ctx.lineWidth = (item.state === 'armed') ? 2 : 1.5;
-        ctx.fillRect(xLeftEdge, topZ, boxW, hZ);
-        ctx.strokeRect(xLeftEdge, topZ, boxW, hZ);
+        ctx.beginPath();
+        ctx.moveTo(xLeftEdge, lineY);
+        ctx.lineTo(xRightEdge, lineY);
+        ctx.stroke();
 
         // Bold right-edge active label
         ctx.font = '700 10.5px "JetBrains Mono", monospace';
         ctx.fillStyle = clr;
         const textW = ctx.measureText(tag).width;
         const labelX = xRightEdge - textW - 8;
-        let labelY = isRes ? (topZ - 4) : (topZ + hZ + 12);
+        let labelY = isRes ? (lineY - 4) : (lineY + 12);
         labelY = Math.max(12, Math.min(h - 5, labelY));
         ctx.fillText(tag, labelX, labelY);
       } else {
-        // Idle wall: crisp 3px solid bar with 1px border (unchanged baseline)
-        const topY = Math.round(yEdge - 1);
-        const boxH = 3;
-        ctx.fillStyle = item.fillRgba;
+        // Idle wall: crisp 1.5px line (no box)
+        const lineY = Math.round(yEdge) + 0.5;
         ctx.strokeStyle = clr;
-        ctx.lineWidth = 1;
-        ctx.fillRect(xLeftEdge, topY, boxW, boxH);
-        ctx.strokeRect(xLeftEdge, topY, boxW, boxH);
+        ctx.lineWidth = item.tier === 'H4' ? 1.5 : 1;
+        if(item.tier === 'M15' && ctx.setLineDash) ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(xLeftEdge, lineY);
+        ctx.lineTo(xRightEdge, lineY);
+        ctx.stroke();
+        if(ctx.setLineDash) ctx.setLineDash([]);
 
         ctx.font = '10px "JetBrains Mono", monospace';
         ctx.fillStyle = clr;
         const textW = ctx.measureText(tag).width;
         const labelX = xRightEdge - textW - 8;
-        let labelY = isRes ? (topY - 4) : (topY + boxH + 11);
+        let labelY = isRes ? (lineY - 4) : (lineY + 11);
         labelY = Math.max(12, Math.min(h - 5, labelY));
         ctx.fillText(tag, labelX, labelY);
       }

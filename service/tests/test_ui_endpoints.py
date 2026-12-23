@@ -264,7 +264,7 @@ def test_dashboard_group_trades_simultaneous_sl_and_direction_matching(client):
     dash_html = client.get("/static/dashboard.html").text
     dash_js = client.get("/static/dashboard.js").text
 
-    assert "/static/dashboard.js?v=20261223_mtsr1" in dash_html
+    assert "/static/dashboard.js?v=20261223_srlines1" in dash_html
     assert "diffTickets" in dash_js
     assert "c.direction === dir" in dash_js
     assert "Closed (unlogged)" in dash_js
@@ -384,7 +384,7 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     assert "rightMarginLayout: computeRightMarginLayout" in shared
     assert "const xRight = layout.fibRight;" in shared
     assert ".srRight" in dash_js
-    assert ".srRight" in mini_html
+    assert "no shaded S/R boxes" in mini_html
     assert "vpVisible: _vpWanted" in dash_js
     assert "vpVisible: _vpWanted" in mini_html
     assert "chart_shared.js?v=20261223_fibanchor2" in dash_html
@@ -405,6 +405,7 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     assert "ANCHOR_RIGHT_LOWER" in vp_mqh
     assert "CORNER_RIGHT_UPPER" in vp_mqh
     assert "void RepositionOnChartEvent()" in vp_mqh
+    assert "0.07 * approxAtr" in sr_mqh
     assert "int srEndBars = MathMin(0, fibEndBars - 6);" in sr_mqh
     assert "ANCHOR_RIGHT_LOWER" in sr_mqh
 

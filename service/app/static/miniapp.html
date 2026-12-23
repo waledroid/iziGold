@@ -1910,30 +1910,8 @@ body {
   }
 
   function _drawActiveSrZones(ctx, w, h) {
-    if (!_srWanted || !series || !chart || !_activeSrWallStates.length) return;
-    var xRight = (window.IziShared && window.IziShared.rightMarginLayout)
-      ? window.IziShared.rightMarginLayout(chart, w, true, _vpWanted).srRight
-      : Math.max(60, w - 180);
-    for (var i = 0; i < _activeSrWallStates.length; i++) {
-      var item = _activeSrWallStates[i];
-      if (!item || (item.state !== "testing" && item.state !== "armed")) continue;
-      var z = item.zone;
-      try {
-        var yHi = series.priceToCoordinate(z.hi);
-        var yLo = series.priceToCoordinate(z.lo);
-        if (yHi == null || yLo == null) continue;
-        var topY = Math.min(yHi, yLo);
-        var boxH = Math.max(6, Math.abs(yLo - yHi));
-        if (topY + boxH < 0 || topY > h) continue;
-        ctx.save();
-        ctx.fillStyle = item.fillRgba;
-        ctx.strokeStyle = item.color;
-        ctx.lineWidth = (item.state === "armed") ? 2 : 1.5;
-        ctx.fillRect(2, topY, xRight - 2, boxH);
-        ctx.strokeRect(2, topY, xRight - 2, boxH);
-        ctx.restore();
-      } catch (e) {}
-    }
+    // Stick to clean price lines on Mini-App (no shaded S/R boxes).
+    return;
   }
 
   function clearLines() {
