@@ -334,15 +334,15 @@ public:
       if(visBars <= 10) visBars = 52;
       if(shiftPct <= 5.0) shiftPct = 25.0;
       int marginBars = (int)MathFloor(visBars * (shiftPct / 100.0)) - 1;
-      if(marginBars < 6) marginBars = 6;
-      if(marginBars > 20) marginBars = 20;
+      if(marginBars < 8) marginBars = 8;
+      if(marginBars > 24) marginBars = 24;
 
       int histW = MathMin(m_maxBarWidth, MathMax(4, marginBars / 3));
       if(histW > 6) histW = 6;
       datetime baseEnd   = now + marginBars * barSecs;
       datetime lineStart = now - 20 * barSecs;
       datetime lineEnd   = baseEnd;
-      datetime lblTime   = now + MathMax(2, marginBars - histW - 1) * barSecs;
+      datetime lblTime   = now + MathMax(4, marginBars - histW - 1) * barSecs;
 
       color pocClr = (m_theme == VP_THEME_INSTITUTIONAL) ? C'245,158,11' : C'255,191,0';
       color vaClr  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'88,115,152' : C'100,149,237';

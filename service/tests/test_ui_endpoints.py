@@ -264,7 +264,7 @@ def test_dashboard_group_trades_simultaneous_sl_and_direction_matching(client):
     dash_html = client.get("/static/dashboard.html").text
     dash_js = client.get("/static/dashboard.js").text
 
-    assert "/static/dashboard.js?v=20261223_fiblayout1" in dash_html
+    assert "/static/dashboard.js?v=20261223_fiblayout2" in dash_html
     assert "diffTickets" in dash_js
     assert "c.direction === dir" in dash_js
     assert "Closed (unlogged)" in dash_js
@@ -382,11 +382,13 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
 
     assert "function computeRightMarginLayout(" in shared
     assert "rightMarginLayout: computeRightMarginLayout" in shared
-    assert "const xRight = layout.contentRight;" in shared
+    assert "const xRight = layout.fibRight;" in shared
+    assert ".srRight" in dash_js
+    assert ".srRight" in mini_html
     assert "vpVisible: _vpWanted" in dash_js
     assert "vpVisible: _vpWanted" in mini_html
-    assert "chart_shared.js?v=20261223_fiblayout1" in dash_html
-    assert "chart_shared.js?v=20261223_fiblayout1" in mini_html
+    assert "chart_shared.js?v=20261223_fiblayout2" in dash_html
+    assert "chart_shared.js?v=20261223_fiblayout2" in mini_html
 
     root = Path(__file__).resolve().parents[2]
     fib_mqh = (root / "mt5" / "Include" / "iziWave" / "Modules" / "FibEngineModule.mqh").read_text(encoding="utf-8")
@@ -394,6 +396,8 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     sr_mqh = (root / "mt5" / "Include" / "iziWave" / "SrBoxes.mqh").read_text(encoding="utf-8")
 
     assert "now - 28 * barSecs" in fib_mqh and "now - 56 * barSecs" in fib_mqh
-    assert "datetime tRight = now + 1 * barSecs;" in fib_mqh
+    assert "int fibEndBars = MathMax(3, marginBars - vpHistW - 6);" in fib_mqh
+    assert "ANCHOR_RIGHT_LOWER" in fib_mqh
     assert "ANCHOR_RIGHT_LOWER" in vp_mqh
-    assert "datetime rightT = now + 2 * barSecs;" in sr_mqh
+    assert "int srEndBars = MathMin(0, fibEndBars - 6);" in sr_mqh
+    assert "ANCHOR_RIGHT_LOWER" in sr_mqh

@@ -1785,10 +1785,10 @@ function renderSrBoxes(){
   const w = rect.width;
   const h = rect.height;
 
-  // Stop S/R wall lines & right-aligned labels cleanly left of Volume Profile (+ opposite left-anchored Fib numbers)
+  // Right -> Left lane order: VP | space | Fib numbers | space | S/R wall numbers
   let xRightEdge = (window.IziShared && window.IziShared.rightMarginLayout)
-    ? window.IziShared.rightMarginLayout(chart, w, false, _vpWanted).contentRight
-    : (w - 45);
+    ? window.IziShared.rightMarginLayout(chart, w, false, _vpWanted).srRight
+    : (w - 230);
 
   _activeWallStates.forEach(item => {
     try {

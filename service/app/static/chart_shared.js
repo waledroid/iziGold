@@ -569,8 +569,8 @@
   }
 
   /**
-   * Shared right-margin lane geometry so Volume Profile, Fib plot, and S/R wall labels
-   * stay cleanly separated with zero overlap on both desktop (:9000) and mobile (:9101).
+   * Shared right-margin lane geometry ordered strictly RIGHT -> LEFT:
+   *   Price Scale | VP (bars + labels) | space | Fib numbers | space | S/R wall numbers
    */
   function computeRightMarginLayout(chart, w, compact, vpVisible = true) {
     let priceScaleW = compact ? 62 : 66;
@@ -583,10 +583,11 @@
       ? Math.min(64, Math.max(32, Math.round(w * 0.10)))
       : Math.min(72, Math.max(38, Math.round(w * 0.075)));
     const vpLblX = vpRight - histMaxW - (compact ? 5 : 6);
-    const contentRight = vpVisible
-      ? Math.max(compact ? 110 : 180, vpRight - histMaxW - (compact ? 64 : 98))
-      : Math.max(compact ? 70 : 80, vpRight - 6);
-    return { priceScaleW, vpRight, histMaxW, vpLblX, contentRight };
+    const fibRight = vpVisible
+      ? Math.max(compact ? 110 : 200, vpRight - histMaxW - (compact ? 64 : 92))
+      : Math.max(compact ? 80 : 120, vpRight - 8);
+    const srRight = Math.max(compact ? 60 : 100, fibRight - (compact ? 72 : 96));
+    return { priceScaleW, vpRight, histMaxW, vpLblX, fibRight, srRight, contentRight: fibRight };
   }
 
   /**
@@ -614,8 +615,8 @@
       const compact = !!opts.compact;
       const vpVisible = opts.vpVisible !== false;
       const layout = computeRightMarginLayout(chart, w, compact, vpVisible);
-      // Stop Fib cleanly to the left of Volume Profile labels + histogram with an empty breathing gap
-      const xRight = layout.contentRight;
+      // Stop Fib cleanly to the left of Volume Profile labels + histogram with an empty gap
+      const xRight = layout.fibRight;
 
       // Elongate Fib left edge so numbers sit clearly left of S/R wall labels & candles
       const minSpan = compact ? 150 : 280;
@@ -674,7 +675,7 @@
         }
       }
 
-      // 2. Helper to draw a Fib ray + left-anchored label (never clashes with right-edge S/R labels or VP)
+      // 2. Helper to draw a Fib ray + right-aligned label in the Fib lane (between S/R and VP)
       function drawLevel(price, label, color, lineWidth, dash, bold) {
         if (!isFiniteNum(price) || price <= 0) return;
         const y = series.priceToCoordinate(price);
@@ -691,7 +692,7 @@
 
         ctx.font = (bold ? "700 " : "500 ") + (compact ? "9px" : "10px") + ' "JetBrains Mono", monospace';
         const tw = ctx.measureText(label).width;
-        const tx = Math.max(6, Math.min(xRight - tw - 6, xLeft + 5));
+        const tx = Math.max(xLeft + 4, xRight - tw - 4);
         const ty = Math.max(11, Math.min(h - 4, y - 3));
         const padX = 3;
         const lblH = compact ? 11 : 12;

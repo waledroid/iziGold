@@ -173,7 +173,7 @@ private:
         }
      }
 
-   // Upgrade #3b: Zero-flicker in-place horizontal ray + left-edge label upsert
+   // Upgrade #3b: Zero-flicker in-place horizontal ray + right-aligned label upsert
    void DrawRay(string suffix, double price, datetime tLeft, datetime tRight,
                 color clr, ENUM_LINE_STYLE style, int width, string label, datetime lblTime = 0)
      {
@@ -207,14 +207,14 @@ private:
          ObjectSetInteger(0, ln, OBJPROP_WIDTH, width);
         }
 
-      datetime effectiveLblTime = (lblTime > 0) ? lblTime : tLeft;
+      datetime effectiveLblTime = (lblTime > 0) ? lblTime : tRight;
       if(ObjectFind(0, lb) < 0)
         {
          if(ObjectCreate(0, lb, OBJ_TEXT, 0, effectiveLblTime, price))
            {
             ObjectSetInteger(0, lb, OBJPROP_FONTSIZE, 7);
             ObjectSetString(0, lb, OBJPROP_FONT, "Consolas");
-            ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
+            ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER);
             ObjectSetInteger(0, lb, OBJPROP_SELECTABLE, false);
             ObjectSetInteger(0, lb, OBJPROP_HIDDEN, true);
             ObjectSetInteger(0, lb, OBJPROP_BACK, false);
@@ -226,9 +226,9 @@ private:
         }
       if(ObjectFind(0, lb) >= 0)
         {
-         ObjectSetString(0, lb, OBJPROP_TEXT, " " + label);
+         ObjectSetString(0, lb, OBJPROP_TEXT, label + " ");
          ObjectSetInteger(0, lb, OBJPROP_COLOR, clr);
-         ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
+         ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER);
         }
      }
 
@@ -745,22 +745,23 @@ public:
       if(key == m_lastDrawKey) return;
       m_lastDrawKey = key;
 
-      // Elongate Fib left (>= 28 bars, up to 56 bars) and keep right edge cleanly left of S/R (+2) and VP margin
+      // Right -> Left lane order: VP (bars+lbl) | space | Fib numbers | space | S/R wall numbers
+      int visBars = (int)ChartGetInteger(0, CHART_VISIBLE_BARS);
+      double shiftPct = ChartGetDouble(0, CHART_SHIFT_SIZE);
+      if(visBars <= 10) visBars = 52;
+      if(shiftPct <= 5.0) shiftPct = 32.0;
+      int marginBars = (int)MathFloor(visBars * (shiftPct / 100.0)) - 1;
+      if(marginBars < 8) marginBars = 8;
+      if(marginBars > 24) marginBars = 24;
+      int vpHistW = MathMin(6, MathMax(4, marginBars / 3));
+      int fibEndBars = MathMax(3, marginBars - vpHistW - 6);
+
+      // Elongate Fib left (>= 28 bars, up to 56 bars) and place right-aligned Fib numbers cleanly in the middle lane
       datetime tLeft  = (m_state.retAnchorATime > 0 && m_state.retAnchorATime < now)
                         ? MathMax(MathMin(m_state.retAnchorATime, now - 28 * barSecs), now - 56 * barSecs)
                         : (now - 28 * barSecs);
-      datetime tRight = now + 1 * barSecs;
-
-      // Anchor Fib numbers at the left end (clamped inside visible viewport) so they never clash with S/R or VP
-      datetime lblTime = tLeft;
-      int firstVis = (int)ChartGetInteger(0, CHART_FIRST_VISIBLE_BAR);
-      if(firstVis > 2)
-        {
-         datetime visLeft = iTime(_Symbol, PERIOD_CURRENT, firstVis - 2);
-         if(visLeft > 0 && visLeft > lblTime) lblTime = visLeft;
-        }
-      datetime maxLblTime = now - 2 * barSecs;
-      if(lblTime > maxLblTime) lblTime = maxLblTime;
+      datetime tRight = now + fibEndBars * barSecs;
+      datetime lblTime = tRight;
 
       // Shaded Golden Pocket (38.2% - 61.8%) rectangle — updated in-place (zero flicker)
       string gpBox = XAU_FIB_OBJ_PREFIX + "gp_box";

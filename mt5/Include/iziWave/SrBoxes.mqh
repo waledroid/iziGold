@@ -150,8 +150,18 @@ private:
 
       // Barrier edge facing current price (Resistance floor = z.lo, Support ceiling = z.hi)
       double edge = (z.role == SR_ROLE_RES) ? boxLo : boxHi;
-      // Right-edge discipline: stop cleanly at +2 bars so TradeBox, Fib, and VP stay cleanly separated
-      datetime rightT = now + 2 * barSecs;
+      // Right -> Left lane order: VP (bars+lbl) | space | Fib numbers | space | S/R wall numbers
+      int visBars = (int)ChartGetInteger(0, CHART_VISIBLE_BARS);
+      double shiftPct = ChartGetDouble(0, CHART_SHIFT_SIZE);
+      if(visBars <= 10) visBars = 52;
+      if(shiftPct <= 5.0) shiftPct = 32.0;
+      int marginBars = (int)MathFloor(visBars * (shiftPct / 100.0)) - 1;
+      if(marginBars < 8) marginBars = 8;
+      if(marginBars > 24) marginBars = 24;
+      int vpHistW = MathMin(6, MathMax(4, marginBars / 3));
+      int fibEndBars = MathMax(3, marginBars - vpHistW - 6);
+      int srEndBars = MathMin(0, fibEndBars - 6);
+      datetime rightT = now + srEndBars * barSecs;
 
       color clr = Outline(z.role);
 
@@ -205,7 +215,7 @@ private:
          ObjectSetInteger(0, lbl, OBJPROP_COLOR, clr);
          ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, 7);
          ObjectSetString(0, lbl, OBJPROP_FONT, "Consolas");
-         ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, (z.role == SR_ROLE_RES ? ANCHOR_LEFT_LOWER : ANCHOR_LEFT_UPPER));
+         ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, (z.role == SR_ROLE_RES ? ANCHOR_RIGHT_LOWER : ANCHOR_RIGHT_UPPER));
          ObjectSetInteger(0, lbl, OBJPROP_SELECTABLE, false);
          ObjectSetInteger(0, lbl, OBJPROP_HIDDEN, true);
          ObjectSetInteger(0, lbl, OBJPROP_BACK, false);

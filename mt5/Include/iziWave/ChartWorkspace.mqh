@@ -43,7 +43,7 @@ public:
       if(m_viewApplied) return;
       ChartSetInteger(0, CHART_SCALE, 4);
       ChartSetInteger(0, CHART_SHIFT, true);
-      ChartSetDouble(0, CHART_SHIFT_SIZE, 28.0);
+      ChartSetDouble(0, CHART_SHIFT_SIZE, 32.0);
       ChartSetInteger(0, CHART_AUTOSCROLL, false);
       ChartSetInteger(0, CHART_SHOW_TRADE_HISTORY, false);
       ObjectsDeleteAll(0, "autotrade #");
