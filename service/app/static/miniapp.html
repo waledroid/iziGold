@@ -1779,9 +1779,20 @@ body {
   }
 
   var _lastSrArmedWall = "";
+  var _lastMt5SrWalls = null;
+  var _lastMt5SrWallsSig = "";
   var _srStateSig = "";
   var _activeSixWalls = [];
   var _activeSrWallStates = [];
+
+  function _srWallsSig(list) {
+    if (!Array.isArray(list) || !list.length) return "";
+    return list.map(function (z) {
+      return (z.label || "") + ":" + (z.tier || "") + ":" + (z.role || "") + ":" +
+             Number(z.lo || 0).toFixed(2) + ":" + Number(z.hi || 0).toFixed(2) + ":" +
+             (z.touches || 0) + ":" + (z.source || "");
+    }).join("|");
+  }
 
   function _applySrPriceLines(classified) {
     clearSrOutlines();
@@ -1789,7 +1800,8 @@ body {
       var z = item.zone;
       var edgePrice = item.isRes ? z.lo : z.hi;
       var isProj = (z.source === "projected" || z.touches === 0);
-      var tag = (isProj ? (item.label + "*") : item.label) + item.badge;
+      var touches = isNumeric(Number(z.touches)) ? Number(z.touches) : 1;
+      var tag = (isProj ? (item.label + "*") : (item.label + "·" + touches)) + item.badge;
       var lStyle = (item.lineStyle === "dotted")
         ? LightweightCharts.LineStyle.Dotted
         : LightweightCharts.LineStyle.Solid;
@@ -1856,11 +1868,18 @@ body {
     if (!isFinite(lo) || !isFinite(hi) || hi <= lo) return;
     var curPrice = isNumeric(rows[rows.length - 1].close) ? rows[rows.length - 1].close : (lo + hi) / 2;
 
-    // Always render all 6 canonical walls (H4.R3, H1.R2, M15.R1, M15.S1, H1.S2, H4.S3)
-    // matching MT5 CSrBoxes and localhost:9000 Webapp.
-    var sixWalls = (window.IziShared && window.IziShared.selectSixWalls)
-      ? window.IziShared.selectSixWalls(zones, curPrice)
-      : [];
+    // MT5 is the S/R reference: render MT5's exact drawn walls 1-to-1 when streamed,
+    // falling back to Python DB zones only if MT5 hasn't published sr_walls yet.
+    var sixWalls = [];
+    if (Array.isArray(_lastMt5SrWalls) && _lastMt5SrWalls.length > 0) {
+      sixWalls = _lastMt5SrWalls.filter(function (z) {
+        return z && (z.role === "support" || z.role === "resistance") && Number(z.hi) > Number(z.lo);
+      });
+    } else {
+      sixWalls = (window.IziShared && window.IziShared.selectSixWalls)
+        ? window.IziShared.selectSixWalls(zones, curPrice)
+        : [];
+    }
     _activeSixWalls = sixWalls;
 
     var atr = _getLiveAtr(rows);
@@ -2753,6 +2772,16 @@ body {
         };
         _lastSrArmedWall = String(data.sr_armed_wall || "");
         _lastFibLevels = data.fib_levels || null;
+        if (Array.isArray(data.sr_walls) && data.sr_walls.length > 0) {
+          var wSig = _srWallsSig(data.sr_walls);
+          if (wSig !== _lastMt5SrWallsSig) {
+            _lastMt5SrWalls = data.sr_walls;
+            _lastMt5SrWallsSig = wSig;
+            if (_lastCandles && _lastCandles.length) {
+              setSrZones(_lastSrZones, _lastCandles, currentChart);
+            }
+          }
+        }
         _updateFormingCandle(data.bar || null, data.price);
         refreshSrActiveStates(data.price);
         renderFibOverlay();
@@ -2875,6 +2904,11 @@ body {
     _lastActiveLane = (sym === "BTCUSD") ? (currentTf === "M5" ? "iziBit5" : "iziBit15") : (currentTf === "M5" ? "iziGold5" : "iziGold15");
     _lastBasketData = null;
     latestPreview = null;
+    _lastMt5SrWalls = null;
+    _lastMt5SrWallsSig = "";
+    _activeSixWalls = [];
+    _activeSrWallStates = [];
+    _srStateSig = "";
     clearLines();
     clearSrOutlines();
     try { if (series) series.setData([]); } catch (e) {}

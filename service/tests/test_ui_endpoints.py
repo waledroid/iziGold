@@ -264,7 +264,7 @@ def test_dashboard_group_trades_simultaneous_sl_and_direction_matching(client):
     dash_html = client.get("/static/dashboard.html").text
     dash_js = client.get("/static/dashboard.js").text
 
-    assert "/static/dashboard.js?v=20261223_fiblayout2" in dash_html
+    assert "/static/dashboard.js?v=20261223_mtsr1" in dash_html
     assert "diffTickets" in dash_js
     assert "c.direction === dir" in dash_js
     assert "Closed (unlogged)" in dash_js
@@ -401,3 +401,39 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     assert "ANCHOR_RIGHT_LOWER" in vp_mqh
     assert "int srEndBars = MathMin(0, fibEndBars - 6);" in sr_mqh
     assert "ANCHOR_RIGHT_LOWER" in sr_mqh
+
+
+def test_mt5_sr_walls_stream_to_webapp_and_miniapp(client):
+    """Verify MT5 CSrBoxes::WallsJson() streams via heartbeat to Webapp & Mini-App 1-to-1."""
+    import time
+    from pathlib import Path
+    from app.models import HeartbeatRequest
+    from app.miniapp_actions import live_snapshot
+
+    root = Path(__file__).resolve().parents[2]
+    sr_mqh = (root / "mt5" / "Include" / "iziWave" / "SrBoxes.mqh").read_text(encoding="utf-8")
+    ui_mqh = (root / "mt5" / "Include" / "iziWave" / "UiApi.mqh").read_text(encoding="utf-8")
+    ea_mq5 = (root / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
+    assert "string WallsJson() const" in sr_mqh
+    assert '",\\"sr_walls\\":' in ui_mqh
+    assert "g_srBoxes.WallsJson()" in ea_mq5
+
+    sample_walls = [
+        {"label": "H4.R3", "tier": "H4", "role": "resistance", "lo": 3673.29, "hi": 3675.79, "born": 1798000000, "touches": 2, "source": "fractal"},
+        {"label": "H1.S2", "tier": "H1", "role": "support", "lo": 3580.00, "hi": 3582.50, "born": 1798000500, "touches": 3, "source": "fractal"},
+    ]
+    hb = HeartbeatRequest(
+        equity=4000.0, balance=4000.0, floating_pl=0.0,
+        symbol="XAUUSD", active_strategy="iziGold15", sr_walls=sample_walls,
+    )
+    app = client.app
+    app.state.latest_heartbeats = {"XAUUSD": (time.time(), hb)}
+    payload = live_snapshot(app, "XAUUSD")
+    assert payload["sr_walls"] == sample_walls
+
+    dash_js = client.get("/static/dashboard.js").text
+    mini_html = client.get("/static/miniapp.html").text
+    assert "_lastMt5SrWallsBySym[_activeAsset]" in dash_js
+    assert "Array.isArray(h.sr_walls)" in dash_js
+    assert "_lastMt5SrWalls" in mini_html
+    assert "Array.isArray(data.sr_walls)" in mini_html

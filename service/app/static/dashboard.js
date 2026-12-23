@@ -556,6 +556,16 @@ async function state(){
     if(!h) { _lastFibLevels = null; renderFibOverlay(); updateChartStatusHud(); return; }
     _lastFibLevels = (h && h.fib_levels) ? h.fib_levels : null;
     renderFibOverlay();
+    if(Array.isArray(h.sr_walls) && h.sr_walls.length > 0){
+      const wSig = _srWallsSig(h.sr_walls);
+      if(wSig !== _lastMt5SrWallsSigBySym[_activeAsset]){
+        _lastMt5SrWallsBySym[_activeAsset] = h.sr_walls;
+        _lastMt5SrWallsSigBySym[_activeAsset] = wSig;
+        if(_pcData && Array.isArray(_pcData.candles) && _pcData.candles.length){
+          setSrZones(_lastSrZones, _pcData.candles, _chartSpec);
+        }
+      }
+    }
 
     // Floating PnL across both assets together (regardless of selected tab)
     const goldFloating = (goldPositions && goldPositions.length > 0)
@@ -918,6 +928,10 @@ function resetChartForAssetSwitch(){
   _lastBasketData = null;
   _lastVpData = null;
   _lastSrZones = null;
+  _lastSrArmedWall = '';
+  _srStateSig = '';
+  _activeBattlegroundZones = [];
+  _activeWallStates = [];
   _lastCandleKey = null;
   _lastCandleCount = null;
   _lastTradeId = null;
@@ -1643,7 +1657,14 @@ function setLine(s,arr){
 
 let _srWanted = false;
 let _lastSrZones = null;
+let _lastMt5SrWallsBySym = {};
+let _lastMt5SrWallsSigBySym = {};
 let _activeBattlegroundZones = [];
+
+function _srWallsSig(list){
+  if(!Array.isArray(list) || !list.length) return '';
+  return list.map(z => `${z.label||''}:${z.tier||''}:${z.role||''}:${Number(z.lo||0).toFixed(2)}:${Number(z.hi||0).toFixed(2)}:${z.touches||0}:${z.source||''}`).join('|');
+}
 
 function toggleSr(){
   _srWanted = !_srWanted;
@@ -1722,10 +1743,17 @@ function setSrZones(zones,candles,chartSpec){
     return;
   }
 
-  // Render all 6 canonical walls (H4.R3, H1.R2, M15.R1, M15.S1, H1.S2, H4.S3) matching MT5 SrBoxes
-  const battleground = (window.IziShared && window.IziShared.selectSixWalls)
-    ? window.IziShared.selectSixWalls(_lastSrZones, currentPrice)
-    : [];
+  // MT5 is the S/R reference: render MT5's exact drawn walls 1-to-1 when streamed,
+  // falling back to Python DB zones only if MT5 hasn't published sr_walls yet.
+  const mt5Walls = _lastMt5SrWallsBySym[_activeAsset];
+  let battleground = [];
+  if(Array.isArray(mt5Walls) && mt5Walls.length > 0){
+    battleground = mt5Walls.filter(z => z && (z.role === 'support' || z.role === 'resistance') && Number(z.hi) > Number(z.lo));
+  } else {
+    battleground = (window.IziShared && window.IziShared.selectSixWalls)
+      ? window.IziShared.selectSixWalls(_lastSrZones, currentPrice)
+      : [];
+  }
 
   _activeBattlegroundZones = battleground;
 

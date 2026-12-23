@@ -474,5 +474,32 @@ public:
       m_drawnWallCount = 0;
       m_lastStateKey = "";
      }
+
+   // Serialize the exact S/R walls currently drawn on MT5 so Webapp & Mini-App
+   // render the exact same wall count, prices, labels, and touch counts.
+   string WallsJson() const
+     {
+      if(!m_show || m_drawnWallCount <= 0) return "";
+      string out = "[";
+      int added = 0;
+      for(int i = 0; i < m_drawnWallCount; i++)
+        {
+         SDrawnSrWall w = m_drawnWalls[i];
+         if(w.boxHi <= w.boxLo) continue;
+         if(added > 0) out += ",";
+         string roleStr = (w.role == SR_ROLE_RES) ? "resistance" : "support";
+         string srcStr  = w.projected ? "projected" : "fractal";
+         out += StringFormat(
+            "{\"label\":\"%s\",\"tier\":\"%s\",\"role\":\"%s\",\"lo\":%s,\"hi\":%s,\"born\":%I64d,\"touches\":%d,\"source\":\"%s\"}",
+            w.label, w.tier, roleStr,
+            DoubleToString(w.boxLo, _Digits),
+            DoubleToString(w.boxHi, _Digits),
+            (long)w.startT, w.touches, srcStr
+         );
+         added++;
+        }
+      out += "]";
+      return (added > 0) ? out : "";
+     }
   };
 #endif

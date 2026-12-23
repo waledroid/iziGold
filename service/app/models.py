@@ -124,6 +124,8 @@ class HeartbeatRequest(BaseModel):
     # Live Stage 8 Fibonacci telemetry (optional; omitted by older EAs)
     fib_state: str = ""
     fib_levels: dict | None = None
+    # Exact live S/R walls drawn on MT5 CSrBoxes (reference source for Webapp & Mini-App)
+    sr_walls: list[dict] | None = None
 
 
 class HeartbeatResponse(BaseModel):

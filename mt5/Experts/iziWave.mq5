@@ -905,7 +905,8 @@ void OnTimer()
                                   g_waveInfo.PhaseTag(), g_visuals.GateStatus(),
                                   g_visuals.GateBlocked(), g_visuals.VpEnergyTag(),
                                   g_regimeMgr.ActiveRegime(), g_visuals.SrArmedWall(),
-                                  g_visuals.FibState(), g_visuals.FibJson());
+                                  g_visuals.FibState(), g_visuals.FibJson(),
+                                  g_srBoxes.WallsJson());
 
    g_risk.ApplyRuntimeConfig(runtimeRiskPct, runtimeMaxDdPct,
                              runtimeWinStart, runtimeWinEnd, runtimeMaxExpoMin);
