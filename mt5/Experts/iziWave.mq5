@@ -1310,3 +1310,9 @@ void ProcessBar(bool isColdStart = false)
    if(g_trades.OpenCount() == 0) g_alerts.Draw(sig, report, false);
    g_alerts.Notify(report);
   }
+
+void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
+  {
+   if(id == CHARTEVENT_CHART_CHANGE)
+      g_volumeProfile.RepositionOnChartEvent();
+  }

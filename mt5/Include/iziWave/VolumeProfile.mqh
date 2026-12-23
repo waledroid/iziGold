@@ -95,41 +95,183 @@ private:
    datetime        m_lastDrawBar;
    int             m_lastWaveDir;
    bool            m_lastDrawHist;
+   bool            m_lastDrawRails;
+   SVpSnapshot     m_lastSnap;
+   ENUM_SIGNAL     m_lastWaveDirEnum;
+   ulong           m_lastRepositionMs;
+   int             m_lastChartW;
+   int             m_lastChartH;
+   double          m_lastPMin;
+   double          m_lastPMax;
 
-   void DrawRect(string name, datetime t1, double p1, datetime t2, double p2, color clr)
+   void UpsertRectLabel(string name, int xDist, int yDist, int w, int h, color clr)
      {
-      ObjectCreate(0, name, OBJ_RECTANGLE, 0, t1, p1, t2, p2);
+      if(w < 1) w = 1;
+      if(h < 1) h = 1;
+      if(ObjectFind(0, name) < 0)
+        {
+         if(!ObjectCreate(0, name, OBJ_RECTANGLE_LABEL, 0, 0, 0)) return;
+         ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+         ObjectSetInteger(0, name, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+         ObjectSetInteger(0, name, OBJPROP_WIDTH, 1);
+         ObjectSetInteger(0, name, OBJPROP_BACK, true);
+         ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+        }
+      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, xDist);
+      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, yDist);
+      ObjectSetInteger(0, name, OBJPROP_XSIZE, w);
+      ObjectSetInteger(0, name, OBJPROP_YSIZE, h);
+      ObjectSetInteger(0, name, OBJPROP_BGCOLOR, clr);
       ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
-      ObjectSetInteger(0, name, OBJPROP_FILL, true);
-      ObjectSetInteger(0, name, OBJPROP_BACK, true);
-      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
-      ObjectSetInteger(0, name, OBJPROP_WIDTH, 1);
      }
 
-   void DrawRail(string name, datetime t1, datetime t2, double price, color clr, ENUM_LINE_STYLE style, int width,
-                 string labelText, datetime lblTime, int fontSize = 7)
+   void UpsertLabel(string name, int xDist, int yDist, string text, color clr, int fontSize = 7)
      {
-      ObjectCreate(0, name, OBJ_TREND, 0, t1, price, t2, price);
+      if(ObjectFind(0, name) < 0)
+        {
+         if(!ObjectCreate(0, name, OBJ_LABEL, 0, 0, 0)) return;
+         ObjectSetInteger(0, name, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+         ObjectSetInteger(0, name, OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER);
+         ObjectSetInteger(0, name, OBJPROP_FONTSIZE, fontSize);
+         ObjectSetString(0, name, OBJPROP_FONT, "Consolas");
+         ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+         ObjectSetInteger(0, name, OBJPROP_BACK, false);
+        }
+      ObjectSetInteger(0, name, OBJPROP_XDISTANCE, xDist);
+      ObjectSetInteger(0, name, OBJPROP_YDISTANCE, yDist);
+      ObjectSetString(0, name, OBJPROP_TEXT, text);
+      ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
+     }
+
+   void UpsertRailLine(string name, datetime t1, datetime t2, double price, color clr, ENUM_LINE_STYLE style, int width)
+     {
+      if(ObjectFind(0, name) < 0)
+        {
+         if(!ObjectCreate(0, name, OBJ_TREND, 0, t1, price, t2, price)) return;
+         ObjectSetInteger(0, name, OBJPROP_RAY_RIGHT, true);
+         ObjectSetInteger(0, name, OBJPROP_BACK, true);
+         ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+        }
+      else
+        {
+         ObjectMove(0, name, 0, t1, price);
+         ObjectMove(0, name, 1, t2, price);
+        }
       ObjectSetInteger(0, name, OBJPROP_COLOR, clr);
       ObjectSetInteger(0, name, OBJPROP_WIDTH, width);
       ObjectSetInteger(0, name, OBJPROP_STYLE, style);
-      ObjectSetInteger(0, name, OBJPROP_RAY_RIGHT, false);
-      ObjectSetInteger(0, name, OBJPROP_BACK, true);
-      ObjectSetInteger(0, name, OBJPROP_SELECTABLE, false);
-      ObjectSetInteger(0, name, OBJPROP_HIDDEN, true);
+     }
 
-      string lbl = name + "_lbl";
-      if(ObjectCreate(0, lbl, OBJ_TEXT, 0, lblTime, price))
+   bool PriceToY(datetime refTime, double price, int &yOut) const
+     {
+      int xDummy = 0, yVal = 0;
+      if(!ChartTimePriceToXY(0, 0, refTime, price, xDummy, yVal))
+         return false;
+      yOut = yVal;
+      return true;
+     }
+
+   void RenderPinnedHistogramAndLabels(const SVpSnapshot &snap, ENUM_SIGNAL activeWaveDir,
+                                       bool drawRails, bool drawHistogram, datetime now)
+     {
+      int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+      int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+      if(chartW <= 80 || chartH <= 40) return;
+
+      int histPx = (int)MathMin(88, MathMax(44, MathRound(chartW * 0.08)));
+      int lblX   = histPx + 6;
+
+      color pocClr = (m_theme == VP_THEME_INSTITUTIONAL) ? C'245,158,11' : C'255,191,0';
+      color vaClr  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'88,115,152' : C'100,149,237';
+
+      if(drawRails)
         {
-         ObjectSetString(0, lbl, OBJPROP_TEXT, labelText);
-         ObjectSetInteger(0, lbl, OBJPROP_COLOR, clr);
-         ObjectSetInteger(0, lbl, OBJPROP_FONTSIZE, fontSize);
-         ObjectSetString(0, lbl, OBJPROP_FONT, "Consolas");
-         ObjectSetInteger(0, lbl, OBJPROP_ANCHOR, ANCHOR_RIGHT_LOWER);
-         ObjectSetInteger(0, lbl, OBJPROP_SELECTABLE, false);
-         ObjectSetInteger(0, lbl, OBJPROP_HIDDEN, true);
-         ObjectSetInteger(0, lbl, OBJPROP_BACK, false);
+         int yPoc = 0, yVah = 0, yVal = 0;
+         if(PriceToY(now, snap.poc, yPoc) && yPoc >= 10 && yPoc <= chartH - 4)
+            UpsertLabel(XAU_VP_PREFIX + "poc_lbl", lblX, MathMax(12, yPoc - 1), "POC", pocClr, 7);
+         else if(ObjectFind(0, XAU_VP_PREFIX + "poc_lbl") >= 0)
+            ObjectDelete(0, XAU_VP_PREFIX + "poc_lbl");
+
+         string vahTag = (activeWaveDir == SIGNAL_BUY) ? "VAH > BUY" : "VAH";
+         if(PriceToY(now, snap.vah, yVah) && yVah >= 10 && yVah <= chartH - 4)
+            UpsertLabel(XAU_VP_PREFIX + "vah_lbl", lblX, MathMax(12, yVah - 1), vahTag, vaClr, 7);
+         else if(ObjectFind(0, XAU_VP_PREFIX + "vah_lbl") >= 0)
+            ObjectDelete(0, XAU_VP_PREFIX + "vah_lbl");
+
+         string valTag = (activeWaveDir == SIGNAL_SELL) ? "VAL < SELL" : "VAL";
+         if(PriceToY(now, snap.val, yVal) && yVal >= 10 && yVal <= chartH - 4)
+            UpsertLabel(XAU_VP_PREFIX + "val_lbl", lblX, MathMax(12, yVal - 1), valTag, vaClr, 7);
+         else if(ObjectFind(0, XAU_VP_PREFIX + "val_lbl") >= 0)
+            ObjectDelete(0, XAU_VP_PREFIX + "val_lbl");
+        }
+      else
+        {
+         if(ObjectFind(0, XAU_VP_PREFIX + "poc_lbl") >= 0) ObjectDelete(0, XAU_VP_PREFIX + "poc_lbl");
+         if(ObjectFind(0, XAU_VP_PREFIX + "vah_lbl") >= 0) ObjectDelete(0, XAU_VP_PREFIX + "vah_lbl");
+         if(ObjectFind(0, XAU_VP_PREFIX + "val_lbl") >= 0) ObjectDelete(0, XAU_VP_PREFIX + "val_lbl");
+        }
+
+      if(drawHistogram)
+        {
+         color clrVaIn  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'36,48,68'  : C'30,100,180';
+         color clrVaOut = (m_theme == VP_THEME_INSTITUTIONAL) ? C'24,30,42'  : C'38,50,68';
+         color clrPocBg = (m_theme == VP_THEME_INSTITUTIONAL) ? C'115,82,24' : C'150,112,20';
+         color clrBuy   = (m_theme == VP_THEME_INSTITUTIONAL) ? C'28,74,58'  : C'34,115,74';
+         color clrSell  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'88,34,42'  : C'140,42,50';
+
+         for(int b = 0; b < snap.bins; b++)
+           {
+            string bName = XAU_VP_PREFIX + "bar_" + (string)b;
+            string sName = XAU_VP_PREFIX + "s_" + (string)b;
+            string yName = XAU_VP_PREFIX + "b_" + (string)b;
+            if(snap.binVol[b] <= 0.0)
+              {
+               if(ObjectFind(0, bName) >= 0) ObjectDelete(0, bName);
+               if(ObjectFind(0, sName) >= 0) ObjectDelete(0, sName);
+               if(ObjectFind(0, yName) >= 0) ObjectDelete(0, yName);
+               continue;
+              }
+            double pLo = snap.minPrice + b * snap.binSize;
+            double pHi = pLo + snap.binSize;
+            int yHi = 0, yLo = 0;
+            if(!PriceToY(now, pHi, yHi) || !PriceToY(now, pLo, yLo)) continue;
+            int topY = MathMin(yHi, yLo);
+            int botY = MathMax(yHi, yLo);
+            if(botY < 0 || topY > chartH)
+              {
+               if(ObjectFind(0, bName) >= 0) ObjectDelete(0, bName);
+               if(ObjectFind(0, sName) >= 0) ObjectDelete(0, sName);
+               if(ObjectFind(0, yName) >= 0) ObjectDelete(0, yName);
+               continue;
+              }
+            int barH = MathMax(2, (botY - topY) - 1);
+            int totW = (int)MathRound((snap.binVol[b] / snap.maxBinVol) * histPx);
+            if(totW < 2) totW = 2;
+            if(totW > histPx) totW = histPx;
+            bool inVA = (b >= snap.loBin && b <= snap.hiBin);
+
+            if(m_showDelta)
+              {
+               if(ObjectFind(0, bName) >= 0) ObjectDelete(0, bName);
+               double buyRatio = snap.binBuyVol[b] / snap.binVol[b];
+               int buyW  = (int)MathRound(totW * buyRatio);
+               int sellW = totW - buyW;
+               if(sellW > 0) UpsertRectLabel(sName, sellW, topY, sellW, barH, clrSell);
+               else if(ObjectFind(0, sName) >= 0) ObjectDelete(0, sName);
+               if(buyW > 0) UpsertRectLabel(yName, totW, topY, buyW, barH, clrBuy);
+               else if(ObjectFind(0, yName) >= 0) ObjectDelete(0, yName);
+              }
+            else
+              {
+               if(ObjectFind(0, sName) >= 0) ObjectDelete(0, sName);
+               if(ObjectFind(0, yName) >= 0) ObjectDelete(0, yName);
+               color barClr = (b == snap.pocBin) ? clrPocBg : (inVA ? clrVaIn : clrVaOut);
+               UpsertRectLabel(bName, totW, topY, totW, barH, barClr);
+              }
+           }
         }
      }
 
@@ -145,8 +287,17 @@ public:
        m_maxBarWidth(7),
        m_lastDrawBar(0),
        m_lastWaveDir(-1),
-       m_lastDrawHist(false)
-     {}
+       m_lastDrawHist(false),
+       m_lastDrawRails(false),
+       m_lastWaveDirEnum(SIGNAL_NONE),
+       m_lastRepositionMs(0),
+       m_lastChartW(0),
+       m_lastChartH(0),
+       m_lastPMin(0.0),
+       m_lastPMax(0.0)
+     {
+      m_lastSnap.Reset();
+     }
 
    void Init(bool enabled,
              int lookback = 100,
@@ -299,9 +450,35 @@ public:
       return true;
      }
 
+   // Keep VP pinned to the right edge on chart resize / vertical scale changes
+   // (throttled to >= 200ms and skipped on horizontal-only pans for low Wine CPU).
+   void RepositionOnChartEvent()
+     {
+      if(!m_lastSnap.valid || (!m_lastDrawRails && !m_lastDrawHist)) return;
+      ulong nowMs = GetTickCount64();
+      if(nowMs - m_lastRepositionMs < 200) return;
+
+      int chartW = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+      int chartH = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+      double pMin = ChartGetDouble(0, CHART_PRICE_MIN);
+      double pMax = ChartGetDouble(0, CHART_PRICE_MAX);
+      if(chartW == m_lastChartW && chartH == m_lastChartH &&
+         MathAbs(pMin - m_lastPMin) <= _Point && MathAbs(pMax - m_lastPMax) <= _Point)
+         return;
+
+      datetime now = iTime(_Symbol, _Period, 0);
+      if(now <= 0) return;
+      m_lastRepositionMs = nowMs;
+      m_lastChartW = chartW;
+      m_lastChartH = chartH;
+      m_lastPMin   = pMin;
+      m_lastPMax   = pMax;
+      RenderPinnedHistogramAndLabels(m_lastSnap, m_lastWaveDirEnum, m_lastDrawRails, m_lastDrawHist, now);
+      ChartRedraw(0);
+     }
+
    // Primary renderer: draws strictly from the exact SVpSnapshot used by Stage 7 VP.
-   // drawRails = VAH / POC / VAL boundary lines + non-clipped labels.
-   // drawHistogram = compact far-right docked profile (never overlaps candles or TradeBoxes).
+   // Histogram & POC/VAH/VAL labels are pinned to the right edge of the chart screen.
    void DrawFromSnapshot(const SVpSnapshot &snap,
                          ENUM_SIGNAL activeWaveDir = SIGNAL_NONE,
                          bool drawRails = true,
@@ -311,6 +488,9 @@ public:
       if(!drawRails && !drawHistogram)
         {
          Clear();
+         m_lastSnap.Reset();
+         m_lastDrawRails = false;
+         m_lastDrawHist  = false;
          return;
         }
       if(!snap.valid || snap.bins <= 0 || snap.binSize <= 0.0 || snap.maxBinVol <= 0.0)
@@ -322,103 +502,45 @@ public:
       if(!forceRedraw && pocExists && now == m_lastDrawBar && (int)activeWaveDir == m_lastWaveDir && drawHistogram == m_lastDrawHist)
          return;
 
-      Clear();
+      if(!pocExists || drawHistogram != m_lastDrawHist)
+         Clear();
 
       int barSecs = PeriodSeconds(_Period);
       if(barSecs <= 0) barSecs = 900;
-
-      // Dynamically fit the right-margin VP lane to the actual chart viewport & zoom
-      // so the histogram and VAH/POC/VAL labels are ALWAYS visible (never clipped off right border).
-      int visBars = (int)ChartGetInteger(0, CHART_VISIBLE_BARS);
-      double shiftPct = ChartGetDouble(0, CHART_SHIFT_SIZE);
-      if(visBars <= 10) visBars = 52;
-      if(shiftPct <= 5.0) shiftPct = 25.0;
-      int marginBars = (int)MathFloor(visBars * (shiftPct / 100.0)) - 1;
-      if(marginBars < 8) marginBars = 8;
-      if(marginBars > 24) marginBars = 24;
-
-      int histW = MathMin(m_maxBarWidth, MathMax(4, marginBars / 3));
-      if(histW > 6) histW = 6;
-      datetime baseEnd   = now + marginBars * barSecs;
       datetime lineStart = now - 20 * barSecs;
-      datetime lineEnd   = baseEnd;
-      datetime lblTime   = now + MathMax(4, marginBars - histW - 1) * barSecs;
+      datetime lineEnd   = now + 2 * barSecs;
 
       color pocClr = (m_theme == VP_THEME_INSTITUTIONAL) ? C'245,158,11' : C'255,191,0';
       color vaClr  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'88,115,152' : C'100,149,237';
-      color vahClr = vaClr;
-      color valClr = vaClr;
 
       if(drawRails)
         {
-         // 1. POC line (thin solid amber, clean label without price)
-         DrawRail(XAU_VP_PREFIX + "poc", lineStart, lineEnd, snap.poc,
-                  pocClr, STYLE_SOLID, 1,
-                  "POC", lblTime, 7);
-
-         // 2. VAH line (unified VA slate-blue, dashed when BUY trigger active)
-         string vahTag = (activeWaveDir == SIGNAL_BUY) ? "VAH > BUY" : "VAH";
-         DrawRail(XAU_VP_PREFIX + "vah", lineStart, lineEnd, snap.vah,
-                  vahClr, (activeWaveDir == SIGNAL_BUY ? STYLE_DASH : STYLE_DOT), 1,
-                  vahTag, lblTime, 7);
-
-         // 3. VAL line (same unified VA slate-blue as VAH, dashed when SELL trigger active)
-         string valTag = (activeWaveDir == SIGNAL_SELL) ? "VAL < SELL" : "VAL";
-         DrawRail(XAU_VP_PREFIX + "val", lineStart, lineEnd, snap.val,
-                  valClr, (activeWaveDir == SIGNAL_SELL ? STYLE_DASH : STYLE_DOT), 1,
-                  valTag, lblTime, 7);
+         UpsertRailLine(XAU_VP_PREFIX + "poc", lineStart, lineEnd, snap.poc, pocClr, STYLE_SOLID, 1);
+         UpsertRailLine(XAU_VP_PREFIX + "vah", lineStart, lineEnd, snap.vah, vaClr,
+                        (activeWaveDir == SIGNAL_BUY ? STYLE_DASH : STYLE_DOT), 1);
+         UpsertRailLine(XAU_VP_PREFIX + "val", lineStart, lineEnd, snap.val, vaClr,
+                        (activeWaveDir == SIGNAL_SELL ? STYLE_DASH : STYLE_DOT), 1);
         }
-
-      if(drawHistogram)
+      else
         {
-         color clrVaIn  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'36,48,68'  : C'30,100,180';
-         color clrVaOut = (m_theme == VP_THEME_INSTITUTIONAL) ? C'24,30,42'  : C'38,50,68';
-         color clrPocBg = (m_theme == VP_THEME_INSTITUTIONAL) ? C'115,82,24' : C'150,112,20';
-         color clrBuy   = (m_theme == VP_THEME_INSTITUTIONAL) ? C'28,74,58'  : C'34,115,74';
-         color clrSell  = (m_theme == VP_THEME_INSTITUTIONAL) ? C'88,34,42'  : C'140,42,50';
-
-         for(int b = 0; b < snap.bins; b++)
-           {
-            if(snap.binVol[b] <= 0.0) continue;
-            double pLo = snap.minPrice + b * snap.binSize;
-            double pHi = pLo + snap.binSize;
-
-            int widthInBars = (int)MathRound((snap.binVol[b] / snap.maxBinVol) * histW);
-            if(widthInBars < 1) widthInBars = 1;
-            if(widthInBars > histW) widthInBars = histW;
-
-            bool inVA = (b >= snap.loBin && b <= snap.hiBin);
-
-            if(m_showDelta)
-              {
-               double buyRatio = snap.binBuyVol[b] / snap.binVol[b];
-               int buyBars  = (int)MathRound(widthInBars * buyRatio);
-               int sellBars = widthInBars - buyBars;
-               if(buyBars < 0) buyBars = 0;
-               if(sellBars < 0) sellBars = 0;
-
-               datetime tSellEnd   = baseEnd;
-               datetime tSellStart = baseEnd - sellBars * barSecs;
-               datetime tBuyEnd    = tSellStart;
-               datetime tBuyStart  = baseEnd - widthInBars * barSecs;
-
-               if(sellBars > 0)
-                  DrawRect(XAU_VP_PREFIX + "s_" + (string)b, tSellStart, pHi, tSellEnd, pLo, clrSell);
-               if(buyBars > 0)
-                  DrawRect(XAU_VP_PREFIX + "b_" + (string)b, tBuyStart, pHi, tBuyEnd, pLo, clrBuy);
-              }
-            else
-              {
-               color barClr = (b == snap.pocBin) ? clrPocBg : (inVA ? clrVaIn : clrVaOut);
-               datetime tStart = baseEnd - widthInBars * barSecs;
-               DrawRect(XAU_VP_PREFIX + "bar_" + (string)b, tStart, pHi, baseEnd, pLo, barClr);
-              }
-           }
+         if(ObjectFind(0, XAU_VP_PREFIX + "poc") >= 0) ObjectDelete(0, XAU_VP_PREFIX + "poc");
+         if(ObjectFind(0, XAU_VP_PREFIX + "vah") >= 0) ObjectDelete(0, XAU_VP_PREFIX + "vah");
+         if(ObjectFind(0, XAU_VP_PREFIX + "val") >= 0) ObjectDelete(0, XAU_VP_PREFIX + "val");
         }
 
-      m_lastDrawBar  = now;
-      m_lastWaveDir  = (int)activeWaveDir;
-      m_lastDrawHist = drawHistogram;
+      RenderPinnedHistogramAndLabels(snap, activeWaveDir, drawRails, drawHistogram, now);
+
+      m_lastSnap         = snap;
+      m_lastDrawBar      = now;
+      m_lastWaveDir      = (int)activeWaveDir;
+      m_lastWaveDirEnum  = activeWaveDir;
+      m_lastDrawHist     = drawHistogram;
+      m_lastDrawRails    = drawRails;
+      m_lastChartW       = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+      m_lastChartH       = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+      m_lastPMin         = ChartGetDouble(0, CHART_PRICE_MIN);
+      m_lastPMax         = ChartGetDouble(0, CHART_PRICE_MAX);
+      m_lastRepositionMs = GetTickCount64();
       ChartRedraw(0);
      }
 

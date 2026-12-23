@@ -403,6 +403,8 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     assert "int fibEndBars = MathMax(3, marginBars - vpHistW - 6);" in fib_mqh
     assert "ANCHOR_RIGHT_LOWER" in fib_mqh
     assert "ANCHOR_RIGHT_LOWER" in vp_mqh
+    assert "CORNER_RIGHT_UPPER" in vp_mqh
+    assert "void RepositionOnChartEvent()" in vp_mqh
     assert "int srEndBars = MathMin(0, fibEndBars - 6);" in sr_mqh
     assert "ANCHOR_RIGHT_LOWER" in sr_mqh
 
