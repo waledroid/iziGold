@@ -39,7 +39,9 @@ def test_state_exposes_rules(client):
                           # default (evidence-earned), M15 adds off (pure ride)
                           "rsi_enforce": "on",
                           "sr_enforce": "on",
-                          "m15_adds": "off"}
+                          "m15_adds": "off",
+                          "ht_weight_gold": 0.75,
+                          "ht_weight_btc": 0.5}
     assert s["agent"]["enabled"] is False
     assert s["agent"]["status"] == "off"
 

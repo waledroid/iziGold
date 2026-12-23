@@ -94,7 +94,7 @@ def _resample_m15(candles: list) -> list:
     return out
 
 
-def build_izi15(candles: list, closes: list) -> dict:
+def build_izi15(candles: list, closes: list, ht_weight: float = 0.5) -> dict:
     """izi15's indicators computed on M15 bars, expanded back to
     the M5 candle list (each M5 bar takes its M15 bucket's value) so the
     arrays stay 1:1 with /api/candles like every other overlay."""
@@ -109,6 +109,7 @@ def build_izi15(candles: list, closes: list) -> dict:
         amplitude=_ht_amplitude("M15"),
         ema_gate_period=(ema_len if HT_EMA_GATE_ENABLED else 0),
         ema_gate_max_bars=HT_EMA_GATE_MAX_BARS,
+        bar_weight=ht_weight,
     )
     # M15 trades EMA 50 (owner 2026-08-31, sweep-checked). "ema55" stays as
     # the wire SLOT name every chart frontend already binds to — the value is
@@ -162,7 +163,7 @@ def build_izi15(candles: list, closes: list) -> dict:
     }
 
 
-def indicator_series(rows: list[dict], tf: str = "M5") -> dict:
+def indicator_series(rows: list[dict], tf: str = "M5", ht_weight: float = 0.5) -> dict:
     """Mini-app indicator payload: EMA-9/21/trade/200 + HalfTrend(4) + RSI,
     computed fresh from the ring buffer on every request (<=500 candles:
     cheap, no cache needed). Uses the exact same app.indicators math the
@@ -180,6 +181,7 @@ def indicator_series(rows: list[dict], tf: str = "M5") -> dict:
         amplitude=_ht_amplitude(tf),
         ema_gate_period=(ema_len if HT_EMA_GATE_ENABLED else 0),
         ema_gate_max_bars=HT_EMA_GATE_MAX_BARS,
+        bar_weight=(ht_weight if tf.upper() == "M15" else 0.5),
     )
     # MT5-matched SMA(14) True Range ATR for chart telemetry & R:R box overlays
     trs: list[float] = []

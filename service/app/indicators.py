@@ -67,6 +67,7 @@ def halftrend(
     amplitude: int = 4,
     ema_gate_period: int = 0,
     ema_gate_max_bars: int = 4,
+    bar_weight: float = 0.5,
 ) -> list[tuple[float, int] | None]:
     """Python port of CHalfTrendEmaStrategy::ProcessClosedBar (see
     mt5/Include/iziWave/Strategies/HalfTrendEma.mqh).
@@ -104,8 +105,13 @@ def halftrend(
         lows = [c.l for c in window]
         high_price = max(highs)
         low_price = min(lows)
-        highma = sum(highs) / amplitude
-        lowma = sum(lows) / amplitude
+        if amplitude == 2 and abs(bar_weight - 0.5) > 1e-6:
+            w = max(0.5, min(1.0, float(bar_weight)))
+            highma = (1.0 - w) * highs[0] + w * highs[1]
+            lowma = (1.0 - w) * lows[0] + w * lows[1]
+        else:
+            highma = sum(highs) / amplitude
+            lowma = sum(lows) / amplitude
 
         bar_open = getattr(candles[p], "o", candles[p].c)
         bar_high = candles[p].h

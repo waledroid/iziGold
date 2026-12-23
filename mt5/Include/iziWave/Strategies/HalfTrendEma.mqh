@@ -37,6 +37,7 @@ private:
    int      m_nextTrend;
    bool     m_emaGateEnabled;
    int      m_emaGateMaxBars;
+   double   m_barWeight;     // Current-bar weight for amp==2 (0.50 = classic 50/50, 0.75 = weighted 75/25)
    bool     m_pendingFlip;
    int      m_pendingBars;
    bool     m_pendingTouchedEma;
@@ -516,9 +517,17 @@ private:
       double highPrice = hi[ArrayMaximum(hi)];
       double lowPrice  = lo[ArrayMinimum(lo)];
       double highma = 0, lowma = 0;
-      for(int i = 0; i < m_amplitude; i++) { highma += hi[i]; lowma += lo[i]; }
-      highma /= m_amplitude;
-      lowma  /= m_amplitude;
+      if(m_amplitude == 2 && MathAbs(m_barWeight - 0.50) > 0.0001)
+        {
+         highma = (1.0 - m_barWeight) * hi[0] + m_barWeight * hi[1];
+         lowma  = (1.0 - m_barWeight) * lo[0] + m_barWeight * lo[1];
+        }
+      else
+        {
+         for(int i = 0; i < m_amplitude; i++) { highma += hi[i]; lowma += lo[i]; }
+         highma /= m_amplitude;
+         lowma  /= m_amplitude;
+        }
       double barOpen  = iOpen(_Symbol, m_tf, shift);
       double barHigh  = iHigh(_Symbol, m_tf, shift);
       double barLow   = iLow(_Symbol, m_tf, shift);
@@ -633,7 +642,7 @@ public:
       : m_id(id), m_amplitude(amplitude), m_emaLen(emaLen), m_confirm(confirmCloses),
         m_confirmClearAtr(confirmClearAtr),
         m_warmupBars(600), m_stopBufferAtr(stopBufferAtr), m_trend(-1), m_rawTrend(-1), m_nextTrend(0),
-        m_emaGateEnabled(false), m_emaGateMaxBars(4), m_pendingFlip(false), m_pendingBars(0),
+        m_emaGateEnabled(false), m_emaGateMaxBars(4), m_barWeight(0.50), m_pendingFlip(false), m_pendingBars(0),
         m_pendingTouchedEma(false), m_effHt(0.0), m_fakeFlipRecoveredBar(0), m_fakeFlipRecoveryConsumed(true),
         m_maxLowPrice(0), m_minHighPrice(0), m_extreme(0),
         m_consecAbove(0), m_consecBelow(0), m_barsSinceFlip(0), m_signalDead(false), m_fired(false), m_lastProcessed(0),
@@ -1060,6 +1069,17 @@ public:
    virtual double WaveOriginPrice() const override { return m_confirmClose; }
    virtual int    HtAmplitude() const override     { return m_amplitude; }
    void           SetEmaGate(bool enabled, int maxBars = 4) { m_emaGateEnabled = enabled; if(maxBars > 0) m_emaGateMaxBars = maxBars; }
+   double         BarWeight() const { return m_barWeight; }
+   bool           SetBarWeight(double w)
+     {
+      double cw = MathMax(0.50, MathMin(1.00, w));
+      if(MathAbs(m_barWeight - cw) < 0.0001) return false;
+      m_barWeight = cw;
+      m_trend = -1;
+      m_rawTrend = -1;
+      m_lastProcessed = 0;
+      return true;
+     }
    virtual double GetEma55(int shift = 1) override { return GetSafeEma(shift); }
    virtual bool   PendingCounterFlip() const override { return m_pendingFlip; }
    virtual int    PendingFlipBars() const override    { return m_pendingBars; }
@@ -1310,9 +1330,17 @@ public:
          double highPrice = hi[ArrayMaximum(hi)];
          double lowPrice  = lo[ArrayMinimum(lo)];
          double highma = 0.0, lowma = 0.0;
-         for(int i = 0; i < m_amplitude; i++) { highma += hi[i]; lowma += lo[i]; }
-         highma /= m_amplitude;
-         lowma  /= m_amplitude;
+         if(m_amplitude == 2 && MathAbs(m_barWeight - 0.50) > 0.0001)
+           {
+            highma = (1.0 - m_barWeight) * hi[0] + m_barWeight * hi[1];
+            lowma  = (1.0 - m_barWeight) * lo[0] + m_barWeight * lo[1];
+           }
+         else
+           {
+            for(int i = 0; i < m_amplitude; i++) { highma += hi[i]; lowma += lo[i]; }
+            highma /= m_amplitude;
+            lowma  /= m_amplitude;
+           }
          double barOpen  = iOpen(_Symbol, m_tf, s);
          double barHigh  = iHigh(_Symbol, m_tf, s);
          double barLow   = iLow(_Symbol, m_tf, s);

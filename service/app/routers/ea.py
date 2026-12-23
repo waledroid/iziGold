@@ -600,6 +600,8 @@ async def heartbeat(hb: HeartbeatRequest):
         window_end_hour=runtime["window_end_hour"],
         max_daily_exposure_min=runtime["max_daily_exposure_min"],
         sr_m15_wave_min_atr=get_sr_m15_wave_min_atr(),
+        ht_weight_gold=runtime["ht_weight_gold"],
+        ht_weight_btc=runtime["ht_weight_btc"],
         heartbeat_sec=max(1, min(int(settings.heartbeat_sec), 60)),
         entry_modules=serialize_overrides_csv(pl_data),
         active_regime=detect_preset(pl_data),

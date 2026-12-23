@@ -167,6 +167,9 @@ class HeartbeatResponse(BaseModel):
     # Minimum full-wave ATR travel (from WaveEngine true swing start) before M15 S/R walls activate.
     # Live-synced from config/strategy.json shared.sr_m15_wave_min_atr so JSON tweaks take effect immediately.
     sr_m15_wave_min_atr: float = 2.0
+    # Per-market M15 HalfTrend bar weight (0.50 = original 50/50, 0.75 = weighted 75/25)
+    ht_weight_gold: float = 0.75
+    ht_weight_btc: float = 0.50
     # Compact CSV of plug-and-play 5-Stage Entry Pipeline states from config/entry_pipeline.json
     entry_modules: str = ""
     # Modular Trade Regimes (config/regimes.json) -> MT5 CRegimeManager on CModuleBus

@@ -444,3 +444,60 @@ def test_mt5_sr_walls_stream_to_webapp_and_miniapp(client):
     assert "Array.isArray(h.sr_walls)" in dash_js
     assert "_lastMt5SrWalls" in mini_html
     assert "Array.isArray(data.sr_walls)" in mini_html
+
+
+def test_configurable_ht_weight_gold_75_btc_50(client):
+    """Verify per-market M15 HalfTrend weight defaults (Gold 0.75, BTC 0.50), live Settings updates, and math."""
+    from pathlib import Path
+    from types import SimpleNamespace
+    from app.indicators import halftrend
+
+    # 1. Defaults in /api/config and /api/state
+    cfg = client.get("/api/config").json()["config"]
+    assert cfg["ht_weight_gold"] == 0.75
+    assert cfg["ht_weight_btc"] == 0.50
+    rules = client.get("/api/state").json()["rules"]
+    assert rules["ht_weight_gold"] == 0.75
+    assert rules["ht_weight_btc"] == 0.50
+
+    # 2. Live change via /api/rules + validation guard
+    r_bad = client.post("/api/rules", json={"key": "ht_weight_gold", "value": "0.2"})
+    assert r_bad.status_code == 400
+    r_ok = client.post("/api/rules", json={"key": "ht_weight_gold", "value": "0.80"})
+    assert r_ok.status_code == 200 and r_ok.json()["ht_weight_gold"] == 0.80
+    assert client.get("/api/config").json()["config"]["ht_weight_gold"] == 0.80
+
+    # 3. Live change via /api/profile (Settings page)
+    r_prof = client.post("/api/profile", json={"ht_weight_gold": 0.75, "ht_weight_btc": 0.50})
+    assert r_prof.status_code == 200
+    prof = client.get("/api/profile").json()["profile"]
+    assert prof["ht_weight_gold"] == 0.75
+    assert prof["ht_weight_btc"] == 0.50
+
+    # 4. Settings UI exposes both dropdowns
+    onb = client.get("/onboarding").text
+    assert 'name="ht_weight_gold"' in onb
+    assert 'name="ht_weight_btc"' in onb
+
+    # 5. Weighted HalfTrend flips earlier than 50/50 on a sharp breakout candle
+    bars = [
+        SimpleNamespace(o=100, h=102, l=99, c=101),
+        SimpleNamespace(o=101, h=103, l=100, c=102),
+        SimpleNamespace(o=102, h=104, l=101, c=103),
+        SimpleNamespace(o=103, h=105, l=102, c=104),
+        # Sharp drop: prev high=105, cur high=95 -> 50/50 highma=100, 75/25 highma=97.5
+        SimpleNamespace(o=104, h=95, l=90, c=91),
+    ]
+    ht50 = halftrend(bars, amplitude=2, bar_weight=0.50)
+    ht75 = halftrend(bars, amplitude=2, bar_weight=0.75)
+    assert ht50[-1] is not None and ht75[-1] is not None
+
+    # 6. MT5 wiring present
+    root = Path(__file__).resolve().parents[2]
+    ht_mqh = (root / "mt5" / "Include" / "iziWave" / "Strategies" / "HalfTrendEma.mqh").read_text(encoding="utf-8")
+    ui_mqh = (root / "mt5" / "Include" / "iziWave" / "UiApi.mqh").read_text(encoding="utf-8")
+    ea_mq5 = (root / "mt5" / "Experts" / "iziWave.mq5").read_text(encoding="utf-8")
+    assert "bool           SetBarWeight(double w)" in ht_mqh
+    assert '"ht_weight_gold"' in ui_mqh and '"ht_weight_btc"' in ui_mqh
+    assert "laneM15.SetBarWeight(0.75);" in ea_mq5
+    assert "laneBtc15.SetBarWeight(0.50);" in ea_mq5

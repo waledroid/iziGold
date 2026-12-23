@@ -284,8 +284,17 @@ button {
             <option value="iziGold5">iziGold5 (M5 Quick Momentum)</option>
           </select>
         </div>
+        <div>
+          <label>Gold M15 HalfTrend Speed</label>
+          <select name="ht_weight_gold">
+            <option value="0.5">Original 50/50 (Default classic)</option>
+            <option value="0.65">Weighted 65/35 (Slightly faster)</option>
+            <option value="0.75" selected>Weighted 75/25 (Recommended ★)</option>
+            <option value="0.8">Weighted 80/20 (Faster)</option>
+          </select>
+        </div>
       </div>
-      <p class="note" style="margin-top:8px;">Manual operational timeframe. The EA locks strictly to this lane so execution always mirrors the chart you see without automatic router shifts.</p>
+      <p class="note" style="margin-top:8px;">Changes apply live to MT5, Webapp, and Mini-App within seconds — no restart needed.</p>
     </fieldset>
 
     <fieldset>
@@ -308,7 +317,18 @@ button {
             <option value="iziBit5">iziBit5 (M5 Quick Momentum)</option>
           </select>
         </div>
-        <div style="display:flex; align-items:center; padding-top:22px;">
+        <div>
+          <label>BTC M15 HalfTrend Speed</label>
+          <select name="ht_weight_btc">
+            <option value="0.5" selected>Original 50/50 (Recommended ★)</option>
+            <option value="0.65">Weighted 65/35 (Slightly faster)</option>
+            <option value="0.75">Weighted 75/25 (Faster)</option>
+            <option value="0.8">Weighted 80/20 (Fastest)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <div style="display:flex; align-items:center; padding-top:4px;">
           <input type="checkbox" name="btc_enabled" id="btc_en" checked style="width:auto; margin-right:8px; cursor:pointer;">
           <label for="btc_en" style="margin:0; font-weight:normal; cursor:pointer;">Enable Bitcoin trading</label>
         </div>
@@ -506,7 +526,7 @@ fetch('/api/profile').then(r=>r.json()).then(({profile})=>{
   if(profile) {
     for(const el of f.elements){ if(!el.name) continue;
       if(el.type==='checkbox') { if(profile[el.name]!=null) el.checked=!!profile[el.name]; }
-      else if(profile[el.name]!=null) el.value=profile[el.name];
+      else if(profile[el.name]!=null) el.value=String(profile[el.name]);
     }
   }
   updateTimeSchedule();

@@ -399,6 +399,16 @@ def ui_rules(body: dict, request: Request = None):
         db.set_ai_enabled(enabled)
         return {key: "on" if enabled else "off"}
 
+    if key in ("ht_weight_gold", "ht_weight_btc"):
+        sym = "BTCUSD" if key == "ht_weight_btc" else "XAUUSD"
+        try:
+            saved = db.set_ht_weight(sym, value)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if hasattr(target_app.state, "overlays_cache"):
+            target_app.state.overlays_cache = OverlayCache()
+        return {key: saved}
+
     setters = {"entry_mode": db.set_entry_mode,
                "dynamic_strategy": db.set_dynamic_strategy,
                "htf_enforce": db.set_htf_enforce,
@@ -664,7 +674,9 @@ def ui_state(request: Request = None):
                       "ema200_enforce": target_app.state.db.ema200_enforce(),
                       "rsi_enforce": target_app.state.db.rsi_enforce(),
                       "sr_enforce": target_app.state.db.sr_enforce(),
-                      "m15_adds": target_app.state.db.m15_adds()},
+                      "m15_adds": target_app.state.db.m15_adds(),
+                      "ht_weight_gold": target_app.state.db.ht_weight("XAUUSD"),
+                      "ht_weight_btc": target_app.state.db.ht_weight("BTCUSD")},
             "agent": agent_info,
             "proposal": proposal,
             "stats": target_app.state.db.stats()}
@@ -790,7 +802,8 @@ def ui_overlays(strategy: str = "", symbol: str = "", request: Request = None):
         return {}
 
     sym_key = symbol or (rc.get("symbol") if rc else "XAUUSD")
-    fingerprint = (tf, len(candles), candles[-1].t if candles else 0, candles[-1].c if candles else 0.0)
+    ht_w = target_app.state.db.ht_weight(sym_key) if tf == "M15" else 0.50
+    fingerprint = (tf, len(candles), candles[-1].t if candles else 0, candles[-1].c if candles else 0.0, round(ht_w, 2))
     legacy_key = (sym_key, *fingerprint)
 
     cache = getattr(target_app.state, "overlays_cache", None)
@@ -804,7 +817,7 @@ def ui_overlays(strategy: str = "", symbol: str = "", request: Request = None):
         return hit
 
     closes = [c.c for c in candles]
-    payload = builder(candles, closes)
+    payload = builder(candles, closes, ht_weight=ht_w) if builder is overlays.build_izi15 else builder(candles, closes)
     payload["sr_zones"] = sr_zones_from_db(
         target_app.state.db, target_app.state.sr_cache,
         symbol=sym_key, candles=candles,
@@ -847,6 +860,8 @@ def ui_profile(request: Request = None):
     completion_pct = profile_completion(row)
     if row is not None:
         row = dict(row)
+        row["ht_weight_gold"] = target_app.state.db.ht_weight("XAUUSD")
+        row["ht_weight_btc"] = target_app.state.db.ht_weight("BTCUSD")
         token = row.get("telegram_bot_token")
         if token:
             row["telegram_bot_token"] = _mask_secret(str(token))
@@ -885,7 +900,26 @@ async def ui_profile_save(body: dict, request: Request = None):
         body.pop("telegram_bot_token", None)
     if str(body.get("ngrok_authtoken", "")).startswith("•"):
         body.pop("ngrok_authtoken", None)
+    ht_w_changed = False
+    if "ht_weight_gold" in body and body["ht_weight_gold"] not in (None, ""):
+        try:
+            target_app.state.db.set_ht_weight("XAUUSD", body.pop("ht_weight_gold"))
+            ht_w_changed = True
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    if "ht_weight_btc" in body and body["ht_weight_btc"] not in (None, ""):
+        try:
+            target_app.state.db.set_ht_weight("BTCUSD", body.pop("ht_weight_btc"))
+            ht_w_changed = True
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    if ht_w_changed and hasattr(target_app.state, "overlays_cache"):
+        target_app.state.overlays_cache = OverlayCache()
     row = target_app.state.db.save_profile(body)
+    if row is not None:
+        row = dict(row)
+        row["ht_weight_gold"] = target_app.state.db.ht_weight("XAUUSD")
+        row["ht_weight_btc"] = target_app.state.db.ht_weight("BTCUSD")
     if "gold_lane" in body and body["gold_lane"]:
         target_app.state.db.set_kv("active_strategy", str(body["gold_lane"]))
         pending_switches = getattr(target_app.state, "pending_switches", {})

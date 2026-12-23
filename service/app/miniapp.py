@@ -265,6 +265,22 @@ def _db_candles(symbol: str, tf: str, limit: int = MAX_CANDLES) -> list[dict]:
              "c": float(r[4]), "v": float(r[5] or 0)} for r in reversed(raw)]
 
 
+def _db_ht_weight(symbol: str) -> float:
+    sym = (symbol or "XAUUSD").upper()
+    key, default = ("ht_weight_btc", 0.50) if "BTC" in sym else ("ht_weight_gold", 0.75)
+    try:
+        conn = sqlite3.connect(_db_path(), timeout=1.0)
+        try:
+            row = conn.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+        finally:
+            conn.close()
+        if row and row[0] not in (None, ""):
+            return round(max(0.50, min(1.00, float(row[0]))), 2)
+    except Exception:
+        pass
+    return default
+
+
 def _db_sr_zones(symbol: str) -> list:
     try:
         m15 = _db_candles(symbol, "M15", 4900)
@@ -306,7 +322,7 @@ def history(tf: str, symbol: str = "XAUUSD", fallback: bool = False, _=Depends(r
         server_now = time.time() + _server_offset_s()
         last_age = max(0, int(server_now - (rows[-1]["t"] + TF_SECONDS.get(tf, 0))))
     return {"tf": tf, "symbol": sym, "source": source, "last_bar_age_s": last_age,
-            "candles": rows, **overlays.indicator_series(rows, tf),
+            "candles": rows, **overlays.indicator_series(rows, tf, ht_weight=_db_ht_weight(sym)),
             "sr_zones": zones,
             "preview": preview.build_preview(candle_objs, lane),
             "positions": state.positions if sym == "XAUUSD" else [],

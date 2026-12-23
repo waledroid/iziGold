@@ -118,6 +118,8 @@ class KvProfileRepoMixin:
             "rsi_enforce": self.rsi_enforce(),
             "sr_enforce": self.sr_enforce(),
             "m15_adds": self.m15_adds(),
+            "ht_weight_gold": self.ht_weight("XAUUSD"),
+            "ht_weight_btc": self.ht_weight("BTCUSD"),
             "risk_per_trade_pct": number("risk_per_trade_pct", 1.0, float),
             "max_drawdown_pct": number("max_drawdown_pct", 10.0, float),
             "profit_target_pct": number("profit_target_pct", 2.0, float),
@@ -201,3 +203,33 @@ class KvProfileRepoMixin:
 
     def set_m15_adds(self, value: str) -> None:
         self.set_choice("m15_adds", value, self.ADDS_CHOICES)
+
+    @staticmethod
+    def _ht_weight_key(symbol: str) -> tuple[str, float]:
+        sym = (symbol or "XAUUSD").upper()
+        if "BTC" in sym:
+            return "ht_weight_btc", 0.50
+        return "ht_weight_gold", 0.75
+
+    def ht_weight(self, symbol: str = "XAUUSD") -> float:
+        key, default = self._ht_weight_key(symbol)
+        raw = self.get_kv(key)
+        if raw in (None, ""):
+            return default
+        try:
+            w = float(raw)
+        except (TypeError, ValueError):
+            return default
+        return round(max(0.50, min(1.00, w)), 2)
+
+    def set_ht_weight(self, symbol: str, value) -> float:
+        try:
+            w = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("ht_weight must be a number between 0.50 and 1.00") from exc
+        if w < 0.50 or w > 1.00:
+            raise ValueError("ht_weight must be between 0.50 and 1.00")
+        w = round(w, 2)
+        key, _ = self._ht_weight_key(symbol)
+        self.set_kv(key, f"{w:.2f}")
+        return w

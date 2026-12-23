@@ -183,6 +183,7 @@ input int             VpMaxBarWidth          = 7;
 
 // --- Core Infrastructure & Plug-and-Play Modules ---
 CStrategyRegistry g_registry;
+CHalfTrendEmaStrategy *g_m15StratPtr = NULL;
 CAlerts           g_alerts;
 CAiApi            g_api;
 CUiApi            g_ui;
@@ -623,6 +624,8 @@ int OnInit()
       laneBtc15.SetSrConfirm(SrEnforceEntry);
       laneBtc15.SetShowContextEmas(ShowEma9, ShowEma21);
       laneBtc15.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
+      laneBtc15.SetBarWeight(0.50);
+      g_m15StratPtr = laneBtc15;
       g_registry.Register(laneBtc15);
      }
    else
@@ -647,6 +650,8 @@ int OnInit()
       laneM15.SetSrConfirm(SrEnforceEntry);
       laneM15.SetShowContextEmas(ShowEma9, ShowEma21);
       laneM15.SetSrClearanceMaxChase(SrClearanceMaxChaseAtr);
+      laneM15.SetBarWeight(0.75);
+      g_m15StratPtr = laneM15;
       g_registry.Register(laneM15);
      }
 
@@ -917,6 +922,18 @@ void OnTimer()
      {
       g_exitMgr.SetSrM15WaveMinAtr(srvM15WaveMinAtr);
       PrintFormat("iziWave: M15 wave S/R wall threshold -> %.2f ATR (from strategy.json)", srvM15WaveMinAtr);
+     }
+
+   if(g_m15StratPtr != NULL)
+     {
+      double srvHtW = CChartWorkspace::IsBtcSymbol(_Symbol) ? g_ui.LastHtWeightBtc() : g_ui.LastHtWeightGold();
+      if(srvHtW >= 0.50 && srvHtW <= 1.00 && g_m15StratPtr.SetBarWeight(srvHtW))
+        {
+         PrintFormat("iziWave: %s M15 HalfTrend bar weight -> %.2f/%.0f (from Settings)",
+                     _Symbol, srvHtW, (1.0 - srvHtW) * 100.0);
+         g_m15StratPtr.ClearPaint();
+         g_m15StratPtr.EnsurePainted();
+        }
      }
 
    if(mode != "" && entriesPausedResp != g_agentPaused)

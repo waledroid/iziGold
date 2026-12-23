@@ -41,6 +41,8 @@ private:
    datetime m_lastWarn;
    string   m_lastEntryModules;
    double   m_lastSrM15WaveMinAtr;
+   double   m_lastHtWeightGold;
+   double   m_lastHtWeightBtc;
    string   m_lastActiveRegime;
    bool     m_lastAutoRegime;
    bool     m_lastRegimeSwitchFlatOnly;
@@ -142,6 +144,8 @@ public:
       m_lastWarn = 0;
       m_lastEntryModules = "";
       m_lastSrM15WaveMinAtr = -1.0;
+      m_lastHtWeightGold = -1.0;
+      m_lastHtWeightBtc  = -1.0;
       m_lastActiveRegime = "iziwave_core";
       m_lastAutoRegime = false;
       m_lastRegimeSwitchFlatOnly = true;
@@ -152,6 +156,8 @@ public:
    void SetTimeframe(ENUM_TIMEFRAMES tf) { m_tf = tf; }
    string LastEntryModules() const           { return m_lastEntryModules; }
    double LastSrM15WaveMinAtr() const        { return m_lastSrM15WaveMinAtr; }
+   double LastHtWeightGold() const           { return m_lastHtWeightGold; }
+   double LastHtWeightBtc() const            { return m_lastHtWeightBtc; }
    string LastActiveRegime() const           { return m_lastActiveRegime; }
    bool   LastAutoRegime() const             { return m_lastAutoRegime; }
    bool   LastRegimeSwitchFlatOnly() const   { return m_lastRegimeSwitchFlatOnly; }
@@ -288,6 +294,8 @@ public:
        winEnd_out        = (int)ExtractNumber(body, "window_end_hour");
        maxExpoMin_out    = (int)ExtractNumber(body, "max_daily_exposure_min");
        m_lastSrM15WaveMinAtr = ExtractNumber(body, "sr_m15_wave_min_atr");
+       m_lastHtWeightGold    = ExtractNumber(body, "ht_weight_gold");
+       m_lastHtWeightBtc     = ExtractNumber(body, "ht_weight_btc");
        m_lastEntryModules = ExtractString(body, "entry_modules");
        string srvReg = ExtractString(body, "active_regime");
        if(srvReg != "") m_lastActiveRegime = srvReg;
