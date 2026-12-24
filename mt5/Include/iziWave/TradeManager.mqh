@@ -1037,8 +1037,6 @@ public:
 
    void LockRunnerAtBreakeven()
      {
-      double openPx = m_lastEntryPrice;
-      if(openPx <= 0.0) openPx = GlobalVariableGet(LastEntryPriceKey());
       for(int i = PositionsTotal() - 1; i >= 0; i--)
         {
          ulong tk = PositionGetTicket(i);
@@ -1049,7 +1047,8 @@ public:
             long ptype = PositionGetInteger(POSITION_TYPE);
             double curSl = PositionGetDouble(POSITION_SL);
             double curTp = PositionGetDouble(POSITION_TP);
-            if(openPx <= 0.0) openPx = PositionGetDouble(POSITION_PRICE_OPEN);
+            double openPx = PositionGetDouble(POSITION_PRICE_OPEN);
+            if(openPx <= 0.0) continue;
             bool shouldMove = (ptype == POSITION_TYPE_BUY) ? (curSl < openPx) : (curSl <= 0.0 || curSl > openPx);
             if(shouldMove)
               {

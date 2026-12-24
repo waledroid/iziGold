@@ -611,6 +611,12 @@ def test_fib_next_step_pyramid_ladder_and_breakout_unlock():
     assert "bool halfPyr = (!fibPyrMode && m_vpEnergyLevel == 1);" in pyr_mgr
     assert "if(m_pipeline != NULL && m_pipeline.m_stage8.UseFibPyramids()) return false;" in pyr_mgr
 
+    trade_mgr = (ROOT / "mt5" / "Include" / "iziWave" / "TradeManager.mqh").read_text(encoding="utf-8")
+    be_fn = trade_mgr.split("void LockRunnerAtBreakeven()", 1)[1].split("GlobalVariableSet(BreakevenLockedKey(), 1.0);", 1)[0]
+    assert "double openPx = PositionGetDouble(POSITION_PRICE_OPEN);" in be_fn
+    assert "m_lastEntryPrice" not in be_fn
+    assert "LastEntryPriceKey()" not in be_fn
+
     assert "fc.curExtPct >= 1.50 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
     assert "extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
     assert "if(forceLockPyr)" in dec_mgr
