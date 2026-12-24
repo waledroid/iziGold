@@ -1160,13 +1160,12 @@ body {
     </div>
     <!-- Centered Clean White Borderless Status (2-line with Regime, matches MT5 & localhost:9000) -->
     <div id="mt5Hud"><span id="mt5HudLine">Syncing…</span><span id="mt5HudRegime" style="display:none;"></span></div>
-    <!-- Indicator & Overlay Toggles (MT5-Matched: SR, VP, RR/LN, P, Expand) -->
+    <!-- Indicator & Overlay Toggles (MT5-Matched: SR, FIB, VP, LN/RR, Expand) -->
     <div class="tool-group">
       <button type="button" id="btnSr" class="tool-btn" onclick="toggleSr()" title="Support & Resistance">SR</button>
-      <button type="button" id="btnFib" class="tool-btn active" onclick="toggleFib()" title="Live Per-Wave Fibonacci Levels">FIB</button>
-      <button type="button" id="btnVp" class="tool-btn vp-btn active" onclick="toggleVp()" title="Volume Profile">VP</button>
-      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade History & R/R (RR → Line → Off)">RR</button>
-      <button type="button" id="previewBtn" class="tool-btn" onclick="togglePreview()" title="Preview">P</button>
+      <button type="button" id="btnFib" class="tool-btn" onclick="toggleFib()" title="Live Per-Wave Fibonacci Levels">FIB</button>
+      <button type="button" id="btnVp" class="tool-btn vp-btn" onclick="toggleVp()" title="Volume Profile">VP</button>
+      <button type="button" id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade History & R/R (LN → RR → Off)">LN</button>
       <button type="button" id="btnExpand" class="tool-btn" onclick="toggleFullscreen()" title="Expand">⛶</button>
     </div>
   </div>
@@ -1331,7 +1330,6 @@ body {
           <div class="vocab-row"><span class="vocab-key">VP LOW</span><span class="vocab-val">HVN / fighting POC — adds locked + peel</span></div>
           <div class="vocab-row"><span class="vocab-key">SR</span><span class="vocab-val">Battleground S/R Walls (H4 / H1 / M15)</span></div>
           <div class="vocab-row"><span class="vocab-key">RR</span><span class="vocab-val">Live Trade Box (Entry / SL / TP)</span></div>
-          <div class="vocab-row"><span class="vocab-key">P</span><span class="vocab-val">Target Preview</span></div>
           <div class="vocab-row"><span class="vocab-key">FLAT</span><span class="vocab-val">Close All Positions</span></div>
           <div class="vocab-row"><span class="vocab-key">AUTO</span><span class="vocab-val">Automated EA Execution</span></div>
           <div class="vocab-row"><span class="vocab-key">MANUAL</span><span class="vocab-val">Confirm via Telegram</span></div>
@@ -1357,12 +1355,12 @@ body {
   var currentTab = "chart";
   var _histSeq = 0;
 
-  var _vpWanted = true;
+  var _vpWanted = false;
   var _srWanted = false;
-  var _fibWanted = true;
+  var _fibWanted = false;
   var _lastFibLevels = null;
   var _rrWanted = true;
-  var _historyMode = "rr"; // "rr" (R/R Tool Boxes) -> "line" (Entry->Exit Lines) -> "off"
+  var _historyMode = "line"; // "line" (Entry->Exit Lines) -> "rr" (R/R Tool Boxes) -> "off"
   var _isWeekend = false;
   var _goldPaused = false;
   var _btcPaused = false;
@@ -2131,18 +2129,8 @@ body {
     // 1. Always render historical deals first (R/R Tool or Line mode)
     _drawHistoricalDeals(ctx, w, h);
 
-    // 2. Render live open position (or preview) R/R box on top
+    // 2. Render live open position R/R box on top (only when there is an active trade)
     var bk = _lastBasketData;
-    if (!bk && latestPreview && latestPreview.active) {
-      bk = {
-        state: "open",
-        direction: latestPreview.direction,
-        entry: latestPreview.entry,
-        sl: latestPreview.sl,
-        tp: latestPreview.tp,
-        tp_ratio: 0.5
-      };
-    }
     if (!bk) return;
 
     var entry = Number(bk.entry);
@@ -2528,10 +2516,10 @@ body {
       switchAsset(String(d.symbol).toUpperCase());
     }
     if (_historyMode === "off") {
-      _historyMode = "rr";
+      _historyMode = "line";
       _rrWanted = true;
       var btn = document.getElementById("btnRr");
-      if (btn) { btn.classList.add("active"); btn.textContent = "RR"; }
+      if (btn) { btn.classList.add("active"); btn.textContent = "LN"; }
     }
     _highlightedDealTs = d.open_ts || 0;
     selectTab("chart");
@@ -3252,15 +3240,15 @@ body {
   }
 
   function toggleRr() {
-    // 3-state cycle: RR (Risk/Reward Boxes) -> LN (Entry->Exit Lines) -> Off
-    if (_historyMode === "rr") {
-      _historyMode = "line";
+    // 3-state cycle: LN (Entry->Exit Lines) -> RR (Risk/Reward Boxes) -> Off
+    if (_historyMode === "line") {
+      _historyMode = "rr";
       _rrWanted = true;
-    } else if (_historyMode === "line") {
+    } else if (_historyMode === "rr") {
       _historyMode = "off";
       _rrWanted = false;
     } else {
-      _historyMode = "rr";
+      _historyMode = "line";
       _rrWanted = true;
     }
     var btn = document.getElementById("btnRr");
@@ -3304,13 +3292,6 @@ body {
         if (htSeries) htSeries.applyOptions({ color: HT_UP_COLOR, lineWidth: s.halftrend.width || 2 });
       }
     } catch (e) {}
-  }
-
-  function togglePreview() {
-    var btn = document.getElementById("previewBtn");
-    var active = btn && btn.classList.contains("active");
-    if (btn) btn.classList.toggle("active", !active);
-    renderRiskRewardTool();
   }
 
   function toggleFullscreen() {
@@ -3583,7 +3564,6 @@ body {
   window.toggleSr = toggleSr;
   window.toggleFib = toggleFib;
   window.toggleRr = toggleRr;
-  window.togglePreview = togglePreview;
   window.toggleFullscreen = toggleFullscreen;
   window.toggleMenu = toggleMenu;
   window.selectMenuTab = selectMenuTab;

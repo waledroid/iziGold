@@ -807,7 +807,7 @@ def test_page_has_outline_only_sr_and_preview_controls(client):
     assert "initSrPool" not in html
     assert "addBaselineSeries" not in html
     assert "macd:" not in html
-    assert "previewBtn" in html
+    assert "previewBtn" not in html
     assert "renderPreview" in html
     assert "configurePanels" in html
     assert "applyChartSeries" in html

@@ -501,3 +501,19 @@ def test_configurable_ht_weight_gold_75_btc_50(client):
     assert '"ht_weight_gold"' in ui_mqh and '"ht_weight_btc"' in ui_mqh
     assert "laneM15.SetBarWeight(0.75);" in ea_mq5
     assert "laneBtc15.SetBarWeight(0.50);" in ea_mq5
+
+
+def test_miniapp_default_clean_chart_and_no_preview_button(client):
+    """Mini-App loads clean: LN mode default, live-only RR box, SR/FIB/VP off, no P button."""
+    mini_html = client.get("/static/miniapp.html").text
+    assert 'id="btnSr" class="tool-btn"' in mini_html
+    assert 'id="btnFib" class="tool-btn"' in mini_html
+    assert 'id="btnVp" class="tool-btn vp-btn"' in mini_html
+    assert 'id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade History & R/R (LN → RR → Off)">LN</button>' in mini_html
+    assert "var _vpWanted = false;" in mini_html
+    assert "var _srWanted = false;" in mini_html
+    assert "var _fibWanted = false;" in mini_html
+    assert 'var _historyMode = "line";' in mini_html
+    assert "previewBtn" not in mini_html
+    assert "togglePreview" not in mini_html
+    assert "if (!bk && latestPreview" not in mini_html
