@@ -712,3 +712,34 @@ def test_mt5_cpu_and_gdi_throttles():
     assert "g_lastEnsurePaintTime >= 120" in ea_src
     assert "s_pipelineSyncedOnce" in ea_src and "SyncPipelineToComponents(false);" in ea_src
     assert "tradehistory=0" in tpl_txt
+
+
+def test_refusal_dedup_normalizes_numbers_and_stops_pullback_spam(client):
+    """Fluctuating %/ATR numbers in refusal reasons must only alert Telegram once per wave."""
+    dec_src = (ROOT / "mt5" / "Include" / "iziWave" / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    assert "NormalizeRefusalCategory(" in dec_src
+    assert 'RecordReentryRefusal(active.TrendDirection(), "reentry_pullback"' not in dec_src
+
+    sent = []
+    class _FakeTg:
+        def send_message(self, msg):
+            sent.append(msg)
+        def send_message_to(self, cid, msg):
+            pass
+
+    client.app.state.telegram = _FakeTg()
+    client.app.state._refusal_dedup_seen = {}
+    candles = [{"t": 1798241400 + i * 900, "o": 49880.0, "h": 49900.0, "l": 49870.0, "c": 49892.55, "v": 100} for i in range(60)]
+    for pct in ("4.3%", "5.0%", "4.7%", "3.3%", "5.8%"):
+        r = client.post("/analyze", json={
+            "symbol": "BTCUSD",
+            "strategy_id": "iziBit15",
+            "timeframe": "M15",
+            "signal": "BUY",
+            "entry_kind": "reentry_pullback",
+            "wave_id": 1798241400,
+            "refusal_reason": f"Fib shallow pullback {pct} < 25.0% (waiting 25%+)",
+            "candles": candles,
+        })
+        assert r.status_code == 200
+    assert len(sent) == 1

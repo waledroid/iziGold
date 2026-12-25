@@ -58,10 +58,26 @@ private:
    string           m_lastPbSkipKey;
    datetime         m_lastPbSkipTime;
 
+   static string NormalizeRefusalCategory(string reason)
+     {
+      if(StringFind(reason, "Fib shallow pullback") >= 0) return "fib_shallow";
+      if(StringFind(reason, "Fib deep pullback") >= 0)    return "fib_deep";
+      if(StringFind(reason, "Fib structural breakdown") >= 0) return "fib_broken";
+      if(StringFind(reason, "Fib climax") >= 0)           return "fib_climax";
+      if(StringFind(reason, "wave travel") >= 0)          return "wave_travel";
+      if(StringFind(reason, "wave aged") >= 0)            return "wave_age";
+      if(StringFind(reason, "MAE invalidated") >= 0)      return "wave_mae";
+      if(StringFind(reason, "BROKEN / stopped") >= 0)     return "wave_broken";
+      if(StringFind(reason, "WAITING_BREAK") >= 0)        return "waiting_break";
+      if(StringFind(reason, "wall ahead") >= 0)           return "h1_h4_wall";
+      if(StringFind(reason, "extreme HVN") >= 0)          return "hvn_shelf";
+      return reason;
+     }
+
    void LogPullbackSkip(string reason, long waveId)
      {
       if(reason == "") return;
-      string key = StringFormat("%I64d|%s", waveId, reason);
+      string key = StringFormat("%I64d|%s", waveId, NormalizeRefusalCategory(reason));
       datetime now = TimeCurrent();
       if(key == m_lastPbSkipKey && (now - m_lastPbSkipTime) < 300) return;
       m_lastPbSkipKey  = key;
@@ -73,7 +89,7 @@ private:
      {
       if(sig != SIGNAL_BUY && sig != SIGNAL_SELL) return;
       if(reason == "") return;
-      string key = StringFormat("%I64d|%s|%s", waveId, kind, reason);
+      string key = StringFormat("%I64d|%s|%s", waveId, kind, NormalizeRefusalCategory(reason));
       if(key == m_lastReRefusalKey) return;
       m_lastReRefusalKey = key;
       m_pendReSig    = sig;
@@ -942,9 +958,9 @@ public:
         }
       else if(swGateWhy != "" && StringFind(swGateWhy, "waiting next closed bar") < 0)
         {
+         // Passive waiting state: log throttled in MT5 only (never spam Telegram with Order REFUSED!).
          // Never call TrySameWave() while blocked — it mutates reentryCount and burns the wave's re-entry slot!
          LogPullbackSkip(swGateWhy, active.WaveId());
-         RecordReentryRefusal(active.TrendDirection(), "reentry_pullback", active.WaveId(), swGateWhy);
         }
 
       if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)

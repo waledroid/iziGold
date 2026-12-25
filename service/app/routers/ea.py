@@ -343,18 +343,21 @@ def analyze(req: AnalyzeRequest):
             timeframe=req.timeframe, refusal_reason=stored_refusal)
 
     if req.signal != "NONE" and req.refusal_reason:
-        dedup_cache = getattr(app.state, "_refusal_dedup", None)
-        if dedup_cache is None:
-            dedup_cache = {}
-            app.state._refusal_dedup = dedup_cache
-        dedup_scope = (req.symbol, req.strategy_id, req.entry_kind or "flip")
-        dedup_val = (
-            int(req.wave_id or 0) if req.wave_id else int(req.candles[-1].t),
-            req.signal,
-            req.refusal_reason,
-        )
-        is_dup = (dedup_cache.get(dedup_scope) == dedup_val)
-        dedup_cache[dedup_scope] = dedup_val
+        import re as _re
+        norm_reason = _re.sub(r"-?\d+(?:\.\d+)?", "#", req.refusal_reason).strip().lower()
+        dedup_seen = getattr(app.state, "_refusal_dedup_seen", None)
+        if dedup_seen is None:
+            dedup_seen = {}
+            app.state._refusal_dedup_seen = dedup_seen
+        wave_or_bar = int(req.wave_id or 0) if req.wave_id else int(req.candles[-1].t)
+        dedup_key = (req.symbol, req.strategy_id, req.entry_kind or "flip", wave_or_bar, req.signal, norm_reason)
+        is_dup = dedup_key in dedup_seen
+        dedup_seen[dedup_key] = time.time()
+        # Keep cache bounded (drop entries older than 24h when growing)
+        if len(dedup_seen) > 512:
+            cutoff = time.time() - 86400
+            for k in [k for k, ts in dedup_seen.items() if ts < cutoff]:
+                dedup_seen.pop(k, None)
 
         tg = getattr(app.state, "telegram", None)
         if tg is not None and not is_dup:
