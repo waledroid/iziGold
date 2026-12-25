@@ -441,6 +441,11 @@ def test_stage3_fib_stretch_probe_first_and_pullback_deadlock_fix():
     assert "if(!isDeferredWave && f.curExtPct >= 1.618)" in st8
     assert "Wave-Rider Fib climax no-chase" in st8
 
+    wave_mod = (inc / "Core" / "WaveInfoModule.mqh").read_text(encoding="utf-8")
+    assert "for(int s = startShift - 1; s >= 1; s--)" in wave_mod
+    assert "if(flipRngAtr >= 2.00)" in dec_mgr
+    assert '"BIG_FLIP_BAR"' in dec_mgr
+
 
 def test_fib_guided_three_regime_m15_wall_arming():
     """Verify M15 S/R wall arming uses Fib extension (78.6% / 100% / 127.2%),

@@ -437,6 +437,32 @@ public:
         }
       if(enforceStretchDefer)
         {
+         // Defer oversized single flip candles (>= 2.00 ATR range) to pullback instead of
+         // chasing the extreme or permanently killing the wave via MAE invalidation.
+         double flipRngAtr = 0.0;
+         if(atrVal > 0.0)
+           {
+            ENUM_TIMEFRAMES dTf = (m_risk != NULL) ? m_risk.Timeframe() : _Period;
+            int wShift = (w.waveId > 0) ? iBarShift(_Symbol, dTf, (datetime)w.waveId, false) : 1;
+            if(wShift >= 1)
+              {
+               double fh = iHigh(_Symbol, dTf, wShift);
+               double fl = iLow(_Symbol, dTf, wShift);
+               if(fh > fl && fl > 0.0)
+                  flipRngAtr = (fh - fl) / atrVal;
+              }
+           }
+         if(flipRngAtr >= 2.00)
+           {
+            m_stretchDeferWaveId = w.waveId;
+            PersistStretchDefer();
+            outWhy = StringFormat("Wave INCEPTION deferred — big flip candle (%.2f ATR >= 2.00 ATR) — waiting pullback",
+                                  flipRngAtr);
+            if(m_bus != NULL)
+               m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, flipRngAtr, "BIG_FLIP_BAR", outWhy);
+            return false;
+           }
+
          bool fibStretchMode = (m_pipeline != NULL && m_fibEngine != NULL &&
                                 m_pipeline.m_stage8.IsEnabled() && m_fibEngine.State().valid);
          if(fibStretchMode)

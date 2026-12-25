@@ -79,7 +79,8 @@ private:
       double   bestPx   = originPx;
       datetime bestTime = (datetime)wid;
       double   worstPx  = originPx;
-      for(int s = startShift; s >= 1; s--)
+      // Exclude the flip bar itself (originPx is its close; pre-close range must not fake MAE)
+      for(int s = startShift - 1; s >= 1; s--)
         {
          double h = iHigh(_Symbol, tf, s);
          double l = iLow(_Symbol, tf, s);
