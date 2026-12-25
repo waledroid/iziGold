@@ -20,7 +20,7 @@
         "stage5_pyramid_adds.sr_pyramid_guard": true,
         "stage5_pyramid_adds.add1": true,
         "stage5_pyramid_adds.add2": true,
-        "stage5_pyramid_adds.internal_sl_ladder": true,
+        "stage5_pyramid_adds.internal_sl_ladder": false,
         "stage6_exit_ride": true,
         "stage6_exit_ride.sr_wall_watcher": true,
         "stage6_exit_ride.sr_wall_watcher.adds_only": false,

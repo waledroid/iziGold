@@ -99,7 +99,7 @@ DEFAULT_PIPELINE: dict[str, Any] = {
         "sr_pyramid_guard": True,
         "add1": True,
         "add2": True,
-        "internal_sl_ladder": True,
+        "internal_sl_ladder": False,
     },
     "stage6_exit_ride": {
         "enabled": True,

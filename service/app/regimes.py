@@ -50,7 +50,7 @@ DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
             "stage5_pyramid_adds.sr_pyramid_guard": True,
             "stage5_pyramid_adds.add1": True,
             "stage5_pyramid_adds.add2": True,
-            "stage5_pyramid_adds.internal_sl_ladder": True,
+            "stage5_pyramid_adds.internal_sl_ladder": False,
             "stage6_exit_ride": True,
             "stage6_exit_ride.sr_wall_watcher": True,
             "stage6_exit_ride.sr_wall_watcher.adds_only": False,

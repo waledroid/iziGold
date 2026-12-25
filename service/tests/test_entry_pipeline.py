@@ -175,7 +175,7 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r4.status_code == 200
     assert r4.json()["active_preset"] == "hybrid_runner"
     assert r4.json()["pipeline"]["stage5_pyramid_adds"]["add2"] is True
-    assert r4.json()["pipeline"]["stage5_pyramid_adds"]["internal_sl_ladder"] is True
+    assert r4.json()["pipeline"]["stage5_pyramid_adds"]["internal_sl_ladder"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["banker_harvest"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["half_atr_breakeven"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["enabled"] is True

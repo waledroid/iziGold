@@ -70,7 +70,7 @@
     "sr_pyramid_guard": true,
     "add1": true,
     "add2": true,
-    "internal_sl_ladder": true
+    "internal_sl_ladder": false
   },
   "stage6_exit_ride": {
     "enabled": true,
