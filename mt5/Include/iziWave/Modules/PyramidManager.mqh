@@ -36,11 +36,12 @@ private:
    string         m_lastPyrSkipKey;
    datetime       m_lastPyrSkipTime;
 
-   void LogPyrSkip(string reason, double totalAdv, double atrVal)
+   void LogPyrSkip(string reason, double totalAdv, double atrVal, string category = "")
      {
       if(atrVal <= 0.0 || totalAdv < 0.25 * atrVal) return;
       long wid = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
-      string key = StringFormat("%I64d|%s", wid, reason);
+      string cat = (category != "") ? category : reason;
+      string key = StringFormat("%I64d|%s", wid, cat);
       datetime now = TimeCurrent();
       if(key == m_lastPyrSkipKey && (now - m_lastPyrSkipTime) < 300) return;
       m_lastPyrSkipKey  = key;
@@ -141,7 +142,7 @@ public:
          double extPct = m_fibEngine.State().curExtPct;
          if(extPct >= 1.272)
            {
-            LogPyrSkip(StringFormat("Fib %.0f%% >= 127.2%% ceiling", extPct * 100.0), totalAdv, atrVal);
+            LogPyrSkip(StringFormat("Fib %.0f%% >= 127.2%% ceiling", extPct * 100.0), totalAdv, atrVal, "fib_ceiling");
             return;
            }
          if(m_plUseInternalSl)
@@ -163,7 +164,7 @@ public:
             double adxNow = m_risk.GetCurrentAdx();
             if(adxNow > 0.0 && adxNow < 20.0)
               {
-               LogPyrSkip(StringFormat("ADX %.1f < 20", adxNow), totalAdv, atrVal);
+               LogPyrSkip(StringFormat("ADX %.1f < 20", adxNow), totalAdv, atrVal, "adx_low");
                return;
               }
            }
@@ -193,7 +194,7 @@ public:
          double distPocAtr = (isBuy ? (m_vpPocPrice - currentPx) : (currentPx - m_vpPocPrice)) / atrVal;
          if(distPocAtr > 0.0 && distPocAtr < 0.50)
            {
-            LogPyrSkip(StringFormat("POC wall %.2f ATR away", distPocAtr), totalAdv, atrVal);
+            LogPyrSkip(StringFormat("POC wall %.2f ATR away", distPocAtr), totalAdv, atrVal, "poc_wall");
             return;
            }
         }
@@ -201,7 +202,7 @@ public:
       string spWhy = "";
       if(!m_trades.CheckSpreadWithinAtrBudget(atrVal, spWhy))
         {
-         LogPyrSkip((spWhy != "") ? ("spread: " + spWhy) : "spread > ATR budget", totalAdv, atrVal);
+         LogPyrSkip((spWhy != "") ? ("spread: " + spWhy) : "spread > ATR budget", totalAdv, atrVal, "spread");
          return;
         }
 
