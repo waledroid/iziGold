@@ -380,7 +380,7 @@ public:
         }
       else
         {
-         // Default / iziwave_core (and legacy hybrid_runner): balanced structural stop F 78.6%
+         // Active hybrid_runner (and parked iziwave_core): balanced structural stop F 78.6%
          //   Gold: +0.20 ATR [1.00, 1.85] | BTC: +0.35 ATR [1.25, 2.40]
          anchor     = (f.ret786 > 0.0) ? f.ret786 : f.retAnchorA;
          anchorName = (f.ret786 > 0.0) ? "F78.6" : "SwingA";

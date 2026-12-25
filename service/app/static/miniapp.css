@@ -1,0 +1,1078 @@
+:root {
+  --bg: #0b0e14;
+  --bg-panel: rgba(13, 17, 26, 0.94);
+  --bg-card: rgba(18, 24, 38, 0.84);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-gold: rgba(245, 197, 66, 0.35);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+  --text-dim: #64748b;
+  --up: #26a69a;
+  --down: #ef5350;
+  --accent: #f5c542;
+  --amber: #f59e0b;
+  --blue: #38bdf8;
+  --purple: #a855f7;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+body {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  background-image: radial-gradient(circle at 10% 0%, rgba(245, 197, 66, 0.04) 0%, transparent 40%),
+                    radial-gradient(circle at 90% 100%, rgba(56, 189, 248, 0.04) 0%, transparent 40%);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 1. Unified Top Bar: Market Switcher (Left) + PNL Strip (Right) */
+#header {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  flex: 0 0 auto;
+  z-index: 25;
+  flex-wrap: wrap;
+}
+.market-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.market-btn {
+  background: rgba(15, 21, 34, 0.85);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 5px 9px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+.market-btn.gold.active {
+  background: linear-gradient(135deg, rgba(245, 197, 66, 0.14) 0%, rgba(15, 22, 36, 0.92) 100%);
+  color: #ffffff;
+  border-color: var(--accent);
+  box-shadow: 0 0 14px rgba(245, 197, 66, 0.16);
+}
+.market-btn.btc.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.14) 0%, rgba(15, 22, 36, 0.92) 100%);
+  color: #ffffff;
+  border-color: var(--blue);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.16);
+}
+.mt-price {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.market-btn.gold.active .mt-price { color: var(--accent); }
+.market-btn.btc.active .mt-price { color: var(--blue); }
+.mt-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  display: none;
+}
+.mt-pause {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  cursor: pointer;
+}
+.mt-pause.paused {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.45);
+}
+.hdr-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.top-pnl-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 12px;
+  background: rgba(10, 14, 22, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.pnl-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pnl-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.pnl-div {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+.ico-dollar { font-size: 13px; font-weight: 900; color: #ffffff; line-height: 1; }
+.ico-gold {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fef08a 0%, #f5c542 48%, #b45309 100%);
+  box-shadow: 0 0 6px rgba(245, 197, 66, 0.35);
+  flex-shrink: 0;
+}
+.ico-btc { font-size: 13px; font-weight: 800; color: #38bdf8; line-height: 1; }
+.hdr-menu-btn {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.profit-pos { color: #34d399 !important; }
+.profit-neg { color: #fb7185 !important; }
+#dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--down);
+  flex: 0 0 auto;
+  transition: background 0.2s ease;
+}
+#dot.online {
+  background: var(--up);
+  box-shadow: 0 0 8px rgba(38, 166, 154, 0.8);
+}
+@media (max-width: 560px) {
+  .top-pnl-strip { gap: 11px; padding: 4px 9px; }
+  .pnl-val { font-size: 11px; }
+  .mt-price { display: none; }
+}
+
+/* Floating Weekend Tooltip Overlay (Zero Layout Shift) */
+.market-closed-banner {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  background: rgba(15, 22, 36, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fef3c7;
+  padding: 5px 10px 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.mcb-btn {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.mcb-close {
+  background: transparent;
+  border: none;
+  color: rgba(254, 243, 199, 0.7);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+/* 3. Primary View Nav (Chart <-> Trades Toggle) */
+#viewTabs {
+  display: flex;
+  background: rgba(11, 15, 24, 0.98);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+  z-index: 21;
+}
+.view-btn {
+  flex: 1;
+  text-align: center;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.view-btn.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: rgba(245, 197, 66, 0.05);
+}
+.view-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+}
+.view-badge.has-open {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+}
+
+/* Smooth Vertical Stage (Matches localhost:9000 Vertical Shift) */
+#miniStage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  will-change: transform, opacity;
+}
+#chartPanel {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+#chartPanel:not(.active) {
+  transform: translateY(104%);
+  opacity: 0;
+  pointer-events: none;
+}
+#tradesPanel {
+  transform: translateY(-104%);
+  opacity: 0;
+  pointer-events: none;
+}
+#tradesPanel.active {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 4. Chart Toolbar (M5 & M15 + MT5-Matched Overlays: VP, SR, RR, P, Expand) */
+#chartToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  background: rgba(11, 14, 20, 0.96);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+.tf-group {
+  display: flex;
+  gap: 4px;
+}
+.tf-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.tf-btn.active {
+  background: var(--accent);
+  color: #0b0e14;
+  border-color: var(--accent);
+}
+.tool-group {
+  display: flex;
+  gap: 4px;
+}
+.tool-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+.tool-btn.active {
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--blue);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+.tool-btn.vp-btn.active {
+  background: rgba(245, 197, 66, 0.15);
+  color: var(--accent);
+  border-color: rgba(245, 197, 66, 0.45);
+}
+
+/* Chart Canvas Wrapper (Exact MT5 #131722 canvas) */
+#chartWrap {
+  flex: 1 1 auto;
+  min-height: 180px;
+  position: relative;
+  background: #131722;
+}
+#chart {
+  width: 100%;
+  height: 100%;
+}
+#vpCanvas, #fibCanvas, #rrCanvas {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+}
+#fibCanvas { z-index: 2; }
+#vpCanvas { z-index: 2; }
+#rrCanvas { z-index: 3; }
+
+/* Centered Clean White Borderless Toolbar Status (2-line with Regime, matches MT5 & localhost:9000) */
+#mt5Hud {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  text-align: center;
+  padding: 0 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #ffffff;
+  overflow: hidden;
+}
+#mt5HudLine, #mt5HudRegime {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#mt5HudRegime {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+/* Floating Past-Trade Hover Inspector (top-left of chartWrap, shown only when hovering a historical trade R:R / line) */
+#chartTelemetry {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 64px;
+  z-index: 4;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  line-height: 1.35;
+}
+.ct-deal {
+  display: none;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(12, 46, 36, 0.92);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(16, 185, 129, 0.78);
+  color: #f8fafc;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.ct-deal.is-win {
+  background: rgba(12, 46, 36, 0.92);
+  border-color: rgba(16, 185, 129, 0.78);
+}
+.ct-deal.is-loss {
+  background: rgba(54, 16, 26, 0.92);
+  border-color: rgba(244, 63, 94, 0.78);
+}
+.ct-deal-l1 {
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-deal-l2 {
+  font-weight: 500;
+  color: #cbd5e1;
+  font-size: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.deal-card { cursor: pointer; transition: border-color 0.15s ease, transform 0.12s ease; }
+.deal-card:active { transform: scale(0.99); }
+.deal-chart-hint { color: #38bdf8 !important; border-color: rgba(56, 189, 248, 0.3) !important; }
+
+/* Compact inline indicator key (bottom-left of chart, super subtle) */
+#chartKey {
+  position: absolute;
+  bottom: 28px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(11, 14, 20, 0.65);
+  font-size: 8.5px;
+  font-weight: 700;
+  color: rgba(148, 163, 184, 0.8);
+  z-index: 4;
+  pointer-events: none;
+}
+.ck-item { display: inline-flex; align-items: center; gap: 3px; }
+.ck-dot  { width: 6px; height: 2px; border-radius: 1px; display: inline-block; }
+
+/* 5. Active Positions Deck (Auto-hides empty box so chart gets max height on mobile!) */
+#posSection {
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  padding: 6px 10px;
+  flex: 0 0 auto;
+  max-height: 118px;
+  overflow-y: auto;
+}
+#posSection.is-flat {
+  display: none;
+}
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.section-title {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+}
+.section-actions {
+  display: flex;
+  gap: 6px;
+}
+.close-all-btn {
+  background: rgba(244, 63, 94, 0.18);
+  border: 1px solid var(--down);
+  color: var(--down);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#posList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pos-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+}
+.pos-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pos-dir-pill {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+.pos-dir-pill.buy { background: rgba(16, 185, 129, 0.2); color: var(--up); }
+.pos-dir-pill.sell { background: rgba(244, 63, 94, 0.2); color: var(--down); }
+.pos-details {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.pos-pl {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  font-size: 11px;
+}
+.close-leg-btn {
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  color: var(--down);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  margin-left: 6px;
+}
+.flat-state {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 6px 0;
+  text-align: center;
+}
+
+/* 6. Bottom 4-Button Evenly Distributed Execution Dock (Move SL | Buy | Sell | Flat) */
+#tradeDock {
+  background: rgba(10, 14, 22, 0.98);
+  border-top: 1px solid var(--border);
+  padding: 6px 8px calc(8px + var(--safe-bottom));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 25;
+}
+.trade-btns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.trade-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+.trade-action-btn:active:not(:disabled) { transform: scale(0.97); }
+.trade-action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.btn-move-sl {
+  background: rgba(245, 197, 66, 0.14);
+  border: 1px solid rgba(245, 197, 66, 0.42);
+  color: #f5c542;
+}
+.btn-move-sl:hover:not(:disabled),
+.btn-move-sl.active:not(:disabled) {
+  background: #f5c542;
+  color: #0b0f19;
+  box-shadow: 0 0 12px rgba(245, 197, 66, 0.45);
+}
+.btn-buy {
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #34d399;
+}
+.btn-buy:hover:not(:disabled) {
+  background: #10b981;
+  color: #0b0f19;
+}
+.btn-sell {
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.42);
+  color: #fb7185;
+}
+.btn-sell:hover:not(:disabled) {
+  background: #f43f5e;
+  color: #ffffff;
+}
+.btn-flat {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.42);
+  color: #f87171;
+}
+.btn-flat:hover:not(:disabled) {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+/* Move SL Modal (Matches localhost:9000) */
+#moveSlModal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 8, 15, 0.80);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 130;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+#moveSlModal.open { display: flex; }
+.msl-box {
+  width: 100%;
+  max-width: 360px;
+  background: #0d111a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
+}
+.msl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+.msl-summary {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.msl-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+.msl-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.msl-preset-btn {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 7px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.msl-preset-btn:hover {
+  background: rgba(245, 197, 66, 0.16);
+  border-color: rgba(245, 197, 66, 0.45);
+  color: var(--accent);
+}
+.msl-input {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(6, 9, 15, 0.9);
+  border: 1px solid rgba(255,255,255,0.14);
+  color: #ffffff;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  font-weight: 700;
+  outline: none;
+  margin-bottom: 5px;
+}
+.msl-input:focus { border-color: var(--accent); }
+.msl-hint {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  min-height: 15px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.msl-submit {
+  width: 100%;
+  height: 38px;
+  border-radius: 9px;
+  border: none;
+  background: var(--accent);
+  color: #0b0f19;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* 7. Deals & History Tab (Formatted Cards + 3-Period Header) */
+#tradesPanel {
+  background: var(--bg);
+  overflow-y: auto;
+  padding-bottom: 20px;
+}
+.deals-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+.deals-sum-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  text-align: center;
+}
+.deals-sum-card .sum-lbl {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+.deals-sum-card .sum-val {
+  font-size: 13px;
+  font-weight: 800;
+  font-family: 'JetBrains Mono', monospace;
+}
+.deals-sum-card .sum-sub {
+  font-size: 9px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.deals-feed-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.feed-title {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+}
+.export-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.deals-feed {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.deal-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.deal-card.deal-day-break {
+  margin-top: 76px;
+}
+.deal-card.deal-day-break.deal-log-card {
+  margin-top: 56px;
+}
+.deal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.deal-dir-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+}
+.deal-dir-badge.buy { background: rgba(16, 185, 129, 0.2); color: var(--up); }
+.deal-dir-badge.sell { background: rgba(244, 63, 94, 0.2); color: var(--down); }
+.deal-time {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-left: 6px;
+}
+.deal-pl {
+  font-size: 13px;
+  font-weight: 800;
+  font-family: 'JetBrains Mono', monospace;
+}
+.deal-route {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--text-main);
+}
+.deal-arrow { color: var(--text-muted); font-size: 10px; }
+.deal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 9px;
+}
+.deal-tag {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+
+/* Offline & Toast */
+#offlineBanner {
+  display: none;
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  background: var(--down);
+  color: #fff;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  z-index: 10;
+}
+#offlineBanner.visible { display: block; }
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 80px;
+  transform: translateX(-50%);
+  background: rgba(13, 17, 26, 0.95);
+  border: 1px solid var(--border-gold);
+  color: var(--accent);
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  display: none;
+  z-index: 50;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+  white-space: nowrap;
+}
+#toast.visible { display: block; }
+
+/* Expanded Chart & Close [x] */
+#chartWrap.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  width: 100vw !important;
+  height: 100vh !important;
+  margin: 0;
+  border-radius: 0;
+}
+#btnCloseExpand {
+  display: none;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 95;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(13,17,26,0.9);
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+#chartWrap.expanded #btnCloseExpand { display: flex; }
+
+/* Hamburger Drawer */
+#menuOverlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 8, 15, 0.84);
+  z-index: 120;
+  align-items: flex-end;
+  justify-content: center;
+}
+#menuOverlay.open { display: flex; }
+#menuSheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 86vh;
+  background: #0d111a;
+  border-top: 1px solid var(--border-gold);
+  border-radius: 14px 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.menu-tabs { display: flex; gap: 6px; }
+.menu-tab {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.menu-tab.active {
+  background: rgba(245, 197, 66, 0.16);
+  border-color: var(--border-gold);
+  color: var(--accent);
+}
+.menu-close {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.menu-body {
+  padding: 12px 14px 18px;
+  overflow-y: auto;
+  flex: 1;
+}
+.menu-pane { display: none; }
+.menu-pane.active { display: block; }
+.set-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.set-field { display: flex; flex-direction: column; gap: 3px; }
+.set-field.full { grid-column: 1 / -1; }
+.set-field label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+.set-field input, .set-field select {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 12px;
+  font-family: inherit;
+}
+.set-save {
+  margin-top: 10px;
+  width: 100%;
+  padding: 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-gold);
+  background: rgba(245, 197, 66, 0.18);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.vocab-list { display: flex; flex-direction: column; gap: 6px; }
+.vocab-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+  font-size: 11px;
+}
+.vocab-key { font-weight: 800; color: var(--accent); font-family: 'JetBrains Mono', monospace; }
+.vocab-val { color: var(--text-muted); }

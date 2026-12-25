@@ -268,8 +268,6 @@ public:
       if(m_srExitOverride == "on")  return true;
       return m_enableSrExit;
      }
-   // No-op compatibility setter (VP guard now lives directly inside CPyramidManager)
-   void             SetVolumeProfileGuard(bool blockNearPoc, double pocPrice, int vpEnergyLevel = 2) {}
 
    bool CheckSpreadWithinAtrBudget(double atr_value, string &why)
      {

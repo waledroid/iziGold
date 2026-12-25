@@ -802,25 +802,32 @@ def test_history_sr_zones_empty_without_tier_data(client):
 
 def test_page_has_outline_only_sr_and_preview_controls(client):
     html = client.get("/").text
-    assert "setSrZones" in html
-    assert "OBJPROP_FILL" not in html
-    assert "initSrPool" not in html
-    assert "addBaselineSeries" not in html
-    assert "macd:" not in html
-    assert "previewBtn" not in html
-    assert "renderPreview" in html
-    assert "configurePanels" in html
-    assert "applyChartSeries" in html
+    css = client.get("/static/miniapp.css").text
+    js = client.get("/static/miniapp.js").text
+    assert "/static/miniapp.css" in html
+    assert "/static/miniapp.js" in html
+    bundle = html + "\n" + css + "\n" + js
+    assert "setSrZones" in bundle
+    assert "OBJPROP_FILL" not in bundle
+    assert "initSrPool" not in bundle
+    assert "addBaselineSeries" not in bundle
+    assert "macd:" not in bundle
+    assert "previewBtn" not in bundle
+    assert "latestPreview" not in bundle
+    assert "previewLines" not in bundle
+    assert "renderPreview" in bundle
+    assert "configurePanels" in bundle
+    assert "applyChartSeries" in bundle
     # Historical trade overlays (R/R Tool + Entry->Exit Lines) & 2-line hovered-deal inspector
-    assert "chartTelemetry" in html
-    assert "ctDealTip" in html
-    assert "ctDealL1" in html
-    assert "ctDealL2" in html
-    assert "ctRowPrice" not in html
-    assert "ctRowInd" not in html
-    assert "_drawHistoricalDeals" in html
-    assert "focusDealOnChart" in html
-    assert "renderHistoryMarkers" in html
+    assert "chartTelemetry" in bundle
+    assert "ctDealTip" in bundle
+    assert "ctDealL1" in bundle
+    assert "ctDealL2" in bundle
+    assert "ctRowPrice" not in bundle
+    assert "ctRowInd" not in bundle
+    assert "_drawHistoricalDeals" in bundle
+    assert "focusDealOnChart" in bundle
+    assert "renderHistoryMarkers" in bundle
 
 
 def test_history_includes_atr_and_deals_include_sl_and_srv_timestamps(tmp_path, monkeypatch):

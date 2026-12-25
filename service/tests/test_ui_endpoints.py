@@ -208,6 +208,7 @@ def test_interactive_drag_sl_wiring_webapp_and_miniapp(client):
     dash_html = client.get("/static/dashboard.html").text
     dash_js = client.get("/static/dashboard.js").text
     mini_html = client.get("/static/miniapp.html").text
+    mini_js = client.get("/static/miniapp.js").text
 
     assert "class IziSlDragger" in shared
     assert "SlDragger: IziSlDragger" in shared
@@ -222,8 +223,8 @@ def test_interactive_drag_sl_wiring_webapp_and_miniapp(client):
     assert "function toggleMoveSlDrag()" in dash_js
 
     assert 'onclick="toggleMoveSlDrag()"' in mini_html
-    assert "new window.IziShared.SlDragger(" in mini_html
-    assert "window.toggleMoveSlDrag = toggleMoveSlDrag;" in mini_html
+    assert "new window.IziShared.SlDragger(" in mini_js
+    assert "window.toggleMoveSlDrag = toggleMoveSlDrag;" in mini_js
 
 
 def test_vocabs_page_serves_and_navs_link_it(client):
@@ -242,7 +243,8 @@ def test_trade_history_day_separation_webapp_and_miniapp(client):
     """Verify multi-day trade history adds a 1-item-tall vertical gap between days on Webapp & Mini-App."""
     dash_css = client.get("/static/dashboard.css").text
     dash_js = client.get("/static/dashboard.js").text
-    mini_html = client.get("/static/miniapp.html").text
+    mini_css = client.get("/static/miniapp.css").text
+    mini_js = client.get("/static/miniapp.js").text
 
     assert ".trade-group-card.trade-day-break" in dash_css
     assert "tr.trade-day-gap-row" in dash_css
@@ -250,9 +252,9 @@ def test_trade_history_day_separation_webapp_and_miniapp(client):
     assert "trade-day-break" in dash_js
     assert "trade-day-gap-row" in dash_js
 
-    assert ".deal-card.deal-day-break" in mini_html
-    assert ".deal-card.deal-day-break.deal-log-card" in mini_html
-    assert 'deal-day-break' in mini_html
+    assert ".deal-card.deal-day-break" in mini_css
+    assert ".deal-card.deal-day-break.deal-log-card" in mini_css
+    assert 'deal-day-break' in mini_js
 
 
 def test_dashboard_group_trades_simultaneous_sl_and_direction_matching(client):
@@ -379,14 +381,15 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     dash_html = client.get("/static/dashboard.html").text
     dash_js = client.get("/static/dashboard.js").text
     mini_html = client.get("/static/miniapp.html").text
+    mini_js = client.get("/static/miniapp.js").text
 
     assert "function computeRightMarginLayout(" in shared
     assert "rightMarginLayout: computeRightMarginLayout" in shared
     assert "const xRight = layout.fibRight;" in shared
     assert ".srRight" in dash_js
-    assert "no shaded S/R boxes" in mini_html
+    assert "no shaded S/R boxes" in mini_js
     assert "vpVisible: _vpWanted" in dash_js
-    assert "vpVisible: _vpWanted" in mini_html
+    assert "vpVisible: _vpWanted" in mini_js
     assert "chart_shared.js?v=20261223_fibanchor2" in dash_html
     assert "chart_shared.js?v=20261223_fibanchor2" in mini_html
     assert "Number(fib.wave_id)" in shared
@@ -439,11 +442,11 @@ def test_mt5_sr_walls_stream_to_webapp_and_miniapp(client):
     assert payload["sr_walls"] == sample_walls
 
     dash_js = client.get("/static/dashboard.js").text
-    mini_html = client.get("/static/miniapp.html").text
+    mini_js = client.get("/static/miniapp.js").text
     assert "_lastMt5SrWallsBySym[_activeAsset]" in dash_js
     assert "Array.isArray(h.sr_walls)" in dash_js
-    assert "_lastMt5SrWalls" in mini_html
-    assert "Array.isArray(data.sr_walls)" in mini_html
+    assert "_lastMt5SrWalls" in mini_js
+    assert "Array.isArray(data.sr_walls)" in mini_js
 
 
 def test_configurable_ht_weight_gold_75_btc_50(client):
@@ -506,14 +509,17 @@ def test_configurable_ht_weight_gold_75_btc_50(client):
 def test_miniapp_default_clean_chart_and_no_preview_button(client):
     """Mini-App loads clean: LN mode default, live-only RR box, SR/FIB/VP off, no P button."""
     mini_html = client.get("/static/miniapp.html").text
+    mini_js = client.get("/static/miniapp.js").text
     assert 'id="btnSr" class="tool-btn"' in mini_html
     assert 'id="btnFib" class="tool-btn"' in mini_html
     assert 'id="btnVp" class="tool-btn vp-btn"' in mini_html
     assert 'id="btnRr" class="tool-btn active" onclick="toggleRr()" title="Trade History & R/R (LN → RR → Off)">LN</button>' in mini_html
-    assert "var _vpWanted = false;" in mini_html
-    assert "var _srWanted = false;" in mini_html
-    assert "var _fibWanted = false;" in mini_html
-    assert 'var _historyMode = "line";' in mini_html
+    assert "var _vpWanted = false;" in mini_js
+    assert "var _srWanted = false;" in mini_js
+    assert "var _fibWanted = false;" in mini_js
+    assert 'var _historyMode = "line";' in mini_js
     assert "previewBtn" not in mini_html
-    assert "togglePreview" not in mini_html
-    assert "if (!bk && latestPreview" not in mini_html
+    assert "togglePreview" not in mini_js
+    assert "if (!bk && latestPreview" not in mini_js
+    assert "latestPreview" not in mini_js
+    assert "previewLines" not in mini_js

@@ -185,9 +185,6 @@ private:
          if(ftLockPyr)       outAllowPyr = false;
         }
 
-      if(m_trades != NULL)
-         m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
-                                        m_pipeline.m_stage7.CurrentPoc(), (int)outEffVpE);
       return true;
      }
 
@@ -727,8 +724,6 @@ public:
         {
          outEffScale = MathMin(outEffScale, 0.65);
          outAllowPyr = false;
-         m_trades.SetVolumeProfileGuard(m_pipeline.m_stage7.UseNoPocAdds(),
-                                        m_pipeline.m_stage7.CurrentPoc(), (int)VP_ENERGY_LOW);
         }
       double effSl = ResolveEntryStop(sig, entryPx, baseSl, atrVal);
       if(!m_trades.OnSignal(sig, atrVal, effSl, useFixedLots, fixedLots,

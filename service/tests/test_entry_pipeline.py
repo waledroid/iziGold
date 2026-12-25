@@ -451,7 +451,7 @@ def test_mql5_stage8_fibonacci_wiring():
     sink_src = (ROOT / "mt5" / "Include" / "iziWave" / "UiSink.mqh").read_text(encoding="utf-8")
     shared_js = (ROOT / "service" / "app" / "static" / "chart_shared.js").read_text(encoding="utf-8")
     dash_html = (ROOT / "service" / "app" / "static" / "dashboard.html").read_text(encoding="utf-8")
-    mini_html = (ROOT / "service" / "app" / "static" / "miniapp.html").read_text(encoding="utf-8")
+    mini_html = (ROOT / "service" / "app" / "static" / "miniapp.html").read_text(encoding="utf-8") + "\n" + (ROOT / "service" / "app" / "static" / "miniapp.js").read_text(encoding="utf-8")
     assert "class CFibEngineModule : public IIziModule" in fib_mod
     assert "EVT_FIB_GOLDEN_TOUCH" in fib_mod
     assert "g_bus.Register(&g_fibEngine);" in ea_src

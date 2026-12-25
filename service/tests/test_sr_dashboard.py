@@ -81,9 +81,10 @@ def test_sr_armed_wall_flows_through_heartbeat_and_live_snapshot(tmp_path, monke
         assert snap["sr_armed_wall"] == "H1.R2"
 
     static_dir = Path(__file__).resolve().parents[1] / "app" / "static"
+    mini_js = (static_dir / "miniapp.js").read_text(encoding="utf-8")
     assert "classifyWallStates" in (static_dir / "chart_shared.js").read_text(encoding="utf-8")
     assert "classifyWallStates" in (static_dir / "dashboard.js").read_text(encoding="utf-8")
     assert "sr_armed_wall" in (static_dir / "dashboard.js").read_text(encoding="utf-8")
-    assert "classifyWallStates" in (static_dir / "miniapp.html").read_text(encoding="utf-8")
-    assert "sr_armed_wall" in (static_dir / "miniapp.html").read_text(encoding="utf-8")
+    assert "classifyWallStates" in mini_js
+    assert "sr_armed_wall" in mini_js
     assert "classifyWallStates" in (static_dir / "reports.html").read_text(encoding="utf-8")

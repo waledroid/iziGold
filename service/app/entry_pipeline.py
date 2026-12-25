@@ -27,127 +27,16 @@ SAFETY_LOCKED_IDS: frozenset[str] = frozenset({
     "stage2_risk_gates.kill_switch",
 })
 
-DEFAULT_PIPELINE: dict[str, Any] = {
-    "stage1_preflight": {
-        "enabled": True,
-        "trading_chart": True,
-        "exec_mode": True,
-        "governor": True,
-        "allow_live_trading": True,
-    },
-    "stage2_risk_gates": {
-        "enabled": True,
-        "kill_switch": True,
-        "weekend": True,
-        "trading_window": True,
-        "exposure_budget": True,
-        "daily_loss_brake": True,
-        "news_blackout": True,
-        "spread": True,
-        "adx": True,
-    },
-    "stage3_primary_flip": {
-        "enabled": True,
-        "flip_detector": True,
-        "confluence": {
-            "enabled": True,
-            "htf_ema": False,
-            "ema200": False,
-            "rsi": False,
-            "sr_wall": True,
-        },
-        "stretch_defer": True,
-        "order_builder": True,
-    },
-    "stage4_secondary_reentry": {
-        "enabled": True,
-        "sr_clearance": {
-            "enabled": True,
-            "wave_guard": True,
-            "stop_intact": True,
-            "sr_clear": True,
-        },
-        "same_wave": {
-            "enabled": True,
-            "cap_limit": True,
-            "cooldown": True,
-            "ema55_hold": True,
-            "dir_ema21": True,
-            "triggers": {
-                "enabled": True,
-                "ema21_pullback": True,
-                "sr_bounce": True,
-            },
-            "h4_wall": True,
-        },
-        "sr_breakout": {
-            "enabled": True,
-            "armed": True,
-            "condition_valid": True,
-            "price_break": True,
-        },
-        "catchup": {
-            "enabled": True,
-            "not_stopped": True,
-            "max_age": True,
-            "stop_intact": True,
-        },
-    },
-    "stage5_pyramid_adds": {
-        "enabled": True,
-        "ema55_gate": True,
-        "sr_pyramid_guard": True,
-        "add1": True,
-        "add2": True,
-        "internal_sl_ladder": False,
-    },
-    "stage6_exit_ride": {
-        "enabled": True,
-        "sr_wall_watcher": {
-            "enabled": True,
-            "adds_only": False,
-            "h4_only": False,
-            "m15_extended": True,
-        },
-        "banker_harvest": True,
-        "half_atr_breakeven": True,
-        "trend_trail": {
-            "enabled": False,
-            "bar_close_only": True,
-            "wide_1_5_atr": True,
-        },
-        "wave_retracement": {
-            "enabled": True,
-            "ema21_reversal": True,
-            "atr_reversal_cap": True,
-        },
-        "ht_flip_exit": True,
-    },
-    "stage7_volume_profile": {
-        "enabled": True,
-        "outside_va": False,
-        "skip_hvn": False,
-        "no_poc_adds": False,
-        "apply_to_reentries": False,
-        "draw_chart": False,
-    },
-    "stage8_fibonacci": {
-        "enabled": True,
-        "shadow_log": True,
-        "pullback_golden_zone": True,
-        "sr_confluence": True,
-        "ext_exit_161": True,
-        "pyramid_ext_guard": True,
-        "flip_retrace_sizing": True,
-        "draw_chart": True,
-        "fib_trade": {
-            "enabled": True,
-            "fib_sl": True,
-            "fib_pyramids": True,
-            "fib_tp": True,
-        },
-    },
-}
+def _load_default_pipeline() -> dict[str, Any]:
+    with DEFAULT_PIPELINE_PATH.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict) or not data:
+        raise RuntimeError(f"invalid default pipeline JSON: {DEFAULT_PIPELINE_PATH}")
+    return data
+
+
+# Single source of truth: loaded directly from config/entry_pipeline.json
+DEFAULT_PIPELINE: dict[str, Any] = _load_default_pipeline()
 
 # Back-compat export of default named regimes; live presets are loaded from
 # config/regimes.json via app.regimes.get_regimes().

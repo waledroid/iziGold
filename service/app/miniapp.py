@@ -127,6 +127,18 @@ def serve_chart_shared_js():
     return FileResponse(STATIC_DIR / "chart_shared.js", media_type="application/javascript")
 
 
+@app.get("/static/miniapp.css")
+def serve_miniapp_css():
+    """Explicit single-file static route for miniapp styles (never mounts full static/)."""
+    return FileResponse(STATIC_DIR / "miniapp.css", media_type="text/css")
+
+
+@app.get("/static/miniapp.js")
+def serve_miniapp_js():
+    """Explicit single-file static route for miniapp script (never mounts full static/)."""
+    return FileResponse(STATIC_DIR / "miniapp.js", media_type="application/javascript")
+
+
 class _Hub:
     """WS clients + broadcast. Slow/dead clients are dropped, never
     awaited to death (send failures disconnect that client only)."""

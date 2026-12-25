@@ -13,7 +13,7 @@
   "regimes": {
     "hybrid_runner": {
       "label": "Hybrid Runner (Active — Fixed Brakes + Safe Booster)",
-      "description": "Primary active regime: chop-adaptive Fib pyramids with internal add SLs, Banker Harvest + Breakeven lock, fixed 1-leg +0.85 ATR BE brake, H4/H1/M15 S/R wall exits, EMA21 reversal exit, Fib 161.8% rejection exit, and BE-gated Runner Momentum Booster.",
+      "description": "Primary active regime: chop-adaptive Fib pyramids sharing the base runner's structural Fib broker SL, Banker Harvest + Breakeven lock, fixed 1-leg +0.85 ATR BE brake, H4/H1/M15 S/R wall exits, EMA21 reversal exit, Fib 161.8% rejection exit, and BE-gated Runner Momentum Booster.",
       "overrides": {
         "stage5_pyramid_adds": true,
         "stage5_pyramid_adds.ema55_gate": true,

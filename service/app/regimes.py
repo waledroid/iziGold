@@ -1,8 +1,8 @@
 """Modular Trade Regimes configuration loader, validator, and serializer.
 
 Single source of truth for editable trade regimes (`config/regimes.json`):
-- Defines the unified Stage 5/6 trade regime (`iziwave_core`) plus legacy/custom
-  regime definitions loaded from JSON.
+- Defines the active Stage 5/6 trade regime (`hybrid_runner`) plus parked/custom
+  regime definitions (`iziwave_core`) loaded directly from JSON.
 - Controls optional Wave-Info-driven automatic regime switching (`auto_regime`,
   `switch_only_when_flat`, `auto_rules`) consumed by the MT5 `CRegimeManager`
   plug-and-play module over `/heartbeat`.
@@ -35,84 +35,17 @@ VALID_AUTO_RULE_KEYS: frozenset[str] = frozenset({
     "prior_chop_probe",
 })
 
-DEFAULT_REGIMES: dict[str, dict[str, Any]] = {
-    "hybrid_runner": {
-        "label": "Hybrid Runner (Active — Fixed Brakes + Safe Booster)",
-        "description": (
-            "Primary active regime: chop-adaptive Fib pyramids with internal add SLs, "
-            "Banker Harvest + Breakeven lock, fixed 1-leg +0.85 ATR BE brake, "
-            "H4/H1/M15 S/R wall exits, EMA21 reversal exit, Fib 161.8% rejection exit, "
-            "and BE-gated Runner Momentum Booster."
-        ),
-        "overrides": {
-            "stage5_pyramid_adds": True,
-            "stage5_pyramid_adds.ema55_gate": True,
-            "stage5_pyramid_adds.sr_pyramid_guard": True,
-            "stage5_pyramid_adds.add1": True,
-            "stage5_pyramid_adds.add2": True,
-            "stage5_pyramid_adds.internal_sl_ladder": False,
-            "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": True,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
-            "stage6_exit_ride.sr_wall_watcher.m15_extended": True,
-            "stage6_exit_ride.banker_harvest": True,
-            "stage6_exit_ride.half_atr_breakeven": True,
-            "stage6_exit_ride.trend_trail": False,
-            "stage6_exit_ride.trend_trail.bar_close_only": True,
-            "stage6_exit_ride.trend_trail.wide_1_5_atr": True,
-            "stage6_exit_ride.wave_retracement": True,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
-            "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
-            "stage6_exit_ride.ht_flip_exit": True,
-        },
-    },
-    "iziwave_core": {
-        "label": "iziWave Core (Parked — Fixed Brakes)",
-        "description": (
-            "Parked unified regime with fixed brakes enabled: NO-SL Fib pyramids, "
-            "Quick-Bank adds, H4/H1 S/R wall exits, +0.85 ATR BE brake, "
-            "EMA21 reversal exit, and BE-gated Runner Momentum Booster."
-        ),
-        "overrides": {
-            "stage5_pyramid_adds": True,
-            "stage5_pyramid_adds.ema55_gate": True,
-            "stage5_pyramid_adds.sr_pyramid_guard": True,
-            "stage5_pyramid_adds.add1": True,
-            "stage5_pyramid_adds.add2": True,
-            "stage5_pyramid_adds.internal_sl_ladder": False,
-            "stage6_exit_ride": True,
-            "stage6_exit_ride.sr_wall_watcher": True,
-            "stage6_exit_ride.sr_wall_watcher.adds_only": False,
-            "stage6_exit_ride.sr_wall_watcher.h4_only": False,
-            "stage6_exit_ride.sr_wall_watcher.m15_extended": False,
-            "stage6_exit_ride.banker_harvest": True,
-            "stage6_exit_ride.half_atr_breakeven": True,
-            "stage6_exit_ride.trend_trail": False,
-            "stage6_exit_ride.trend_trail.bar_close_only": True,
-            "stage6_exit_ride.trend_trail.wide_1_5_atr": False,
-            "stage6_exit_ride.wave_retracement": True,
-            "stage6_exit_ride.wave_retracement.ema21_reversal": True,
-            "stage6_exit_ride.wave_retracement.atr_reversal_cap": True,
-            "stage6_exit_ride.ht_flip_exit": True,
-        },
-    },
-}
+def _load_default_regimes_config() -> dict[str, Any]:
+    with DEFAULT_REGIMES_PATH.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict) or not isinstance(data.get("regimes"), dict) or not data["regimes"]:
+        raise RuntimeError(f"invalid default regimes JSON: {DEFAULT_REGIMES_PATH}")
+    return data
 
-DEFAULT_REGIMES_CONFIG: dict[str, Any] = {
-    "auto_regime": False,
-    "default_regime": "hybrid_runner",
-    "switch_only_when_flat": True,
-    "auto_rules": {
-        "CHOP": "hybrid_runner",
-        "IMPULSE": "hybrid_runner",
-        "TREND": "hybrid_runner",
-        "EXHAUSTED": "hybrid_runner",
-        "UNKNOWN": "hybrid_runner",
-        "prior_chop_probe": "hybrid_runner",
-    },
-    "regimes": copy.deepcopy(DEFAULT_REGIMES),
-}
+
+# Single source of truth: loaded directly from config/regimes.json
+DEFAULT_REGIMES_CONFIG: dict[str, Any] = _load_default_regimes_config()
+DEFAULT_REGIMES: dict[str, dict[str, Any]] = copy.deepcopy(DEFAULT_REGIMES_CONFIG["regimes"])
 
 _CACHE_PATH: Path | None = None
 _CACHE_MTIME_NS: int = -1
