@@ -436,7 +436,7 @@ def test_stage3_fib_stretch_probe_first_and_pullback_deadlock_fix():
     assert "else if(extPct >= 1.00)" in dec_mgr
     assert "outStretchProbe = true;" in dec_mgr
     assert "[fib stretch probe]" in dec_mgr
-    assert "if(fibGoldenMode && !isStretchDeferred && (w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50))" in dec_mgr
+    assert "if(fibGoldenMode && !isStretchDeferred && w.wavePeakTravelAtr >= 5.00)" in dec_mgr
     assert "EvaluatePullbackGoldenZone(m_fibEngine.State(), fibWhy, isStretchDeferred)" in dec_mgr
     assert "if(!isDeferredWave && f.curExtPct >= 1.618)" in st8
     assert "Wave-Rider Fib climax no-chase" in st8

@@ -150,7 +150,7 @@ public:
       return (ENUM_SIGNAL)wanted;
      }
 
-   // 3. Same-wave continuous re-entry (capped at 1 re-entry per wave, 3-bar cooldown).
+   // 3. Same-wave continuous re-entry (capped at 3 re-entries per wave, 2-bar cooldown).
    static ENUM_SIGNAL CheckSameWaveReentry(string id, ENUM_TIMEFRAMES tf, int trend, long waveId,
                                            datetime lastExitTime, double slPx, double emaVal, double ema21Val,
                                            CSrZoneSet *srZones, bool srEnforced, double srRoomAtr,
@@ -161,15 +161,15 @@ public:
                                            bool checkCapLimit = true, bool checkCooldown = true,
                                            bool checkEma55Hold = true, bool checkDirEma21 = true,
                                            bool enableEma21Pullback = true, bool enableSrBounce = true,
-                                           bool checkH4Wall = true)
+                                           bool checkH4Wall = true, int maxReentries = 3)
      {
       outSl = 0.0;
       if(waveId <= 0 || (trend != 0 && trend != 1)) return SIGNAL_NONE;
       if(reentryCount == 0 && GlobalVariableCheck(reentryCountKey))
          reentryCount = (int)GlobalVariableGet(reentryCountKey);
-      if(checkCapLimit && reentryCount >= 1) return SIGNAL_NONE;
+      if(checkCapLimit && reentryCount >= maxReentries) return SIGNAL_NONE;
 
-      if(checkCooldown && lastExitTime > 0 && TimeCurrent() - lastExitTime < 3 * PeriodSeconds(tf))
+      if(checkCooldown && lastExitTime > 0 && TimeCurrent() - lastExitTime < 2 * PeriodSeconds(tf))
          return SIGNAL_NONE;
 
       int wanted = (trend == 0) ? SIGNAL_BUY : SIGNAL_SELL;

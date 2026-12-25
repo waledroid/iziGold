@@ -55,6 +55,19 @@ private:
    long             m_pendReWaveId;
    string           m_pendReReason;
    string           m_lastReRefusalKey;
+   string           m_lastPbSkipKey;
+   datetime         m_lastPbSkipTime;
+
+   void LogPullbackSkip(string reason, long waveId)
+     {
+      if(reason == "") return;
+      string key = StringFormat("%I64d|%s", waveId, reason);
+      datetime now = TimeCurrent();
+      if(key == m_lastPbSkipKey && (now - m_lastPbSkipTime) < 300) return;
+      m_lastPbSkipKey  = key;
+      m_lastPbSkipTime = now;
+      PrintFormat("DecisionManager: Pullback re-entry skipped (%s) | wave #%I64d", reason, waveId);
+     }
 
    void RecordReentryRefusal(ENUM_SIGNAL sig, string kind, long waveId, string reason)
      {
@@ -216,6 +229,8 @@ public:
         m_fibProbeWaveId(0),
         m_pendReSig(SIGNAL_NONE),
         m_pendReKind(""),
+        m_lastPbSkipKey(""),
+        m_lastPbSkipTime(0),
         m_pendReWaveId(0),
         m_pendReReason(""),
         m_lastReRefusalKey("")
@@ -588,10 +603,10 @@ public:
       bool fibGoldenMode = (m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePullbackGolden());
       bool isStretchDeferred = (m_stretchDeferWaveId > 0 && w.waveId == m_stretchDeferWaveId);
       // Exempt a stretch/climax-deferred wave (no entry taken yet) so its promised
-      // Golden Pocket (38.2%-61.8%) pullback probe can actually fire without deadlocking.
-      if(fibGoldenMode && !isStretchDeferred && (w.category == WAVE_CAT_EXHAUSTED || w.wavePeakTravelAtr >= 3.50))
+      // Golden Pocket (25%-61.8%) pullback probe can actually fire without deadlocking.
+      if(fibGoldenMode && !isStretchDeferred && w.wavePeakTravelAtr >= 5.00)
         {
-         outWhy = StringFormat("wave EXHAUSTED (peak=%.2f ATR >= 3.50 ATR) — no late pullback", w.wavePeakTravelAtr);
+         outWhy = StringFormat("wave travel %.2f ATR >= 5.00 ATR cap — no late pullback", w.wavePeakTravelAtr);
          return false;
         }
       if(isStretchDeferred)
@@ -618,16 +633,10 @@ public:
                                m_pullbackMaxWaveAtr, w.wavePeakTravelAtr, w.waveTotalTravelAtr);
          return false;
         }
-      int maxPullbackBars = fibGoldenMode ? 14 : 10;
+      int maxPullbackBars = fibGoldenMode ? 24 : 18;
       if(w.barsAlive > maxPullbackBars)
         {
          outWhy = StringFormat("wave aged (bars=%d > %d)", w.barsAlive, maxPullbackBars);
-         return false;
-        }
-      if(w.priorChopProbe)
-        {
-         outWhy = StringFormat("prior 3-wave chop regime (chopRatio=%.2f < %.2f)",
-                               w.priorChopRatio, m_waveInfo.ChopProbeThresh());
          return false;
         }
       if(m_waitingBreak || w.phase == WAVE_PHASE_WAITING_BREAK)
@@ -912,9 +921,9 @@ public:
         }
       else if(swGateWhy != "" && StringFind(swGateWhy, "waiting next closed bar") < 0)
         {
-         ENUM_SIGNAL blockedSwSig = m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit);
-         if(blockedSwSig == SIGNAL_BUY || blockedSwSig == SIGNAL_SELL)
-            RecordReentryRefusal(blockedSwSig, "reentry_pullback", active.WaveId(), swGateWhy);
+         // Never call TrySameWave() while blocked — it mutates reentryCount and burns the wave's re-entry slot!
+         LogPullbackSkip(swGateWhy, active.WaveId());
+         RecordReentryRefusal(active.TrendDirection(), "reentry_pullback", active.WaveId(), swGateWhy);
         }
 
       if(trendSig == SIGNAL_BUY || trendSig == SIGNAL_SELL)
@@ -952,7 +961,7 @@ public:
                         h4WallProbe ? ", H4 wall probe" : "", active.WaveId(), vpPx, ctx.stopPrice);
             return true;
            }
-         else if(dummyRef == "")
+         else
             active.OnEntryRejected(trendSig);
         }
       return false;

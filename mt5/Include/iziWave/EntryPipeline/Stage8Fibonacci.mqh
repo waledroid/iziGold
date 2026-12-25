@@ -171,10 +171,10 @@ public:
                                f.curRetracePct * 100.0, f.ret618);
          return false;
         }
-      if(f.curRetracePct < 0.30 && !f.goldenRejected)
+      if(f.curRetracePct < 0.25 && !f.goldenRejected)
         {
-         outWhy = StringFormat("Fib shallow pullback %.1f%% < 30.0%% (waiting 38.2%% @ %.2f)",
-                               f.curRetracePct * 100.0, f.ret382);
+         outWhy = StringFormat("Fib shallow pullback %.1f%% < 25.0%% (waiting 25%%+)",
+                               f.curRetracePct * 100.0);
          return false;
         }
       return true;
