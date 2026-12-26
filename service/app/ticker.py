@@ -83,21 +83,40 @@ def format_ticker(hb, mode: str, ts_str: str, closed=False,
     )
     sym = getattr(hb, "symbol", "") or ""
     logo = "₿" if "BTC" in sym.upper() else "🥇"
-    if sym:
-        head = f"{logo} 📊 CLOSED" if closed else f"{logo} LIVE"
-    else:
-        head = "📊 CLOSED" if closed else f"{logo} LIVE"
+    if closed:
+        head_line = f"{logo} 📊 {direction} - CLOSED @ {ts_str}" if sym else f"📊 {direction} - CLOSED @ {ts_str}"
+        shown_pl = final_pl if final_pl is not None else getattr(hb, "floating_pl", 0.0)
+        pairs = []
+        if pos_list:
+            p0 = pos_list[0]
+            pairs.append(("Entry", f"{p0.open_price:g}"))
+            if len(pos_list) == 1:
+                leg_pl = final_pl if final_pl is not None else p0.profit
+                pairs.append((f"base    {p0.lots:g}", _money(leg_pl)))
+            else:
+                pairs.append((f"base    {p0.lots:g}", _money(p0.profit)))
+                for idx, p in enumerate(pos_list[1:], start=1):
+                    pairs.append((f"add #{idx}  {p.lots:g}", _money(p.profit)))
+                if final_pl is not None:
+                    pairs.append(("Total P/L", _money(shown_pl)))
+        else:
+            pairs.append(("Total P/L", _money(shown_pl)))
+        if exit_reason:
+            pairs.append(("Reason", exit_reason))
+        return "\n".join([head_line, "", format_kv_table(pairs, "Metric", "Value")]).strip()
+
+    head = f"{logo} LIVE"
     head_line = f"{head} — {direction} basket ({mode})"
 
     pairs = []
     if not redacted and float(getattr(hb, "equity", 0.0) or 0.0) > 0:
         pairs.append(("Equity", f"${hb.equity:,.2f}"))
 
-    shown_pl = final_pl if (closed and final_pl is not None) else getattr(hb, "floating_pl", 0.0)
+    shown_pl = getattr(hb, "floating_pl", 0.0)
     if len(pos_list) == 1:
         p = pos_list[0]
-        leg_pl = shown_pl if (closed and final_pl is not None) else p.profit
-        if redacted and not closed and abs(float(getattr(hb, "floating_pl", 0.0) or 0.0) - float(getattr(p, "profit", 0.0) or 0.0)) >= 0.005:
+        leg_pl = p.profit
+        if redacted and abs(float(getattr(hb, "floating_pl", 0.0) or 0.0) - float(getattr(p, "profit", 0.0) or 0.0)) >= 0.005:
             pairs.append(("Floating", _money(hb.floating_pl)))
         pairs.append((f"{p.direction} {p.lots:g} @ {p.open_price:g}", _money(leg_pl)))
     elif len(pos_list) > 1:
@@ -107,23 +126,16 @@ def format_ticker(hb, mode: str, ts_str: str, closed=False,
             pairs.append((f"🔺 ADD #{idx} {p.lots:g} @ {p.open_price:g}", _money(p.profit)))
         pairs.append(("Total P/L", _money(shown_pl)))
     else:
-        pairs.append(("Total P/L" if closed else "Floating", _money(shown_pl)))
-
-    if closed and exit_price > 0:
-        pairs.append(("Exit", f"{exit_price:.2f}"))
+        pairs.append(("Floating", _money(shown_pl)))
 
     lines = [head_line, "", format_kv_table(pairs, "Metric", "Value"), ""]
-    if redacted and not closed:
+    if redacted:
         # channel copies can't carry buttons — give members a tap link;
         # placed ABOVE the timestamp so _body()'s last-line strip still works
         link = _channel_chart_link()
         if link:
             lines.append(f"📈 Live chart: {link}")
-    if closed:
-        suffix = f" · {exit_reason}" if exit_reason else ""
-        lines.append(f"closed {ts_str}{suffix}")
-    else:
-        lines.append(f"updated {ts_str}")
+    lines.append(f"updated {ts_str}")
     return "\n".join(lines).strip()
 
 

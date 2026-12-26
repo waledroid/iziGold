@@ -319,10 +319,16 @@ def test_wave_one_message_option_a_lifecycle(client):
     edit_calls_after = _wait_calls(ft, "editMessageText", 2)
     assert len(edit_calls_after) == 2
     closed_text = edit_calls_after[1][1]["text"]
-    assert "CLOSED — BUY basket" in closed_text
+    assert "🥇 📊 BUY - CLOSED @" in closed_text
+    assert "Entry" in closed_text
+    assert "3874.18" in closed_text
+    assert "base    0.03" in closed_text
+    assert "add #1  0.1" in closed_text
     assert "+$25.50" in closed_text
-    assert "3880.00" in closed_text
+    assert "Reason" in closed_text
     assert "Trailing Stop" in closed_text
+    assert "3880.00" not in closed_text
+    assert "Equity" not in closed_text
     # Strictly ONE message sent for the entire wave — no duplicate open/close/photo messages
     assert len([c for c in ft.calls if c[0] == "sendMessage"]) == 1
     assert not [c for c in ft.calls if c[0] == "sendPhoto"]

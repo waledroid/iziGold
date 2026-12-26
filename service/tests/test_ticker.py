@@ -156,17 +156,20 @@ def test_send_failure_keeps_state_clean_for_retry():
 
 def test_format_ticker_closed_footer():
     text = format_ticker(_hb([_pos()]), "auto", "14:32:05", closed=True)
-    assert text.startswith("📊 CLOSED")
-    assert "closed 14:32:05" in text
-    assert "final P/L in the close report" not in text
+    assert text.startswith("📊 SELL - CLOSED @ 14:32:05")
+    assert "Entry" in text
+    assert "base    " in text
+    assert "Equity" not in text
+    assert "basket" not in text
 
     text2 = format_ticker(
         _hb([_pos()]), "auto", "14:32:05", closed=True,
         exit_reason="Manual Close", exit_price=42153.48, final_pl=107.32,
     )
     assert "+$107.32" in text2
-    assert "42153.48" in text2
-    assert "closed 14:32:05 · Manual Close" in text2
+    assert "Reason" in text2
+    assert "Manual Close" in text2
+    assert "Exit" not in text2
 
 
 def test_close_with_previous_parameter_snapshots_prior_open():
@@ -190,7 +193,9 @@ def test_close_with_previous_parameter_snapshots_prior_open():
     assert len(edits) == 1
     closed_text = edits[0][1]["text"]
     assert "CLOSED" in closed_text
-    assert "SELL 0.02 @ 4391.6" in closed_text  # prior position visible
+    assert "Entry" in closed_text
+    assert "4391.6" in closed_text
+    assert "base    0.02" in closed_text  # prior position visible
     assert "100.00" in closed_text  # prior profit visible
 
 
@@ -555,10 +560,13 @@ def test_flat_heartbeat_before_trade_close_still_sends_one_message():
     assert len(edits) == 2
     assert edits[0][1]["message_id"] == edits[1][1]["message_id"]
     final_txt = edits[1][1]["text"]
-    assert "CLOSED — SELL basket" in final_txt
+    assert "₿ 📊 SELL - CLOSED @" in final_txt
+    assert "Entry" in final_txt
+    assert "base    0.03" in final_txt
     assert "+$107.32" in final_txt
-    assert "42153.48" in final_txt
+    assert "Reason" in final_txt
     assert "Manual Close" in final_txt
+    assert "Equity" not in final_txt
 
 
 def test_concurrent_open_and_heartbeat_never_sends_duplicate_live_card():
