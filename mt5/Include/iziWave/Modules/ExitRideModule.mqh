@@ -41,6 +41,12 @@ struct SSrWallWatchCfg
    double fibRetracePct;
    double minFibRetrace;
    string fibConfTag;
+   // Completed-bar M15 stall confirmation (0 = legacy instant wiggle exit; 2 = wait 2 closed M15 bars, NO BE now)
+   int    m15StallBars;
+   string armBarKey;
+   string stallBarsKey;
+   string evalBarKey;
+   string wallPxKey;
 
    void Reset()
      {
@@ -68,6 +74,11 @@ struct SSrWallWatchCfg
       fibRetracePct     = -1.0;
       minFibRetrace     = 0.0;
       fibConfTag        = "";
+      m15StallBars      = 0;
+      armBarKey         = "";
+      stallBarsKey      = "";
+      evalBarKey        = "";
+      wallPxKey         = "";
      }
   };
 
@@ -88,6 +99,14 @@ private:
       if(code >= 2.5) return "H1";
       if(code >= 1.5) return "M15";
       return "S/R";
+     }
+
+   static void ClearM15StallState(const SSrWallWatchCfg &cfg)
+     {
+      if(cfg.armBarKey    != "") GlobalVariableSet(cfg.armBarKey, 0.0);
+      if(cfg.stallBarsKey != "") GlobalVariableSet(cfg.stallBarsKey, 0.0);
+      if(cfg.evalBarKey   != "") GlobalVariableSet(cfg.evalBarKey, 0.0);
+      if(cfg.wallPxKey    != "") GlobalVariableSet(cfg.wallPxKey, 0.0);
      }
 
 public:
@@ -156,15 +175,24 @@ public:
             GlobalVariableSet(cfg.armedKey, armedCode);
             GlobalVariableSet(cfg.peakKey, currentPx);
             GlobalVariableSet(cfg.farKey, farEdge);
+            if(cfg.isM15Mode && cfg.m15StallBars > 0)
+              {
+               datetime armBarNow = iTime(_Symbol, _Period, 0);
+               if(cfg.armBarKey    != "") GlobalVariableSet(cfg.armBarKey, (double)armBarNow);
+               if(cfg.stallBarsKey != "") GlobalVariableSet(cfg.stallBarsKey, 0.0);
+               if(cfg.evalBarKey   != "") GlobalVariableSet(cfg.evalBarKey, (double)armBarNow);
+               if(cfg.wallPxKey    != "") GlobalVariableSet(cfg.wallPxKey, currentPx);
+              }
             if(cfg.isM15Mode)
               {
+               string stallTag = (cfg.m15StallBars > 0) ? StringFormat(" [wait %d closed bars, NO BE now]", cfg.m15StallBars) : "";
                if(cfg.useFibArm)
-                  PrintFormat("TradeManager: [ExitRide] 👁️ M15 Fib Wall Watcher ARMED (Fib ext=%.1f%% >= %.1f%%, adv=+%.2f ATR%s | edge=%.2f, px=%.2f)",
-                              cfg.fibExtPct * 100.0, cfg.minFibExtPct * 100.0, totalAdv / atr_value,
+                  PrintFormat("TradeManager: [ExitRide] 👁️ M15 Fib Wall Watcher ARMED%s (Fib ext=%.1f%% >= %.1f%%, adv=+%.2f ATR%s | edge=%.2f, px=%.2f)",
+                              stallTag, cfg.fibExtPct * 100.0, cfg.minFibExtPct * 100.0, totalAdv / atr_value,
                               (cfg.fibConfTag != "" ? " [M15xFib " + cfg.fibConfTag + "]" : ""), wallEdge, currentPx);
                else
-                  PrintFormat("TradeManager: [ExitRide] 👁️ M15 Wall Watcher ARMED (wave=+%.2f ATR, entry=+%.2f ATR | edge=%.2f, px=%.2f)",
-                              waveTotalAdv / atr_value, totalAdv / atr_value, wallEdge, currentPx);
+                  PrintFormat("TradeManager: [ExitRide] 👁️ M15 Wall Watcher ARMED%s (wave=+%.2f ATR, entry=+%.2f ATR | edge=%.2f, px=%.2f)",
+                              stallTag, waveTotalAdv / atr_value, totalAdv / atr_value, wallEdge, currentPx);
               }
             else
                PrintFormat("TradeManager: [ExitRide] 👁️ S/R Watcher ARMED at %s wall (edge=%.2f, price=%.2f within 0.30 ATR, scope=%s)",
@@ -189,10 +217,77 @@ public:
            {
             string brkTier = cfg.isM15Mode ? "M15" : ((wallTier != "") ? wallTier : DecodeWallTier(armedCode));
             GlobalVariableSet(cfg.armedKey, 0.0);
+            if(cfg.isM15Mode && cfg.m15StallBars > 0) ClearM15StallState(cfg);
             PrintFormat("TradeManager: [ExitRide] 🚀 Clean breakout past %s wall! Price %.2f cleared far edge %.2f + 0.30 ATR — Watcher disarmed",
                         brkTier, currentPx, far);
             return false;
            }
+        }
+
+      // Step C0 (M15 Completed-Bar Stall Mode, NO BE now):
+      // Wait N completed M15 candles after arming bar. If any bar closes past the arming-bar peak -> breakout, disarm & ride.
+      // If all N bars fail to break the peak -> wall genuinely held, exit cleanly (even if slightly red to avoid full SL).
+      if(cfg.isM15Mode && cfg.m15StallBars > 0 && cfg.armBarKey != "" && cfg.stallBarsKey != "" && cfg.evalBarKey != "" && cfg.wallPxKey != "")
+        {
+         datetime curBar   = iTime(_Symbol, _Period, 0);
+         datetime bar1Time = iTime(_Symbol, _Period, 1);
+         datetime armBar   = (datetime)(long)GlobalVariableGet(cfg.armBarKey);
+         datetime evalBar  = (datetime)(long)GlobalVariableGet(cfg.evalBarKey);
+         if(armBar <= 0)
+           {
+            armBar = curBar;
+            GlobalVariableSet(cfg.armBarKey, (double)armBar);
+            GlobalVariableSet(cfg.evalBarKey, (double)armBar);
+            GlobalVariableSet(cfg.wallPxKey, (peakPx > 0.0) ? peakPx : currentPx);
+            return false;
+           }
+         // Keep freezing the wall breakout reference at the arming bar's live peak until bar 0 closes
+         if(curBar == armBar)
+           {
+            double curWall = GlobalVariableGet(cfg.wallPxKey);
+            if(curWall <= 0.0 || (isBuy && peakPx > curWall) || (!isBuy && peakPx < curWall))
+               GlobalVariableSet(cfg.wallPxKey, peakPx);
+            return false;
+           }
+         // Evaluate each newly completed M15 candle once
+         if(bar1Time <= armBar || bar1Time <= evalBar)
+            return false;
+         double c1 = iClose(_Symbol, _Period, 1);
+         if(c1 <= 0.0) return false;
+         int stallBars = (int)GlobalVariableGet(cfg.stallBarsKey) + 1;
+         GlobalVariableSet(cfg.stallBarsKey, (double)stallBars);
+         GlobalVariableSet(cfg.evalBarKey, (double)bar1Time);
+         double wallPx = GlobalVariableGet(cfg.wallPxKey);
+         if(wallPx <= 0.0) wallPx = peakPx;
+         bool broke = isBuy ? (c1 > wallPx) : (c1 < wallPx);
+         if(broke)
+           {
+            GlobalVariableSet(cfg.armedKey, 0.0);
+            ClearM15StallState(cfg);
+            PrintFormat("TradeManager: [ExitRide] 🚀 M15 wall BROKEN on completed bar %d/%d (close=%.2f vs wall=%.2f) — riding trade!",
+                        stallBars, cfg.m15StallBars, c1, wallPx);
+            return false;
+           }
+         if(stallBars < cfg.m15StallBars)
+           {
+            PrintFormat("TradeManager: [ExitRide] ⏳ M15 wall stall %d/%d (close=%.2f failed to break %.2f) — waiting",
+                        stallBars, cfg.m15StallBars, c1, wallPx);
+            return false;
+           }
+         GlobalVariableSet(cfg.armedKey, 0.0);
+         ClearM15StallState(cfg);
+         if(!cfg.addsOnly)
+           {
+            double rearmPx = (peakPx > 0.0) ? peakPx : wallPx;
+            GlobalVariableSet(cfg.srExitPriceKey, rearmPx);
+            GlobalVariableSet(cfg.srReentryArmedKey, 1.0);
+            GlobalVariableSet(cfg.srReentryDirKey, (double)pdir);
+           }
+         outExitReason = StringFormat("M15 S/R wall stall exit (%d bars failed to break %.2f, close=%.2f, entry +%.2f ATR)",
+                                      stallBars, wallPx, c1, totalAdv / atr_value);
+         PrintFormat("TradeManager: [ExitRide] 🛑 %s — closing basket | Re-entry armed above peak %.2f",
+                     outExitReason, (peakPx > 0.0) ? peakPx : wallPx);
+         return true;
         }
 
       // Step C: Rejection pullback trigger (profit-gated + tier profit floor)
@@ -323,16 +418,16 @@ public:
                      targetAtr, bankedAdds, bankedVol, oldestTk);
      }
 
-   // 3. Trend-Ride Trailing Stop (1.0 ATR tight or 1.5 ATR wide; tick-level or bar-close-only).
+   // 3. Trend-Ride Trailing Stop (1.0 ATR tight, 1.5 ATR wide, or custom e.g. 2.0 ATR BTC; tick-level or bar-close-only).
    static void UpdateTrendRideTrailingStop(CTrade &trade, long magic,
                                            bool isBuy, double currentPx, double oldestOpenPx,
                                            double atr_value, string peakKey,
                                            bool barCloseOnly = false, bool wide15Atr = false,
-                                           string lastTrailBarKey = "")
+                                           string lastTrailBarKey = "", double customTrailMult = 0.0)
      {
       if(atr_value <= 0.0) return;
 
-      double trailMult = wide15Atr ? 1.5 : 1.0;
+      double trailMult = (customTrailMult > 0.0) ? customTrailMult : (wide15Atr ? 1.5 : 1.0);
       double evalPx    = currentPx;
       if(barCloseOnly)
         {

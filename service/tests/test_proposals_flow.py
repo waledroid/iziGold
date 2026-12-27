@@ -408,7 +408,7 @@ def test_pl_message_includes_avg_entry_and_exit(client, fake_tg):
     assert edits, "CLOSED in-place edit not sent"
     assert not [c for c in fake_tg.calls if c[0] == "send"], "must not send a duplicate close message"
     msg = edits[-1][2]
-    assert "CLOSED" in msg and "-$8.24" in msg and "4084.55" in msg and "4075.5" in msg and "4078.65" in msg and "SELL" in msg
+    assert "SELL - CLOSED @" in msg and "-$8.24" in msg and "4084.55" in msg and "base    0.01" in msg and "add #1  0.03" in msg and "Total P/L" in msg
 
 
 # --- blackout entries propose even in AUTO (owner request 2026-09-01) ------

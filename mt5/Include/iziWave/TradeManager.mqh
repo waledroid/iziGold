@@ -76,6 +76,10 @@ private:
    string SrM15WatcherArmedKey() { return "XAU_SR_M15_WATCH_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrM15WatcherPeakKey()  { return "XAU_SR_M15_PEAK_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrM15WatcherFarKey()   { return "XAU_SR_M15_FAR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrM15WatcherArmBarKey(){ return "XAU_SR_M15_ARM_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrM15WatcherStallKey() { return "XAU_SR_M15_STB_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrM15WatcherEvalBarKey(){ return "XAU_SR_M15_EVB_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string SrM15WatcherWallPxKey(){ return "XAU_SR_M15_WPX_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrExitPriceKey()       { return "XAU_SR_EXIT_PX_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrReentryArmedKey()    { return "XAU_SR_REENTRY_ARM_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string SrReentryDirKey()      { return "XAU_SR_REENTRY_DIR_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
@@ -322,7 +326,11 @@ public:
    string SrWatcherFarKeyPub()      { return SrWatcherFarKey(); }
    string SrM15WatcherArmedKeyPub() { return SrM15WatcherArmedKey(); }
    string SrM15WatcherPeakKeyPub()  { return SrM15WatcherPeakKey(); }
-   string SrM15WatcherFarKeyPub()   { return SrM15WatcherFarKey(); }
+   string SrM15WatcherFarKeyPub()    { return SrM15WatcherFarKey(); }
+   string SrM15WatcherArmBarKeyPub() { return SrM15WatcherArmBarKey(); }
+   string SrM15WatcherStallKeyPub()  { return SrM15WatcherStallKey(); }
+   string SrM15WatcherEvalBarKeyPub(){ return SrM15WatcherEvalBarKey(); }
+   string SrM15WatcherWallPxKeyPub() { return SrM15WatcherWallPxKey(); }
    double InitialR()                { return GlobalVariableGet(InitialRKey()); }
    string SrExitPriceKeyPub()       { return SrExitPriceKey(); }
    string SrReentryArmedKeyPub()    { return SrReentryArmedKey(); }
@@ -858,6 +866,10 @@ public:
          GlobalVariableSet(SrM15WatcherArmedKey(), 0);
          GlobalVariableSet(SrM15WatcherPeakKey(), 0);
          GlobalVariableSet(SrM15WatcherFarKey(), 0);
+         GlobalVariableSet(SrM15WatcherArmBarKey(), 0);
+         GlobalVariableSet(SrM15WatcherStallKey(), 0);
+         GlobalVariableSet(SrM15WatcherEvalBarKey(), 0);
+         GlobalVariableSet(SrM15WatcherWallPxKey(), 0);
          GlobalVariableSet(SrReentryArmedKey(), 0);
          GlobalVariableSet(FibExtArmedKey(), 0);
          GlobalVariableSet(FibExtPeakKey(), 0);

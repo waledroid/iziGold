@@ -83,7 +83,7 @@
     "banker_harvest": true,
     "half_atr_breakeven": true,
     "trend_trail": {
-      "enabled": false,
+      "enabled": true,
       "bar_close_only": true,
       "wide_1_5_atr": true
     },

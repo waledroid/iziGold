@@ -35,6 +35,8 @@ private:
    int            m_vpEnergyLevel;
    string         m_lastPyrSkipKey;
    datetime       m_lastPyrSkipTime;
+   string         m_lastBoostSkipKey;
+   datetime       m_lastBoostSkipTime;
 
    void LogPyrSkip(string reason, double totalAdv, double atrVal, string category = "")
      {
@@ -48,6 +50,18 @@ private:
       m_lastPyrSkipTime = now;
       PrintFormat("PyramidManager: Add skipped (%s) | adv=+%.2f ATR | wave #%I64d",
                   reason, totalAdv / atrVal, wid);
+     }
+
+   void LogBoostSkip(string reason, string category = "")
+     {
+      long wid = (m_waveInfo != NULL) ? m_waveInfo.State().waveId : 0;
+      string cat = (category != "") ? category : reason;
+      string key = StringFormat("%I64d|%s", wid, cat);
+      datetime now = TimeCurrent();
+      if(key == m_lastBoostSkipKey && (now - m_lastBoostSkipTime) < 300) return;
+      m_lastBoostSkipKey  = key;
+      m_lastBoostSkipTime = now;
+      PrintFormat("PyramidManager: ⚡ Booster skipped (%s) | wave #%I64d", reason, wid);
      }
 
 public:
@@ -69,7 +83,9 @@ public:
         m_vpPocPrice(0.0),
         m_vpEnergyLevel(2),
         m_lastPyrSkipKey(""),
-        m_lastPyrSkipTime(0)
+        m_lastPyrSkipTime(0),
+        m_lastBoostSkipKey(""),
+        m_lastBoostSkipTime(0)
      {}
 
    void Configure(CTradeManager *trades, CRiskManager *risk, CSrZoneSet *srZones,
@@ -375,31 +391,38 @@ public:
       bool slAtBe = (oldestSl > 0.0) &&
                     (isBuy ? (oldestSl >= oldestOpenPx - 0.05 * atrVal)
                            : (oldestSl <= oldestOpenPx + 0.05 * atrVal));
-      if(!beFlag && !slAtBe) return;
+      if(!beFlag && !slAtBe)
+        { LogBoostSkip("waiting BE lock", "wait_be"); return; }
 
       double totalAdv = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
-      if(totalAdv < 0.75 * atrVal) return;
+      if(totalAdv < 0.75 * atrVal)
+        { LogBoostSkip(StringFormat("profit +%.2f < 0.75 ATR", totalAdv / atrVal), "low_adv"); return; }
 
       if(m_waveInfo != NULL && (m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP))
-         return;
+        { LogBoostSkip("CHOP PROBE / chop wave", "chop"); return; }
 
       bool fibPast127 = (m_pipeline != NULL && m_fibEngine != NULL &&
                          m_pipeline.m_stage8.IsEnabled() &&
                          m_fibEngine.State().valid &&
                          m_fibEngine.State().curExtPct >= 1.272);
-      if(!bankerDone && !fibPast127) return;
+      if(!bankerDone && !fibPast127)
+        { LogBoostSkip("waiting banker harvest or Fib >= 127.2%", "wait_banker"); return; }
 
       if(ema21Val <= 0.0) return;
       bool onEma21 = isBuy ? (c1 > ema21Val) : (c1 < ema21Val);
       bool dirBar  = isBuy ? (c1 > o1)       : (c1 < o1);
-      if(!onEma21 || !dirBar) return;
+      if(!onEma21 || !dirBar)
+        { LogBoostSkip("waiting EMA21 + directional bar", "ema_dir"); return; }
 
       double adx1 = 0.0, adx2 = 0.0;
-      if(!m_risk.GetAdxPair(adx1, adx2)) return;
-      if(adx1 < 22.0 || adx2 <= 0.0 || adx1 <= adx2) return;
+      if(!m_risk.GetAdxPair(adx1, adx2))
+        { LogBoostSkip("ADX unavailable", "adx_na"); return; }
+      if(adx1 < 22.0 || adx2 <= 0.0 || adx1 <= adx2)
+        { LogBoostSkip(StringFormat("ADX %.1f (prev %.1f) not rising >= 22", adx1, adx2), "adx"); return; }
 
       string spWhy = "";
-      if(!m_trades.CheckSpreadWithinAtrBudget(atrVal, spWhy)) return;
+      if(!m_trades.CheckSpreadWithinAtrBudget(atrVal, spWhy))
+        { LogBoostSkip((spWhy != "") ? ("spread: " + spWhy) : "spread > ATR budget", "spread"); return; }
 
       double boostVol = m_trades.ComputeBoosterVolume();
       if(boostVol <= 0.0) return;

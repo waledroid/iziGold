@@ -237,6 +237,11 @@ public:
          m15Cfg.armedKey          = m_trades.SrM15WatcherArmedKeyPub();
          m15Cfg.peakKey           = m_trades.SrM15WatcherPeakKeyPub();
          m15Cfg.farKey            = m_trades.SrM15WatcherFarKeyPub();
+         m15Cfg.m15StallBars      = 2; // Wait 2 completed M15 bars (NO BE now) before exiting on a stalled M15 wall
+         m15Cfg.armBarKey         = m_trades.SrM15WatcherArmBarKeyPub();
+         m15Cfg.stallBarsKey      = m_trades.SrM15WatcherStallKeyPub();
+         m15Cfg.evalBarKey        = m_trades.SrM15WatcherEvalBarKeyPub();
+         m15Cfg.wallPxKey         = m_trades.SrM15WatcherWallPxKeyPub();
          m15Cfg.srExitPriceKey    = m_trades.SrExitPriceKeyPub();
          m15Cfg.srReentryArmedKey = m_trades.SrReentryArmedKeyPub();
          m15Cfg.srReentryDirKey   = m_trades.SrReentryDirKeyPub();
@@ -445,14 +450,16 @@ public:
 
       if(m_plExitTrendTrail)
         {
-         // Unified single-source regime-aware Fib Shelf Trail (replaces fixed 1.0/1.5 ATR when Fib Trade TP is ON)
+         bool   bankerDone = (GlobalVariableGet(m_trades.BankerHarvestedKeyPub()) >= 0.5);
+         bool   beLocked   = (GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) >= 0.5);
+         // Per-symbol trail width: 2.0 ATR BTC (wider noise floor) / 1.5 ATR Gold (or 1.0 ATR if wide_1_5_atr is off)
+         double trailMult  = (StringFind(_Symbol, "BTC") >= 0) ? 2.0 : (m_plExitTrailWide15 ? 1.5 : 1.0);
+         // Unified single-source regime-aware Fib Shelf Trail (runs alongside ATR trail; tightens only)
          bool fibShelfTrailOn = (m_pipeline != NULL && m_fibEngine != NULL &&
                                  m_pipeline.m_stage8.UseFibTp() && m_fibEngine.State().valid);
          if(fibShelfTrailOn)
            {
             double totalAdv   = isBuy ? (currentPx - oldestOpenPx) : (oldestOpenPx - currentPx);
-            bool   bankerDone = (GlobalVariableGet(m_trades.BankerHarvestedKeyPub()) >= 0.5);
-            bool   beLocked   = (GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) >= 0.5);
             double shelfSl = 0.0; string shelfLbl = "";
             if(m_pipeline.m_stage8.ComputeFibShelfStop(
                   isBuy, currentPx, oldestOpenPx, atrVal, totalAdv, m_activeRegime, m_fibEngine.State(),
@@ -467,11 +474,14 @@ public:
                  }
               }
            }
-         else
+         // Engage ATR Trend-Ride Trailing Stop once BE lock (+0.85 ATR) or banker harvest is active
+         // (matches NO-BE-now Wait-2-bar backtest: never chokes trades before BE lock)
+         if(!fibShelfTrailOn || beLocked || bankerDone)
            {
             CExitRideModule::UpdateTrendRideTrailingStop(
                m_trade, m_trades.Magic(), isBuy, currentPx, oldestOpenPx, atrVal,
-               m_trades.PeakKeyPub(), m_plExitTrailBarClose, m_plExitTrailWide15, m_trades.TrailBarKeyPub());
+               m_trades.PeakKeyPub(), m_plExitTrailBarClose, m_plExitTrailWide15, m_trades.TrailBarKeyPub(),
+               trailMult);
            }
         }
 

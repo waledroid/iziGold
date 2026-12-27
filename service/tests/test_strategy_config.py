@@ -470,6 +470,37 @@ def test_fib_guided_three_regime_m15_wall_arming():
     assert "cfg.fibRetracePct >= cfg.minFibRetrace);" in exit_ride
 
 
+def test_m15_two_bar_stall_exit_per_symbol_trail_and_booster_skip_log():
+    """Verify M15 S/R wall uses 2 completed M15 bars (NO BE now), hybrid_runner
+    enables BE-gated 1.5 ATR Gold / 2.0 ATR BTC trail, and Runner Booster logs
+    throttled skip reasons."""
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    tm_src = (inc / "TradeManager.mqh").read_text(encoding="utf-8")
+    exit_mgr = (inc / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
+    exit_ride = (inc / "Modules" / "ExitRideModule.mqh").read_text(encoding="utf-8")
+    pyr_mgr = (inc / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
+
+    # 4 M15 stall-bar GV keys declared & reset on new trade
+    for key in ("SrM15WatcherArmBarKey", "SrM15WatcherStallKey", "SrM15WatcherEvalBarKey", "SrM15WatcherWallPxKey"):
+        assert f"string {key}()" in tm_src
+        assert f"GlobalVariableSet({key}(), 0);" in tm_src
+
+    assert "m15Cfg.m15StallBars      = 2;" in exit_mgr
+    assert "M15 S/R wall stall exit" in exit_ride
+    assert "ClearM15StallState(cfg)" in exit_ride
+    assert 'double trailMult  = (StringFind(_Symbol, "BTC") >= 0) ? 2.0 : (m_plExitTrailWide15 ? 1.5 : 1.0);' in exit_mgr
+    assert "if(!fibShelfTrailOn || beLocked || bankerDone)" in exit_mgr
+    assert "double customTrailMult = 0.0" in exit_ride
+
+    ep = json.loads((ROOT / "config" / "entry_pipeline.json").read_text(encoding="utf-8"))
+    reg = json.loads((ROOT / "config" / "regimes.json").read_text(encoding="utf-8"))
+    assert ep["stage6_exit_ride"]["trend_trail"]["enabled"] is True
+    assert reg["regimes"]["hybrid_runner"]["overrides"]["stage6_exit_ride.trend_trail"] is True
+
+    assert "void LogBoostSkip(" in pyr_mgr
+    assert "Booster skipped" in pyr_mgr
+
+
 def test_full_five_subsystem_fib_upgrade_wiring():
     """Verify all 5 Fib-driven subsystems (1: Auto-Regime, 2: Invalidation &
     WAITING_BREAK expiry, 3: Wave Retracement Exit, 4: 3-Regime InitialR H1 Wall,

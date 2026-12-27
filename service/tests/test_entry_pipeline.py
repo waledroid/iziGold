@@ -182,7 +182,7 @@ def test_password_gate_fail_closed_and_roundtrip(client):
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["adds_only"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["h4_only"] is False
     assert r4.json()["pipeline"]["stage6_exit_ride"]["sr_wall_watcher"]["m15_extended"] is True
-    assert r4.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is False
+    assert r4.json()["pipeline"]["stage6_exit_ride"]["trend_trail"]["enabled"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["enabled"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["ema21_reversal"] is True
     assert r4.json()["pipeline"]["stage6_exit_ride"]["wave_retracement"]["atr_reversal_cap"] is True
@@ -674,8 +674,8 @@ def test_runner_momentum_booster_ema21_adx22():
     assert "(GlobalVariableGet(m_trades.BoosterTicketKeyPub()) > 0.5)" in exit_src
 
     assert "void EvaluateRunnerBooster(" in pyr_src
-    assert "if(!beFlag && !slAtBe) return;" in pyr_src
-    assert "if(totalAdv < 0.75 * atrVal) return;" in pyr_src
+    assert "if(!beFlag && !slAtBe)" in pyr_src and 'LogBoostSkip("waiting BE lock", "wait_be")' in pyr_src
+    assert "if(totalAdv < 0.75 * atrVal)" in pyr_src and '"low_adv"' in pyr_src
     assert "m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP" in pyr_src
     assert "refPx - 1.00 * atrVal" in pyr_src and "ema21Val - 0.35 * atrVal" in pyr_src
     assert "adx1 < 22.0 || adx2 <= 0.0 || adx1 <= adx2" in pyr_src
