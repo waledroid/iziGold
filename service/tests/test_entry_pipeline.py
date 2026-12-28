@@ -460,8 +460,8 @@ def test_mql5_stage8_fibonacci_wiring():
     assert "HasGoldenPocketProbeTrigger(" in dec_src
     assert "(h4WallProbe || isFibGoldenProbe || isStretchDeferredWave)" in dec_src
     assert "bool fibGoldenMode =" in dec_src
-    assert "maxPullbackBars = fibGoldenMode ? 24 : 18" in dec_src
-    assert "w.wavePeakTravelAtr >= 5.00" in dec_src
+    assert "maxPullbackBars = fibGoldenMode ? (isBtc ? 36 : 24) : 18" in dec_src
+    assert "w.wavePeakTravelAtr >= maxPullbackTravelAtr" in dec_src
     assert "LogPullbackSkip(" in dec_src
     assert "blockedSwSig" not in dec_src
     assert "wGp.vpEnergy != VP_ENERGY_LOW" in dec_src
@@ -598,13 +598,15 @@ def test_fib_next_step_pyramid_ladder_and_breakout_unlock():
     assert "double minStep1 = 0.25 * atrVal;" in stage8
     assert "double minStep2 = 0.30 * atrVal;" in stage8
     assert "double minRoom  = 0.30 * atrVal;" in stage8
-    assert "if(f.curExtPct >= 1.272)" in stage8
+    assert "double pyrCeilExt = isBtc ? 1.618 : 1.272;" in stage8
+    assert "if(f.curExtPct >= pyrCeilExt)" in stage8
     assert 'string lbls1[4]  = { "50%", "61.8%", "78.6%", "100%" };' in stage8
     assert 'string lbls2[4]  = { "61.8%", "78.6%", "100%", "127.2%" };' in stage8
     assert "outInternalSl = useInternalSl ? add1EntryPx : 0.0;" in stage8
     assert "bool useInternalSl = false" in stage8
 
-    assert "m_fibEngine.State().curExtPct >= 1.272" in pyr_mgr
+    assert "double boostFibFloor = isBtcBoost ? 1.618 : 1.272;" in pyr_mgr
+    assert "m_fibEngine.State().curExtPct >= boostFibFloor" in pyr_mgr
     assert "m_risk.GetCurrentAdx()" in pyr_mgr and "adxNow < 20.0" in pyr_mgr
     assert "if(add1Fired && waveExhausted)" in pyr_mgr
     assert "if(m_plUseInternalSl)" in pyr_mgr and "m_vpEnergyLevel <= 0" in pyr_mgr

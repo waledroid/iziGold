@@ -448,10 +448,19 @@ public:
          outWhy = StringFormat("stale wave flip (%d bars old) — requires Pullback confirmation", w.barsAlive);
          return false;
         }
+      bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
+      // BTC soft chop band (0.08 <= chopRatio < 0.15): enter immediately as 0.65x probe instead of hard block
+      if(isBtc && w.priorChopRatio >= 0.08 && w.priorChopRatio < 0.15)
+        {
+         outStretchProbe = true;
+         PrintFormat("DecisionManager: 🌊 BTC soft chop band (chopRatio=%.2f in 0.08-0.15) -> 0.65x PROBE first",
+                     w.priorChopRatio);
+        }
       if(enforceStretchDefer)
         {
-         // Defer oversized single flip candles (>= 2.00 ATR range) to pullback instead of
-         // chasing the extreme or permanently killing the wave via MAE invalidation.
+         // Defer oversized single flip candles (>= 2.00 ATR Gold / >= 2.50 ATR BTC) to pullback
+         // instead of chasing the extreme or permanently killing the wave via MAE invalidation.
+         double bigFlipAtr = isBtc ? 2.50 : 2.00;
          double flipRngAtr = 0.0;
          if(atrVal > 0.0)
            {
@@ -465,12 +474,12 @@ public:
                   flipRngAtr = (fh - fl) / atrVal;
               }
            }
-         if(flipRngAtr >= 2.00)
+         if(flipRngAtr >= bigFlipAtr)
            {
             m_stretchDeferWaveId = w.waveId;
             PersistStretchDefer();
-            outWhy = StringFormat("Wave INCEPTION deferred — big flip candle (%.2f ATR >= 2.00 ATR) — waiting pullback",
-                                  flipRngAtr);
+            outWhy = StringFormat("Wave INCEPTION deferred — big flip candle (%.2f ATR >= %.2f ATR) — waiting pullback",
+                                  flipRngAtr, bigFlipAtr);
             if(m_bus != NULL)
                m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, flipRngAtr, "BIG_FLIP_BAR", outWhy);
             return false;
@@ -481,9 +490,30 @@ public:
          if(fibStretchMode)
            {
             double extPct = m_fibEngine.State().curExtPct;
-            if(extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+            if(isBtc)
               {
-               // Exhausted/late flip (>= 127.2% Fib OR >= 3.20 ATR stretch): defer -> wait for pullback probe
+               // BTC Fib-first: only defer true climax flips (>= 161.8% Fib).
+               // Extended flips (100%-161.8% Fib OR >= 3.20 ATR travel) enter immediately as 0.65x probe.
+               if(extPct >= 1.618)
+                 {
+                  m_stretchDeferWaveId = w.waveId;
+                  PersistStretchDefer();
+                  outWhy = StringFormat("Wave INCEPTION deferred — BTC climax flip (Fib %.0f%% >= 161.8%%) — waiting pullback",
+                                        extPct * 100.0);
+                  if(m_bus != NULL)
+                     m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, extPct, "STRETCH_FIB", outWhy);
+                  return false;
+                 }
+               else if(extPct >= 1.00 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+                 {
+                  outStretchProbe = true;
+                  PrintFormat("DecisionManager: 📐 [BTC Fib-first] Extended flip (Fib %.0f%%, travel=%.2f ATR) -> 0.65x PROBE first",
+                              extPct * 100.0, w.waveTotalTravelAtr);
+                 }
+              }
+            else if(extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+              {
+               // Gold: exhausted/late flip (>= 127.2% Fib OR >= 3.20 ATR stretch): defer -> wait for pullback probe
                m_stretchDeferWaveId = w.waveId;
                PersistStretchDefer();
                outWhy = StringFormat("Wave INCEPTION deferred — late/exhausted flip (Fib %.0f%%, travel=%.2f ATR >= %.2f ATR) — waiting pullback",
@@ -639,13 +669,15 @@ public:
                   : "wave BROKEN / stopped out";
          return false;
         }
+      bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
       bool fibGoldenMode = (m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePullbackGolden());
       bool isStretchDeferred = (m_stretchDeferWaveId > 0 && w.waveId == m_stretchDeferWaveId);
       // Exempt a stretch/climax-deferred wave (no entry taken yet) so its promised
-      // Golden Pocket (25%-61.8%) pullback probe can actually fire without deadlocking.
-      if(fibGoldenMode && !isStretchDeferred && w.wavePeakTravelAtr >= 5.00)
+      // Golden Pocket pullback probe can actually fire without deadlocking.
+      double maxPullbackTravelAtr = isBtc ? 7.50 : 5.00;
+      if(fibGoldenMode && !isStretchDeferred && w.wavePeakTravelAtr >= maxPullbackTravelAtr)
         {
-         outWhy = StringFormat("wave travel %.2f ATR >= 5.00 ATR cap — no late pullback", w.wavePeakTravelAtr);
+         outWhy = StringFormat("wave travel %.2f ATR >= %.2f ATR cap — no late pullback", w.wavePeakTravelAtr, maxPullbackTravelAtr);
          return false;
         }
       if(isStretchDeferred)
@@ -672,7 +704,7 @@ public:
                                m_pullbackMaxWaveAtr, w.wavePeakTravelAtr, w.waveTotalTravelAtr);
          return false;
         }
-      int maxPullbackBars = fibGoldenMode ? 24 : 18;
+      int maxPullbackBars = fibGoldenMode ? (isBtc ? 36 : 24) : 18;
       if(w.barsAlive > maxPullbackBars)
         {
          outWhy = StringFormat("wave aged (bars=%d > %d)", w.barsAlive, maxPullbackBars);

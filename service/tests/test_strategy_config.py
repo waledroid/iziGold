@@ -436,14 +436,14 @@ def test_stage3_fib_stretch_probe_first_and_pullback_deadlock_fix():
     assert "else if(extPct >= 1.00)" in dec_mgr
     assert "outStretchProbe = true;" in dec_mgr
     assert "[fib stretch probe]" in dec_mgr
-    assert "if(fibGoldenMode && !isStretchDeferred && w.wavePeakTravelAtr >= 5.00)" in dec_mgr
+    assert "if(fibGoldenMode && !isStretchDeferred && w.wavePeakTravelAtr >= maxPullbackTravelAtr)" in dec_mgr
     assert "EvaluatePullbackGoldenZone(m_fibEngine.State(), fibWhy, isStretchDeferred)" in dec_mgr
     assert "if(!isDeferredWave && f.curExtPct >= 1.618)" in st8
     assert "Wave-Rider Fib climax no-chase" in st8
 
     wave_mod = (inc / "Core" / "WaveInfoModule.mqh").read_text(encoding="utf-8")
     assert "for(int s = startShift - 1; s >= 1; s--)" in wave_mod
-    assert "if(flipRngAtr >= 2.00)" in dec_mgr
+    assert "if(flipRngAtr >= bigFlipAtr)" in dec_mgr
     assert '"BIG_FLIP_BAR"' in dec_mgr
 
 
@@ -499,6 +499,32 @@ def test_m15_two_bar_stall_exit_per_symbol_trail_and_booster_skip_log():
 
     assert "void LogBoostSkip(" in pyr_mgr
     assert "Booster skipped" in pyr_mgr
+
+
+def test_btcusd_fib_first_per_symbol_thresholds():
+    """Verify BTCUSD uses Fib-first per-symbol thresholds while keeping Gold untouched."""
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    wave_src = (inc / "Core" / "WaveInfoModule.mqh").read_text(encoding="utf-8")
+    dec_mgr = (inc / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    stage8 = (inc / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
+    pyr_mgr = (inc / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
+
+    # BTC chop box: hard block < 0.08, soft 0.65x probe in [0.08, 0.15)
+    assert "m_btcDeadChopThresh(0.08)" in wave_src
+    assert "isBtc && w.priorChopRatio >= 0.08 && w.priorChopRatio < 0.15" in dec_mgr
+    # Flip defer: BTC Fib-first (>= 161.8%), BIG_FLIP_BAR 2.50 BTC / 2.00 Gold
+    assert "double bigFlipAtr = isBtc ? 2.50 : 2.00;" in dec_mgr
+    assert "if(extPct >= 1.618)" in dec_mgr
+    assert "else if(extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)" in dec_mgr
+    # Pullback: travel 7.50 BTC / 5.00 Gold, age 36 BTC / 24 Gold, shallow floor 18% BTC / 25% Gold
+    assert "double maxPullbackTravelAtr = isBtc ? 7.50 : 5.00;" in dec_mgr
+    assert "int maxPullbackBars = fibGoldenMode ? (isBtc ? 36 : 24) : 18;" in dec_mgr
+    assert "double minRetFloor = isBtc ? 0.18 : 0.25;" in stage8
+    # Pyramid & booster ceilings: 161.8% BTC (room to 200%) / 127.2% Gold (room to 161.8%)
+    assert "double pyrCeilExt = isBtc ? 1.618 : 1.272;" in stage8
+    assert "double roomTgtPx  = isBtc ? f.ext2000 : f.ext1618;" in stage8
+    assert "double pyrCeilExt = isBtc ? 1.618 : 1.272;" in pyr_mgr
+    assert "double boostFibFloor = isBtcBoost ? 1.618 : 1.272;" in pyr_mgr
 
 
 def test_full_five_subsystem_fib_upgrade_wiring():

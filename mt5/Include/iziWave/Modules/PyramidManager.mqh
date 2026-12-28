@@ -155,10 +155,12 @@ public:
                          (m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP));
       if(fibPyrMode)
         {
-         double extPct = m_fibEngine.State().curExtPct;
-         if(extPct >= 1.272)
+         bool   isBtc      = (StringFind(_Symbol, "BTC") >= 0);
+         double pyrCeilExt = isBtc ? 1.618 : 1.272;
+         double extPct     = m_fibEngine.State().curExtPct;
+         if(extPct >= pyrCeilExt)
            {
-            LogPyrSkip(StringFormat("Fib %.0f%% >= 127.2%% ceiling", extPct * 100.0), totalAdv, atrVal, "fib_ceiling");
+            LogPyrSkip(StringFormat("Fib %.0f%% >= %.1f%% ceiling", extPct * 100.0, pyrCeilExt * 100.0), totalAdv, atrVal, "fib_ceiling");
             return;
            }
          if(m_plUseInternalSl)
@@ -401,12 +403,14 @@ public:
       if(m_waveInfo != NULL && (m_waveInfo.IsPriorChopProbe() || m_waveInfo.Category() == WAVE_CAT_CHOP))
         { LogBoostSkip("CHOP PROBE / chop wave", "chop"); return; }
 
-      bool fibPast127 = (m_pipeline != NULL && m_fibEngine != NULL &&
-                         m_pipeline.m_stage8.IsEnabled() &&
-                         m_fibEngine.State().valid &&
-                         m_fibEngine.State().curExtPct >= 1.272);
-      if(!bankerDone && !fibPast127)
-        { LogBoostSkip("waiting banker harvest or Fib >= 127.2%", "wait_banker"); return; }
+      bool   isBtcBoost    = (StringFind(_Symbol, "BTC") >= 0);
+      double boostFibFloor = isBtcBoost ? 1.618 : 1.272;
+      bool fibPastCeil = (m_pipeline != NULL && m_fibEngine != NULL &&
+                          m_pipeline.m_stage8.IsEnabled() &&
+                          m_fibEngine.State().valid &&
+                          m_fibEngine.State().curExtPct >= boostFibFloor);
+      if(!bankerDone && !fibPastCeil)
+        { LogBoostSkip(StringFormat("waiting banker harvest or Fib >= %.1f%%", boostFibFloor * 100.0), "wait_banker"); return; }
 
       if(ema21Val <= 0.0) return;
       bool onEma21 = isBuy ? (c1 > ema21Val) : (c1 < ema21Val);

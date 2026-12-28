@@ -18,7 +18,7 @@ private:
    double      m_h4RoomAtr;          // Opposing H4 wall proximity radius (default 0.30 ATR)
    double      m_maxWaveMaeAtr;      // Bar-scanned MAE invalidation threshold (1.75 Gold / 2.00 BTC)
    double      m_chopProbeThresh;    // Prior-3-waves chopRatio < 0.25 -> chop probe regime
-   double      m_btcDeadChopThresh;  // BTC prior-3-waves chopRatio < 0.15 -> dead chop box
+   double      m_btcDeadChopThresh;  // BTC prior-3-waves chopRatio < 0.08 -> dead chop box (0.08-0.15 enters 0.65x probe)
    long        m_lastHistWaveId;     // Cache key: waveId for prior-wave history replay
    datetime    m_lastScanBar;        // Cache key: latest closed bar scanned
    bool        m_htEmaGateEnabled;   // Parked: set true to restore EMA50 + 4-bar gated HalfTrend wave history
@@ -502,7 +502,7 @@ public:
         m_h4RoomAtr(0.30),
         m_maxWaveMaeAtr(1.75),
         m_chopProbeThresh(0.25),
-        m_btcDeadChopThresh(0.15),
+        m_btcDeadChopThresh(0.08),
         m_lastHistWaveId(0),
         m_lastScanBar(0),
         m_htEmaGateEnabled(false)
@@ -518,7 +518,7 @@ public:
       m_h4RoomAtr         = (h4RoomAtr > 0.0) ? h4RoomAtr : 0.30;
       m_maxWaveMaeAtr     = DefaultWaveMaeCap();
       m_chopProbeThresh   = 0.25;
-      m_btcDeadChopThresh = 0.15;
+      m_btcDeadChopThresh = 0.08;
       m_lastHistWaveId    = 0;
       m_lastScanBar       = 0;
       m_historyCount      = 0;

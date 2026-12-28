@@ -171,10 +171,12 @@ public:
                                f.curRetracePct * 100.0, f.ret618);
          return false;
         }
-      if(f.curRetracePct < 0.25 && !f.goldenRejected)
+      bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
+      double minRetFloor = isBtc ? 0.18 : 0.25;
+      if(f.curRetracePct < minRetFloor && !f.goldenRejected)
         {
-         outWhy = StringFormat("Fib shallow pullback %.1f%% < 25.0%% (waiting 25%%+)",
-                               f.curRetracePct * 100.0);
+         outWhy = StringFormat("Fib shallow pullback %.1f%% < %.1f%% (waiting %.0f%%+)",
+                               f.curRetracePct * 100.0, minRetFloor * 100.0, minRetFloor * 100.0);
          return false;
         }
       return true;
@@ -427,14 +429,17 @@ public:
       if(!UseFibPyramids() || !f.valid || atrVal <= 0.0 || totalAdv < 0.25 * atrVal)
          return false;
 
-      // Hard ceiling: never add at or past Fib 127.2% or within 0.15 ATR of 161.8%
-      if(f.curExtPct >= 1.272)
+      // Hard ceiling: Gold 127.2% (room to 161.8%) | BTC 161.8% (room to 200.0%, 11W/0L past 127%)
+      bool   isBtc      = (StringFind(_Symbol, "BTC") >= 0);
+      double pyrCeilExt = isBtc ? 1.618 : 1.272;
+      double roomTgtPx  = isBtc ? f.ext2000 : f.ext1618;
+      if(f.curExtPct >= pyrCeilExt)
          return false;
-      if(f.ext1618 > 0.0)
+      if(roomTgtPx > 0.0)
         {
-         bool past161 = isBuy ? (currentPx >= f.ext1618 - 0.15 * atrVal)
-                              : (currentPx <= f.ext1618 + 0.15 * atrVal);
-         if(past161) return false;
+         bool pastTgt = isBuy ? (currentPx >= roomTgtPx - 0.15 * atrVal)
+                              : (currentPx <= roomTgtPx + 0.15 * atrVal);
+         if(pastTgt) return false;
         }
 
       double esgn    = isBuy ? 1.0 : -1.0;
@@ -463,9 +468,9 @@ public:
             if(lv <= 0.0) continue;
             bool farEnough = isBuy ? (lv >= oldestOpenPx + minStep1) : (lv <= oldestOpenPx - minStep1);
             if(!farEnough) continue;
-            if(f.ext1618 > 0.0)
+            if(roomTgtPx > 0.0)
               {
-               double rm = isBuy ? (f.ext1618 - lv) : (lv - f.ext1618);
+               double rm = isBuy ? (roomTgtPx - lv) : (lv - roomTgtPx);
                if(rm < minRoom) continue;
               }
             target1    = lv;
@@ -478,10 +483,10 @@ public:
                         : (totalAdv >= 0.40 * atrVal);
          if(hitAdd1)
            {
-            if(f.ext1618 > 0.0)
+            if(roomTgtPx > 0.0)
               {
-               double room161 = isBuy ? (f.ext1618 - currentPx) : (currentPx - f.ext1618);
-               if(room161 < minRoom) return false;
+               double roomTgt = isBuy ? (roomTgtPx - currentPx) : (currentPx - roomTgtPx);
+               if(roomTgt < minRoom) return false;
               }
             outSlot       = 1;
             outInternalSl = 0.0;
@@ -520,9 +525,9 @@ public:
             if(lv <= 0.0) continue;
             bool farEnough = isBuy ? (lv >= add1EntryPx + minStep2) : (lv <= add1EntryPx - minStep2);
             if(!farEnough) continue;
-            if(f.ext1618 > 0.0)
+            if(roomTgtPx > 0.0)
               {
-               double rm = isBuy ? (f.ext1618 - lv) : (lv - f.ext1618);
+               double rm = isBuy ? (roomTgtPx - lv) : (lv - roomTgtPx);
                if(rm < minRoom) continue;
               }
             target2    = lv;
@@ -535,10 +540,10 @@ public:
                         : (totalAdv >= 0.75 * atrVal);
          if(hitAdd2)
            {
-            if(f.ext1618 > 0.0)
+            if(roomTgtPx > 0.0)
               {
-               double room161 = isBuy ? (f.ext1618 - currentPx) : (currentPx - f.ext1618);
-               if(room161 < minRoom) return false;
+               double roomTgt = isBuy ? (roomTgtPx - currentPx) : (currentPx - roomTgtPx);
+               if(roomTgt < minRoom) return false;
               }
             outSlot       = 2;
             outInternalSl = useInternalSl ? add1EntryPx : 0.0;
