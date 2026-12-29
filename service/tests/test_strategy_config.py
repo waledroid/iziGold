@@ -599,3 +599,73 @@ def test_trade_manager_probe_lot_floor_is_0_03():
     tm_src = (Path(__file__).resolve().parents[2] / "mt5" / "Include" / "iziWave" / "TradeManager.mqh").read_text(encoding="utf-8")
     assert "double minBaseFloor = (balanceNow >= 200.0) ? 0.03 : ((balanceNow > 100.0) ? 0.02 : 0.01);" in tm_src
     assert "minBaseFloor = ClampToVolume(minBaseFloor * effLotScale);" not in tm_src
+
+
+def test_post_be_pyramid_guard_local_chop_and_m15_wait_protection():
+    """Regression guard for the live-session fixes:
+    1. PyramidManager::EvaluateAdds blocks once beLocked == true, enforces persisted
+       PyramidLockedKey (stretch/chop probes), and caps Add #1 chase <= 1.25 ATR.
+    2. Kaufman 16-bar close-to-close ER + ADX < 20 local chop filter in WaveInfoModule &
+       DecisionManager (Stage 3 LOCAL_CHOP WAITING_BREAK + per-market Stage 4.2 gate:
+       BTC ADX < 20 / Gold ADX < 16).
+    3. M15 S/R wall exit adds 0.55 ATR profit-protection hard rejection cap during the 2-bar wait
+       and aligns alreadyPastFar with 0.30 ATR + sameBrokenWall anti-flap guard.
+    4. TradeManager::DetectExternalCloseTransition prevents OpenCount 1->0 cooldown bypass before
+       OnTradeTransaction, and stretch-deferred Stage 4.2 requires Fib Golden Pocket rejection."""
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    ea_src = EA_PATH.read_text(encoding="utf-8")
+    tm_src = (inc / "TradeManager.mqh").read_text(encoding="utf-8")
+    pyr_mgr = (inc / "Modules" / "PyramidManager.mqh").read_text(encoding="utf-8")
+    wave_types = (inc / "Core" / "WaveTypes.mqh").read_text(encoding="utf-8")
+    wave_info = (inc / "Core" / "WaveInfoModule.mqh").read_text(encoding="utf-8")
+    dec_mgr = (inc / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    exit_ride = (inc / "Modules" / "ExitRideModule.mqh").read_text(encoding="utf-8")
+    exit_mgr = (inc / "Modules" / "ExitManager.mqh").read_text(encoding="utf-8")
+
+    # 1. Post-BE pyramid guard + persisted PyramidLockedKey + Add #1 max chase cap
+    assert "bool beLocked = (GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) >= 0.5);" in pyr_mgr
+    assert 'LogPyrSkip("BE already locked — no late pyramid", totalAdv, atrVal, "be_locked");' in pyr_mgr
+    assert "if(m_trades.IsPyramidLocked())" in pyr_mgr
+    assert '"pyr_locked"' in pyr_mgr
+    assert "if(!add1Fired && totalAdv > 1.25 * atrVal)" in pyr_mgr
+    assert '"add1_chase"' in pyr_mgr
+    assert "string PyramidLockedKey()" in tm_src
+    assert "void   SetPyramidLocked(bool locked)" in tm_src
+    assert "m_trades.SetPyramidLocked(!outAllowPyr);" in dec_mgr
+    assert "bool lockPyrOnStretch = (stretchProbe && (!isBtcFlip || flipExt >= 1.00));" in dec_mgr
+
+    # 2. Local 16-bar Kaufman ER + ADX chop filter (Stage 3 box defer + per-market Stage 4.2 gate)
+    assert "double             localChopRatio;" in wave_types
+    assert "bool               localChopActive;" in wave_types
+    assert "double             localChopBoxHigh;" in wave_types
+    assert "double             localChopBoxLow;" in wave_types
+    assert "m_localChopBars(16)" in wave_info
+    assert "m_localChopEffThresh(0.25)" in wave_info
+    assert "m_localChopAdxMax(20.0)" in wave_info
+    assert "void ScanLocalChopWindow(ENUM_TIMEFRAMES tf)" in wave_info
+    assert "sumPath += MathAbs(cl[i] - cl[i - 1]);" in wave_info
+    assert "ScanLocalChopWindow(tf);" in wave_info
+    assert "m_state.localChopActive = (m_state.localChopRatio < m_localChopEffThresh &&" in wave_info
+    assert "m_state.priorChopProbe || m_state.localChopActive" in wave_info
+    assert "LocalChopPullbackAdxMax(bool isBtc) const { return isBtc ? m_localChopAdxMax : 16.0; }" in wave_info
+    assert "IsLocalChopPullbackBlocked(bool isBtc)" in wave_info
+    assert "if(w.localChopActive)" in dec_mgr
+    assert 'm_waitReason     = "LOCAL_CHOP";' in dec_mgr
+    assert "if(m_waveInfo.IsLocalChopPullbackBlocked(isBtc))" in dec_mgr
+    assert "m_waveInfo.IsPriorChopProbe() || m_waveInfo.IsLocalChop()" in dec_mgr
+
+    # 3. M15 S/R wall wait hard-rejection profit-protection cap + 0.30 ATR alreadyPastFar & anti-flap
+    assert "double m15HardRejectAtr;" in exit_ride
+    assert "m15Cfg.m15HardRejectAtr  = 0.55;" in exit_mgr
+    assert "M15 S/R wall hard rejection during wait" in exit_ride
+    assert "currentPx >= farEdge + 0.30 * atr_value" in exit_ride
+    assert "currentPx <= farEdge - 0.30 * atr_value" in exit_ride
+    assert "bool sameBrokenWall" in exit_ride
+    assert "bool shouldArm = (!alreadyPastFar && !sameBrokenWall);" in exit_ride
+
+    # 4. External close 1->0 race guard + stretch-deferred Golden-Pocket-only Stage 4.2
+    assert "bool DetectExternalCloseTransition()" in tm_src
+    assert "if(g_isTradingChart && g_trades.DetectExternalCloseTransition())" in ea_src
+    assert "GlobalVariableSet(g_trades.PyramidLockedKeyPub(), 0.0);" in ea_src
+    assert "bool requireGoldenOnly = (isStretchDeferredWave && m_fibEngine != NULL &&" in dec_mgr
+    assert "if(!requireGoldenOnly)" in dec_mgr

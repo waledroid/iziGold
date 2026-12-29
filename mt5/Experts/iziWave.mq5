@@ -779,6 +779,8 @@ void OnTick()
    if(bar == 0 || bar == g_lastBar || !g_startupSynced)
      {
       ulong tickMs = GetTickCount64();
+      if(g_isTradingChart && g_trades.DetectExternalCloseTransition())
+         return;
       if(g_isTradingChart && g_trades.OpenCount() > 0 && active != NULL)
         {
          if(g_visuals.GateBlocked()) g_visuals.SetGateStatus("", false);
@@ -1103,6 +1105,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
      {
       g_trades.RecordExitTime();
       GlobalVariableSet(g_trades.BreakevenLockedKeyPub(), 0.0);
+      GlobalVariableSet(g_trades.PyramidLockedKeyPub(), 0.0);
       GlobalVariableSet(g_trades.FibExtArmedKeyPub(), 0.0);
       GlobalVariableSet(g_trades.FibExtPeakKeyPub(), 0.0);
       GlobalVariableSet(g_trades.BoosterTicketKeyPub(), 0.0);
@@ -1277,8 +1280,10 @@ void ProcessBar(bool isColdStart = false)
            }
         }
 
-      // Stage 4 continuous entries when flat
-      if(g_trades.OpenCount() == 0 && preGatesOk && active != NULL && g_entryPipeline.m_stage4.IsEnabled())
+      // Stage 4 continuous entries when flat (guard against same-tick external SL/BE close race)
+      if(g_trades.DetectExternalCloseTransition())
+        {}
+      else if(g_trades.OpenCount() == 0 && preGatesOk && active != NULL && g_entryPipeline.m_stage4.IsEnabled())
          CheckContinuousEntry();
      }
    else if(g_execMode == EXEC_MANUAL && g_trades.OpenCount() > 0 && atrVal > 0)

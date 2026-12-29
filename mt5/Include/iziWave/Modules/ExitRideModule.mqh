@@ -43,6 +43,7 @@ struct SSrWallWatchCfg
    string fibConfTag;
    // Completed-bar M15 stall confirmation (0 = legacy instant wiggle exit; 2 = wait 2 closed M15 bars, NO BE now)
    int    m15StallBars;
+   double m15HardRejectAtr; // Profit-protection hard rejection cap during M15 wait (exit if retrace >= 0.55 ATR off peakPx)
    string armBarKey;
    string stallBarsKey;
    string evalBarKey;
@@ -75,6 +76,7 @@ struct SSrWallWatchCfg
       minFibRetrace     = 0.0;
       fibConfTag        = "";
       m15StallBars      = 0;
+      m15HardRejectAtr  = 0.55;
       armBarKey         = "";
       stallBarsKey      = "";
       evalBarKey        = "";
@@ -144,13 +146,18 @@ public:
       // Step A: Arm watcher when price enters within 0.30 ATR of an opposing wall
       if(srVerdict == 0 && armedCode < 0.5)
         {
-         bool shouldArm = true;
+         // Align alreadyPastFar with the 0.30 ATR breakout disarm threshold AND remember the last broken wall's farEdge
+         // so price oscillating around a cleared wall can never flap ARMED/DISARMED on consecutive ticks.
+         bool alreadyPastFar = (farEdge > 0.0) &&
+                               (isBuy ? (currentPx >= farEdge + 0.30 * atr_value)
+                                      : (currentPx <= farEdge - 0.30 * atr_value));
+         double lastBrokenFar = (cfg.farKey != "") ? GlobalVariableGet(cfg.farKey) : 0.0;
+         bool sameBrokenWall  = (lastBrokenFar > 0.0 && farEdge > 0.0 &&
+                                 MathAbs(farEdge - lastBrokenFar) <= 0.05 * atr_value);
+         bool shouldArm = (!alreadyPastFar && !sameBrokenWall);
          bool waveArmedOk = false;
-         if(cfg.isM15Mode)
+         if(shouldArm && cfg.isM15Mode)
            {
-            bool alreadyPastFar = (farEdge > 0.0) &&
-                                  (isBuy ? (currentPx > farEdge + 0.15 * atr_value)
-                                         : (currentPx < farEdge - 0.15 * atr_value));
             double zoneTrigger    = isBuy ? (wallEdge - 0.30 * atr_value) : (wallEdge + 0.30 * atr_value);
             double distBeforeZone = isBuy ? (zoneTrigger - oldestOpenPx)  : (oldestOpenPx - zoneTrigger);
             bool   entryArmedOk   = (!alreadyPastFar &&
@@ -226,9 +233,33 @@ public:
 
       // Step C0 (M15 Completed-Bar Stall Mode, NO BE now):
       // Wait N completed M15 candles after arming bar. If any bar closes past the arming-bar peak -> breakout, disarm & ride.
+      // Profit-protection hard rejection cap: if price sharply rejects >= 0.55 ATR off peakPx during the wait while in profit,
+      // exit immediately instead of letting a strong winner round-trip to BE.
       // If all N bars fail to break the peak -> wall genuinely held, exit cleanly (even if slightly red to avoid full SL).
       if(cfg.isM15Mode && cfg.m15StallBars > 0 && cfg.armBarKey != "" && cfg.stallBarsKey != "" && cfg.evalBarKey != "" && cfg.wallPxKey != "")
         {
+         double hardRejAtr = (cfg.m15HardRejectAtr > 0.0) ? cfg.m15HardRejectAtr : 0.55;
+         if(peakPx > 0.0 && basketProfit > 0.0)
+           {
+            double waitRetrace = isBuy ? (peakPx - currentPx) : (currentPx - peakPx);
+            if(waitRetrace >= hardRejAtr * atr_value)
+              {
+               GlobalVariableSet(cfg.armedKey, 0.0);
+               ClearM15StallState(cfg);
+               if(!cfg.addsOnly)
+                 {
+                  GlobalVariableSet(cfg.srExitPriceKey, peakPx);
+                  GlobalVariableSet(cfg.srReentryArmedKey, 1.0);
+                  GlobalVariableSet(cfg.srReentryDirKey, (double)pdir);
+                 }
+               outExitReason = StringFormat("M15 S/R wall hard rejection during wait (retraced %.2f >= %.2f ATR off peak %.2f, entry +%.2f ATR)",
+                                            waitRetrace / atr_value, hardRejAtr, peakPx, totalAdv / atr_value);
+               PrintFormat("TradeManager: [ExitRide] 🛑 %s — closing basket | Re-entry armed above peak %.2f",
+                           outExitReason, peakPx);
+               return true;
+              }
+           }
+
          datetime curBar   = iTime(_Symbol, _Period, 0);
          datetime bar1Time = iTime(_Symbol, _Period, 1);
          datetime armBar   = (datetime)(long)GlobalVariableGet(cfg.armBarKey);

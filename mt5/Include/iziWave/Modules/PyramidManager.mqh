@@ -144,6 +144,27 @@ public:
       bool add2Fired = (GlobalVariableGet(m_trades.Add2FiredKeyPub()) >= 0.5);
       if(add1Fired && (!m_plAllowAdd2 || add2Fired)) return;
 
+      // Never pile pyramid adds onto a runner that has already locked Breakeven
+      // (post-BE momentum additions belong exclusively to EvaluateRunnerBooster with its own tight SL).
+      bool beLocked = (GlobalVariableGet(m_trades.BreakevenLockedKeyPub()) >= 0.5);
+      if(beLocked)
+        {
+         LogPyrSkip("BE already locked — no late pyramid", totalAdv, atrVal, "be_locked");
+         return;
+        }
+      // Enforce persisted pyramids=LOCKED from DecisionManager (e.g., ext >= 100% stretch probes / chop probes)
+      if(m_trades.IsPyramidLocked())
+        {
+         LogPyrSkip("pyramids locked on probe/chop entry", totalAdv, atrVal, "pyr_locked");
+         return;
+        }
+      // Belt-and-suspenders cap on Add #1 chase so late adds can never fire at +1.8+ ATR even if BE lock is off
+      if(!add1Fired && totalAdv > 1.25 * atrVal)
+        {
+         LogPyrSkip(StringFormat("Add #1 max chase (+%.2f > 1.25 ATR)", totalAdv / atrVal), totalAdv, atrVal, "add1_chase");
+         return;
+        }
+
       // Option 1 (Hybrid-Runner Fib Pyramids):
       // - In Fib pyramid mode: do NOT hard-block Add #1 on prior-3-wave chop (chop3 < 0.25) or
       //   wave travel >= 3.50 ATR (EXHAUSTED); real guards are ADX >= 20, Fib < 127.2%, EMA50, and internal SL.

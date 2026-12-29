@@ -19,6 +19,9 @@ private:
    double      m_maxWaveMaeAtr;      // Bar-scanned MAE invalidation threshold (1.75 Gold / 2.00 BTC)
    double      m_chopProbeThresh;    // Prior-3-waves chopRatio < 0.25 -> chop probe regime
    double      m_btcDeadChopThresh;  // BTC prior-3-waves chopRatio < 0.08 -> dead chop box (0.08-0.15 enters 0.65x probe)
+   int         m_localChopBars;      // Local bar-window length for efficiency ratio (default 16 M15 bars = 4h)
+   double      m_localChopEffThresh; // Local efficiency |C1 - C16| / sum(ranges) < 0.25 -> local chop
+   double      m_localChopAdxMax;    // Local chop ADX ceiling (< 20.0)
    long        m_lastHistWaveId;     // Cache key: waveId for prior-wave history replay
    datetime    m_lastScanBar;        // Cache key: latest closed bar scanned
    bool        m_htEmaGateEnabled;   // Parked: set true to restore EMA50 + 4-bar gated HalfTrend wave history
@@ -434,13 +437,43 @@ private:
       if(lEmaH != INVALID_HANDLE) IndicatorRelease(lEmaH);
      }
 
+   // Local bar-window Kaufman close-to-close efficiency ratio over the last N closed bars:
+   //   ER = |C[1] - C[N]| / sum(|C[i] - C[i+1]|)
+   // Uses close-to-close path (unaffected by wick inflation or stale trends 2-3 waves ago)
+   // while tracking the local N-bar [low, high] breakout box.
+   void ScanLocalChopWindow(ENUM_TIMEFRAMES tf)
+     {
+      m_state.localChopRatio   = 1.0;
+      m_state.localChopBoxHigh = 0.0;
+      m_state.localChopBoxLow  = 0.0;
+      int n = m_localChopBars;
+      if(n < 4) return;
+      double cl[], hi[], lo[];
+      if(CopyClose(_Symbol, tf, 1, n, cl) != n) return;
+      if(CopyHigh(_Symbol, tf, 1, n, hi)  != n) return;
+      if(CopyLow(_Symbol, tf, 1, n, lo)   != n) return;
+      double sumPath = 0.0;
+      double boxHi = hi[0], boxLo = lo[0];
+      for(int i = 0; i < n; i++)
+        {
+         if(i > 0) sumPath += MathAbs(cl[i] - cl[i - 1]);
+         if(hi[i] > boxHi) boxHi = hi[i];
+         if(lo[i] < boxLo) boxLo = lo[i];
+        }
+      if(sumPath > 0.0)
+         m_state.localChopRatio = MathAbs(cl[n - 1] - cl[0]) / sumPath;
+      m_state.localChopBoxHigh = boxHi;
+      m_state.localChopBoxLow  = boxLo;
+     }
+
    ENUM_WAVE_CATEGORY ClassifyCategory() const
      {
       if(m_state.waveId <= 0 || m_state.dir == SIGNAL_NONE)
          return WAVE_CAT_UNKNOWN;
       if(m_state.wavePeakTravelAtr >= 3.50 || (m_state.barsAlive >= 12 && m_state.pullbackAtr >= 0.80))
          return WAVE_CAT_EXHAUSTED;
-      if(m_state.priorChopProbe || (m_state.adxVal > 0.0 && m_state.adxVal < 18.0 && m_state.wavePeakTravelAtr < 1.25))
+      if(m_state.priorChopProbe || m_state.localChopActive ||
+         (m_state.adxVal > 0.0 && m_state.adxVal < 18.0 && m_state.wavePeakTravelAtr < 1.25))
          return WAVE_CAT_CHOP;
       if(m_state.barsAlive <= 5 && m_state.wavePeakTravelAtr >= 1.50)
          return WAVE_CAT_IMPULSE;
@@ -503,6 +536,9 @@ public:
         m_maxWaveMaeAtr(1.75),
         m_chopProbeThresh(0.25),
         m_btcDeadChopThresh(0.08),
+        m_localChopBars(16),
+        m_localChopEffThresh(0.25),
+        m_localChopAdxMax(20.0),
         m_lastHistWaveId(0),
         m_lastScanBar(0),
         m_htEmaGateEnabled(false)
@@ -517,9 +553,12 @@ public:
       m_bus               = bus;
       m_h4RoomAtr         = (h4RoomAtr > 0.0) ? h4RoomAtr : 0.30;
       m_maxWaveMaeAtr     = DefaultWaveMaeCap();
-      m_chopProbeThresh   = 0.25;
-      m_btcDeadChopThresh = 0.08;
-      m_lastHistWaveId    = 0;
+      m_chopProbeThresh    = 0.25;
+      m_btcDeadChopThresh  = 0.08;
+      m_localChopBars      = 16;
+      m_localChopEffThresh = 0.25;
+      m_localChopAdxMax    = 20.0;
+      m_lastHistWaveId     = 0;
       m_lastScanBar       = 0;
       m_historyCount      = 0;
       m_state.Reset();
@@ -544,6 +583,21 @@ public:
    double             PriorChopBoxLow() const    { return m_state.priorChopBoxLow; }
    bool               IsMaeInvalidated() const   { return m_state.maeInvalidated; }
    double             PriorChopRatio() const     { return m_state.priorChopRatio; }
+   double             LocalChopRatio() const     { return m_state.localChopRatio; }
+   bool               IsLocalChop() const        { return m_state.localChopActive; }
+   double             LocalChopBoxHigh() const   { return m_state.localChopBoxHigh; }
+   double             LocalChopBoxLow() const    { return m_state.localChopBoxLow; }
+   double             LocalChopEffThresh() const { return m_localChopEffThresh; }
+   double             LocalChopAdxMax() const    { return m_localChopAdxMax; }
+   // Per-market Stage 4.2 local-chop pullback ceiling: BTC blocks all local chop (ADX < 20),
+   // while Gold preserves healthy quiet pullbacks (ADX 16-20) and blocks severe dead chop (ADX < 16).
+   double             LocalChopPullbackAdxMax(bool isBtc) const { return isBtc ? m_localChopAdxMax : 16.0; }
+   bool               IsLocalChopPullbackBlocked(bool isBtc) const
+     {
+      return (m_state.localChopActive &&
+              m_state.adxVal > 0.0 &&
+              m_state.adxVal < LocalChopPullbackAdxMax(isBtc));
+     }
    double             MaxWaveMaeAtr() const      { return m_maxWaveMaeAtr; }
    double             ChopProbeThresh() const    { return m_chopProbeThresh; }
    double             BtcDeadChopThresh() const  { return m_btcDeadChopThresh; }
@@ -699,6 +753,7 @@ public:
         {
          m_lastScanBar = bar1Time;
          ScanCurrentWaveBars(tf, wid, dir, m_state.originPrice, effAtr);
+         ScanLocalChopWindow(tf);
          ScanPriorWavesHistory(tf, active.HtAmplitude(), wid, dir, effAtr);
         }
 
@@ -734,6 +789,8 @@ public:
       m_state.ema200Val     = ema200;
       m_state.rsiVal        = rsi;
       m_state.adxVal        = adxVal;
+      m_state.localChopActive = (m_state.localChopRatio < m_localChopEffThresh &&
+                                 m_state.adxVal > 0.0 && m_state.adxVal < m_localChopAdxMax);
       m_state.ema55Aligned  = (ema55 <= 0.0) || ((dir == SIGNAL_BUY) ? (c1 > ema55) : (c1 < ema55));
       m_state.ema21Side     = (ema21 <= 0.0) || ((dir == SIGNAL_BUY) ? (c1 > ema21) : (c1 < ema21));
       m_state.dirBar        = (dir == SIGNAL_BUY) ? (c1 > o1) : (c1 < o1);

@@ -26,6 +26,7 @@ private:
    int               m_maxPos;
    double            m_addTriggerAtr, m_firstAddTriggerAtr, m_targetPct, m_stopAtrMult;
    double            m_trailLockPct, m_trailActivateR;
+   int               m_prevOpenCount;
    double            m_lastEntryPrice;
    double            m_ratios[3];
    bool              m_useFixedLot;
@@ -54,6 +55,7 @@ private:
    string InitialRKey()          { return "XAU_INITIAL_R_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string LastEntryPriceKey()    { return "XAU_LAST_ENTRY_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string BreakevenLockedKey()   { return "XAU_BE_LOCKED_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
+   string PyramidLockedKey()     { return "XAU_PYR_LOCKED_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string LastStoppedWaveKey()   { return "XAU_STOPPED_WAVE_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string LastSlTimeKey()        { return "XAU_LAST_SL_TIME_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
    string LastExitTimeKey()      { return "XAU_LAST_EXIT_TIME_" + (string)AccountInfoInteger(ACCOUNT_LOGIN) + "_" + _Symbol; }
@@ -218,6 +220,7 @@ public:
       m_bus = NULL;
       m_addsAllowed = true;
       m_lastEntryPrice = 0.0;
+      m_prevOpenCount = CountOwn();
       m_trade.SetExpertMagicNumber(magic);
       ConfigureBrokerFillingMode();
       m_ratios[0] = 1.0; m_ratios[1] = 0.7; m_ratios[2] = 0.4;
@@ -312,6 +315,30 @@ public:
    string RetraceBarKeyPub()        { return RetraceBarKey(); }
    string LastEntryPriceKeyPub()    { return LastEntryPriceKey(); }
    string BreakevenLockedKeyPub()   { return BreakevenLockedKey(); }
+   string PyramidLockedKeyPub()     { return PyramidLockedKey(); }
+   void   SetPyramidLocked(bool locked) { GlobalVariableSet(PyramidLockedKey(), locked ? 1.0 : 0.0); }
+   bool   IsPyramidLocked()         { return (GlobalVariableGet(PyramidLockedKey()) >= 0.5); }
+
+   // Detects broker SL/BE/TP closes on a tick BEFORE OnTradeTransaction fires:
+   // stamps LastExitTime() immediately and clears stale BE/pyramid-lock GVs so
+   // CheckContinuousEntry() cannot bypass cooldown or re-enter on the exit tick.
+   bool DetectExternalCloseTransition()
+     {
+      int cur = CountOwn();
+      bool justClosed = (m_prevOpenCount > 0 && cur == 0);
+      m_prevOpenCount = cur;
+      if(justClosed)
+        {
+         RecordExitTime();
+         GlobalVariableSet(BreakevenLockedKey(), 0.0);
+         GlobalVariableSet(PyramidLockedKey(), 0.0);
+         GlobalVariableSet(FibExtArmedKey(), 0.0);
+         GlobalVariableSet(FibExtPeakKey(), 0.0);
+         GlobalVariableSet(BoosterTicketKey(), 0.0);
+         return true;
+        }
+      return false;
+     }
    string BankerHarvestedKeyPub()   { return BankerHarvestedKey(); }
    string RatchetStepKeyPub()       { return RatchetStepKey(); }
    string Add1TicketKeyPub()        { return Add1TicketKey(); }
@@ -618,6 +645,8 @@ public:
          GlobalVariableSet(PeakAdvanceKey(), 0);
          GlobalVariableSet(LastEntryPriceKey(), 0);
          GlobalVariableSet(BreakevenLockedKey(), 0);
+         GlobalVariableSet(PyramidLockedKey(), 0);
+         m_prevOpenCount = 0;
          GlobalVariableSet(Add1TicketKey(), 0);
          GlobalVariableSet(Add1EntryKey(), 0);
          GlobalVariableSet(Add1FiredKey(), 0);
@@ -881,6 +910,8 @@ public:
          GlobalVariableSet(RatchetStepKey(), 0);
          GlobalVariableSet(PartialTakenKey(), 0);
          GlobalVariableSet(BreakevenLockedKey(), 0);
+         GlobalVariableSet(PyramidLockedKey(), 0);
+         m_prevOpenCount = CountOwn();
          GlobalVariableSet(Add1TicketKey(), 0);
          GlobalVariableSet(Add1EntryKey(), 0);
          GlobalVariableSet(Add1FiredKey(), 0);

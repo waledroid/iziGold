@@ -238,6 +238,7 @@ public:
          m15Cfg.peakKey           = m_trades.SrM15WatcherPeakKeyPub();
          m15Cfg.farKey            = m_trades.SrM15WatcherFarKeyPub();
          m15Cfg.m15StallBars      = 2; // Wait 2 completed M15 bars (NO BE now) before exiting on a stalled M15 wall
+         m15Cfg.m15HardRejectAtr  = 0.55; // Profit-protection cap during 2-bar wait (exit immediately on >=0.55 ATR rejection off peakPx)
          m15Cfg.armBarKey         = m_trades.SrM15WatcherArmBarKeyPub();
          m15Cfg.stallBarsKey      = m_trades.SrM15WatcherStallKeyPub();
          m15Cfg.evalBarKey        = m_trades.SrM15WatcherEvalBarKeyPub();

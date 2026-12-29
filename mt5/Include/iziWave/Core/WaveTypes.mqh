@@ -143,6 +143,10 @@ struct SWaveState
    bool               priorChopDead;    // BTC only: priorWaveCount >= 3 && priorChopRatio < 0.15 -> defer into WAITING_BREAK on 3-wave box
    double             priorChopBoxHigh; // highest high across the last 3 completed waves
    double             priorChopBoxLow;  // lowest low across the last 3 completed waves
+   double             localChopRatio;   // local bar-window efficiency |C[1] - C[N]| / sum(ranges) over last 16 closed bars
+   bool               localChopActive;  // localChopRatio < 0.25 && adxVal < 20.0 -> local sideways chop gate
+   double             localChopBoxHigh; // highest high across the local 16-bar window
+   double             localChopBoxLow;  // lowest low across the local 16-bar window
 
    // 6b. Pure-Facts Fibonacci Anchors (derived from swingStartPrice -> peakPrice & m_history[0])
    double             fibRet382;             // 38.2% pullback level of current wave
@@ -217,6 +221,10 @@ struct SWaveState
       priorChopDead      = false;
       priorChopBoxHigh   = 0.0;
       priorChopBoxLow    = 0.0;
+      localChopRatio     = 1.0;
+      localChopActive    = false;
+      localChopBoxHigh   = 0.0;
+      localChopBoxLow    = 0.0;
       fibRet382          = 0.0;
       fibRet500          = 0.0;
       fibRet618          = 0.0;

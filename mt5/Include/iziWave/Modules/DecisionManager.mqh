@@ -172,7 +172,7 @@ private:
       if(vpHardBlock)
          return false;
 
-      bool chopProbe = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
+      bool chopProbe = (m_waveInfo != NULL && (m_waveInfo.IsPriorChopProbe() || m_waveInfo.IsLocalChop()));
       outEffVpE   = chopProbe ? VP_ENERGY_LOW : vpE;
       outAllowPyr = chopProbe ? false : vpAllowPyr;
       outScale    = (chopProbe || extraProbe) ? MathMin(vpScale, 0.65) : vpScale;
@@ -415,6 +415,34 @@ public:
          outWhy = StringFormat("wave MAE invalidated (%.2f ATR >= %.2f ATR)",
                                w.waveMaeAtr, m_waveInfo.MaxWaveMaeAtr());
          return false;
+        }
+      if(w.localChopActive)
+        {
+         double breakLvl = (sig == SIGNAL_BUY) ? w.localChopBoxHigh : w.localChopBoxLow;
+         bool alreadyBroke = (breakLvl > 0.0) &&
+                             ((sig == SIGNAL_BUY) ? (entryPx > breakLvl) : (entryPx < breakLvl));
+         if(!alreadyBroke)
+           {
+            if(breakLvl <= 0.0)
+              {
+               double buf = (atrVal > 0.0) ? (0.30 * atrVal) : (10.0 * _Point);
+               breakLvl = (sig == SIGNAL_BUY) ? (entryPx + buf) : (entryPx - buf);
+              }
+            m_waitWaveId     = w.waveId;
+            m_waitingBreak   = true;
+            m_waitBreakLevel = breakLvl;
+            m_waitReason     = "LOCAL_CHOP";
+            PersistWait();
+            if(m_waveMut != NULL)
+               m_waveMut.SyncWaitOverlay(m_waitingBreak, m_waitBreakLevel, m_waitReason);
+            outWhy = StringFormat("Local 16-bar chop box (ER16=%.2f < %.2f, ADX=%.1f < %.0f) — WAITING_BREAK %s %.2f",
+                                  w.localChopRatio, m_waveInfo.LocalChopEffThresh(),
+                                  w.adxVal, m_waveInfo.LocalChopAdxMax(),
+                                  (sig == SIGNAL_BUY ? ">" : "<"), breakLvl);
+            if(m_bus != NULL)
+               m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, breakLvl, "LOCAL_CHOP", outWhy);
+            return false;
+           }
         }
       if(w.priorChopDead)
         {
@@ -670,6 +698,13 @@ public:
          return false;
         }
       bool isBtc = (StringFind(_Symbol, "BTC") >= 0);
+      if(m_waveInfo.IsLocalChopPullbackBlocked(isBtc))
+        {
+         outWhy = StringFormat("local chop gate (ER16=%.2f < %.2f, ADX=%.1f < %.0f)",
+                               w.localChopRatio, m_waveInfo.LocalChopEffThresh(),
+                               w.adxVal, m_waveInfo.LocalChopPullbackAdxMax(isBtc));
+         return false;
+        }
       bool fibGoldenMode = (m_pipeline != NULL && m_fibEngine != NULL && m_pipeline.m_stage8.UsePullbackGolden());
       bool isStretchDeferred = (m_stretchDeferWaveId > 0 && w.waveId == m_stretchDeferWaveId);
       // Exempt a stretch/climax-deferred wave (no entry taken yet) so its promised
@@ -779,6 +814,7 @@ public:
          return false;
 
       m_trades.SetActiveWave(active.WaveId());
+      m_trades.SetPyramidLocked(!outAllowPyr);
       if(m_bus != NULL)
          m_bus.EmitSimple(EVT_DECISION_ENTER, m_id, sig, active.WaveId(), entryPx, outEffScale, busTag, entryReason);
       return true;
@@ -819,10 +855,13 @@ public:
         }
 
       bool srWallProbe = (enforceH4 && active.LastSrAgree() == 0);
+      bool isBtcFlip   = (StringFind(_Symbol, "BTC") >= 0);
+      double flipExt   = (m_fibEngine != NULL && m_fibEngine.State().valid) ? m_fibEngine.State().curExtPct : 1.0;
+      bool lockPyrOnStretch = (stretchProbe && (!isBtcFlip || flipExt >= 1.00));
       string reason = stretchProbe ? (ctx.entryReason + " [fib stretch probe]") : ctx.entryReason;
       double effScale = 1.0; ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH; bool effAllowPyr = true; string vpWhy = "";
       if(!ExecuteManagedEntry(active, flipSig, px, ctx.stopPrice, atrVal,
-                              false, (srWallProbe || stretchProbe), stretchProbe,
+                              false, (srWallProbe || stretchProbe), lockPyrOnStretch,
                               ctx.useFixedLots, fixedLots, entryMode,
                               active.RiskRatioMultiplier(), ctx.lotsOverride,
                               reason, "INCEPTION", "",
@@ -842,12 +881,13 @@ public:
          return false;
         }
 
-      bool chopProbe = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
+      bool chopProbe = (m_waveInfo != NULL && (m_waveInfo.IsPriorChopProbe() || m_waveInfo.IsLocalChop()));
       double chop3   = (m_waveInfo != NULL) ? m_waveInfo.PriorChopRatio() : 1.0;
+      double er16    = (m_waveInfo != NULL) ? m_waveInfo.LocalChopRatio() : 1.0;
       string summary = (m_waveInfo != NULL) ? m_waveInfo.SummaryLine() : "";
-      PrintFormat("iziWave: ⚡ [DecisionManager INCEPTION] Primary %s opened (VP %s, chop3=%.2f%s, scale=%.2fx, pyramids=%s, %s) | %s",
+      PrintFormat("iziWave: ⚡ [DecisionManager INCEPTION] Primary %s opened (VP %s, chop3=%.2f, er16=%.2f%s, scale=%.2fx, pyramids=%s, %s) | %s",
                   SignalToString(flipSig), CStage7VolumeProfile::EnergyToString(effVpE),
-                  chop3, chopProbe ? " [PROBE]" : "",
+                  chop3, er16, chopProbe ? " [PROBE]" : "",
                   effScale, effAllowPyr ? "ON" : "LOCKED", vpWhy, summary);
       return true;
      }
@@ -961,7 +1001,12 @@ public:
       bool isFibGoldenProbe = false;
       if(allowPullback)
         {
-         trendSig = m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit);
+         // Stretch-deferred waves already skipped an extended flip: require a genuine Fib Golden Pocket
+         // rejection trigger (when Stage 8 Fib Golden is ON) instead of a bare EMA21 tap near range highs.
+         bool requireGoldenOnly = (isStretchDeferredWave && m_fibEngine != NULL &&
+                                   m_pipeline.m_stage8.UsePullbackGolden() && m_fibEngine.State().valid);
+         if(!requireGoldenOnly)
+            trendSig = m_pipeline.m_stage4.m_sameWave.TrySameWave(ctx, effLastExit);
          if(trendSig == SIGNAL_NONE && m_fibEngine != NULL && m_waveInfo != NULL &&
             m_pipeline.m_stage4.m_sameWave.IsEnabled() && m_pipeline.m_stage8.UsePullbackGolden())
            {
@@ -1065,7 +1110,7 @@ public:
      {
       if(!m_enabled || m_pipeline == NULL || m_trades == NULL || active == NULL) return false;
       if(m_trades.OpenCount() > 0 || !m_pipeline.m_stage4.IsEnabled()) return false;
-      bool chopProbe = (m_waveInfo != NULL && m_waveInfo.IsPriorChopProbe());
+      bool chopProbe = (m_waveInfo != NULL && (m_waveInfo.IsPriorChopProbe() || m_waveInfo.IsLocalChop()));
       if(TryWaitingBreakout(ctx, active, atrVal, fixedLots, entryMode, chopProbe))
          return true;
       return TryWaveContinuation(ctx, active, atrVal, fixedLots, entryMode, chopProbe);
