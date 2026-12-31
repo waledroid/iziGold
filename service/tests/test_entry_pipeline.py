@@ -582,9 +582,12 @@ def test_market_aware_fib_sl_and_btc_extension_pullback():
     assert "maxAtr     = isBtc ? 2.40 : 1.85;" in stage8
     assert 'FibSL[%s/%s/%s]=%.2f (%.2f ATR)' in stage8
 
-    # Wider BTC peak-rejection pullback in EvaluateExtensionExit
-    assert "? ((f.ActiveExtensionTargetCluster() >= 2) ? 0.30 : 0.38)" in stage8
-    assert ": ((f.ActiveExtensionTargetCluster() >= 2) ? 0.25 : 0.32);" in stage8
+    # Confluent vs bare Fib peak-rejection pullback + opposing bar-close confirmation in EvaluateExtensionExit
+    assert "bool confluent = (f.ActiveExtensionTargetCluster() >= 2);" in stage8
+    assert "? (confluent ? 0.30 : 0.60)" in stage8
+    assert ": (confluent ? 0.25 : 0.55);" in stage8
+    assert "bool barTouchedTgt = isBuy ? (h1 >= tgtPx - 0.15 * atrVal)" in stage8
+    assert "if(barTouchedTgt && opposingClose && closeRetrace >= closeRejAtr * atrVal)" in stage8
 
 
 def test_fib_next_step_pyramid_ladder_and_breakout_unlock():

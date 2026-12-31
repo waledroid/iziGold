@@ -299,10 +299,14 @@ public:
             if(isBuy && currentPx > peakPx)      { peakPx = currentPx; GlobalVariableSet(fibPeakKey, peakPx); }
             else if(!isBuy && (peakPx <= 0.0 || currentPx < peakPx)) { peakPx = currentPx; GlobalVariableSet(fibPeakKey, peakPx); }
 
-            bool isBtcExt = IsBtcSymbol();
+            bool isBtcExt  = IsBtcSymbol();
+            bool confluent = (f.ActiveExtensionTargetCluster() >= 2);
+            // Confluent targets (cluster >= 2) stay tight intra-bar; bare cluster=*1 targets
+            // require either a deeper intra-bar drop (0.55 Gold / 0.60 BTC) or a completed
+            // opposing M15 candle close that touched the target zone (0.32 Gold / 0.38 BTC).
             double rejAtr = isBtcExt
-                            ? ((f.ActiveExtensionTargetCluster() >= 2) ? 0.30 : 0.38)
-                            : ((f.ActiveExtensionTargetCluster() >= 2) ? 0.25 : 0.32);
+                            ? (confluent ? 0.30 : 0.60)
+                            : (confluent ? 0.25 : 0.55);
             double retrace = isBuy ? (peakPx - currentPx) : (currentPx - peakPx);
             if(retrace >= rejAtr * atrVal)
               {
@@ -311,6 +315,27 @@ public:
                outReason = StringFormat("Fib %s extension rejection: retraced %.2f ATR from peak %.2f",
                                         tgtLabel, retrace / atrVal, peakPx);
                return true;
+              }
+            if(!confluent)
+              {
+               double o1 = iOpen(_Symbol, _Period, 1);
+               double h1 = iHigh(_Symbol, _Period, 1);
+               double l1 = iLow(_Symbol, _Period, 1);
+               double c1 = iClose(_Symbol, _Period, 1);
+               bool barTouchedTgt = isBuy ? (h1 >= tgtPx - 0.15 * atrVal)
+                                          : (l1 <= tgtPx + 0.15 * atrVal);
+               bool opposingClose = (o1 > 0.0 && c1 > 0.0) &&
+                                    (isBuy ? (c1 < o1) : (c1 > o1));
+               double closeRejAtr = isBtcExt ? 0.38 : 0.32;
+               double closeRetrace = isBuy ? (peakPx - c1) : (c1 - peakPx);
+               if(barTouchedTgt && opposingClose && closeRetrace >= closeRejAtr * atrVal)
+                 {
+                  GlobalVariableSet(fibArmedKey, 0.0);
+                  GlobalVariableSet(fibPeakKey, 0.0);
+                  outReason = StringFormat("Fib %s extension rejection (bar close): retraced %.2f ATR from peak %.2f",
+                                           tgtLabel, closeRetrace / atrVal, peakPx);
+                  return true;
+                 }
               }
            }
         }
