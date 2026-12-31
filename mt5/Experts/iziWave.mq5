@@ -1077,18 +1077,22 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 
    ENUM_DEAL_REASON dealReason = (ENUM_DEAL_REASON)HistoryDealGetInteger(trans.deal, DEAL_REASON);
    string reason;
+   bool armBeBreakout = false;
    if(dealReason == DEAL_REASON_SL)
      {
-      bool beLocked = (GlobalVariableGet(g_trades.BreakevenLockedKeyPub()) >= 0.5);
+      bool beLocked = (GlobalVariableGet(g_trades.BreakevenLockedKeyPub()) >= 0.5) ||
+                      g_trades.ConsumeLastExternalCloseWasBe();
       // Only a true structural SL invalidates the wave as BROKEN; a breakeven or
       // profit-trailed stop tap protects capital without killing same-wave re-entry.
       if(beLocked || profit >= 0.0)
         {
          reason = (profit > 0.0) ? "trailed stop-loss (profit)" : "breakeven stop";
+         armBeBreakout = true;
         }
       else
         {
          reason = "stop-loss";
+         g_trades.ClearBreakoutReentry();
          long waveId = (long)GlobalVariableGet(g_trades.WaveIdKey());
          if(waveId > 0) g_trades.RecordStoppedWave(waveId);
         }
@@ -1109,6 +1113,15 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
       GlobalVariableSet(g_trades.FibExtArmedKeyPub(), 0.0);
       GlobalVariableSet(g_trades.FibExtPeakKeyPub(), 0.0);
       GlobalVariableSet(g_trades.BoosterTicketKeyPub(), 0.0);
+      if(armBeBreakout && g_entryPipeline.m_stage4.m_srBreakout.EnabledForExecution())
+        {
+         ENUM_SIGNAL beDir = (dealType == DEAL_TYPE_SELL) ? SIGNAL_BUY : SIGNAL_SELL;
+         SWaveState wBe = g_waveInfo.State();
+         double armPx = (wBe.waveId > 0 && wBe.peakPrice > 0.0) ? wBe.peakPrice : price;
+         if(beDir == SIGNAL_BUY  && price > armPx) armPx = price;
+         if(beDir == SIGNAL_SELL && price > 0.0 && (armPx <= 0.0 || price < armPx)) armPx = price;
+         g_trades.ArmBeBreakoutReentry(beDir, armPx);
+        }
      }
    g_uiSink.OnTradeEvent("close", dir, lots, price, 0.0, reason, (long)trans.deal, profit, 0.0,
                          isFinal, g_trades.EntryModeStr());

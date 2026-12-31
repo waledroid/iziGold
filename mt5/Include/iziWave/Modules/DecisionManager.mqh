@@ -936,15 +936,20 @@ public:
                         m_fibEngine.State().valid && m_fibEngine.State().structureBroken);
       bool maeInv = (m_waveInfo != NULL && m_waveInfo.IsMaeInvalidated()) || fibBroken;
 
-      // 2a. S/R Breakout Continuation (wave-guided 3-level escalation after a wall exit)
+      // 2a. S/R & BE Breakout Continuation (wave-guided escalation after wall exit or breakeven stop)
       if(m_pipeline.m_stage4.m_srBreakout.EnabledForExecution())
         {
          ENUM_SIGNAL reSig = SIGNAL_NONE;
          double reSl = 0.0, exitPx = 0.0;
+         bool isBeBreakout    = m_trades.IsBeBreakoutArmed();
          ENUM_SIGNAL armedDir = (ENUM_SIGNAL)(long)GlobalVariableGet(m_trades.SrReentryDirKeyPub());
          ENUM_SIGNAL htDir    = active.TrendDirection();
+         // BE breakout only triggers on a fresh candle closing +0.15 ATR past the wave's prior peak;
+         // cancel on HalfTrend flip or Fib structural break (>78.6%), without letting an earlier
+         // pre-BE wick block recovery once price proves itself at a new wave extreme.
+         bool waveGuardOk = isBeBreakout ? !fibBroken : !maeInv;
          bool condOk = (!m_pipeline.m_stage4.m_srBreakout.m_conditionValid.IsEnabled())
-                       || (htDir != SIGNAL_NONE && armedDir != SIGNAL_NONE && htDir == armedDir && !maeInv);
+                       || (htDir != SIGNAL_NONE && armedDir != SIGNAL_NONE && htDir == armedDir && waveGuardOk);
 
          bool waveExtended = false;
          string extTag = "";
@@ -970,6 +975,7 @@ public:
            }
 
          double reqBufAtr  = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);
+         if(isBeBreakout && reqBufAtr < 0.15) reqBufAtr = 0.15;
          double reqBodyRat = waveExtended ? 0.45 : 0.0;
          double reqClearPx = wallAhead ? wallFar : 0.0;
          bool   brkProbe   = (waveExtended || wallAhead);
@@ -977,15 +983,17 @@ public:
          if(m_trades.CheckSrBreakoutReentry(atrVal, condOk, reSig, reSl, exitPx, reqBufAtr, reqBodyRat, reqClearPx))
            {
             double vpPx = (reSig == SIGNAL_BUY) ? ctx.currentAsk : ctx.currentBid;
+            string brkBase  = isBeBreakout ? "BE breakout re-entry" : "S/R breakout re-entry";
             string brkLabel = waveExtended
-                              ? StringFormat("S/R breakout re-entry [extended probe: %s]", extTag)
-                              : (wallAhead ? StringFormat("S/R breakout re-entry [%s wall probe]", wallTier)
-                                           : "S/R breakout re-entry");
+                              ? StringFormat("%s [extended probe: %s]", brkBase, extTag)
+                              : (wallAhead ? StringFormat("%s [%s wall probe]", brkBase, wallTier)
+                                           : brkBase);
             string dummyRef = "", vpWhy = "";
             double effScale = 1.0; ENUM_VP_ENERGY effVpE = VP_ENERGY_HIGH; bool effAllowPyr = true;
             if(ExecuteManagedEntry(active, reSig, vpPx, reSl, atrVal,
                                    true, brkProbe, waveExtended, true, fixedLots, entryMode, 1.0, 0.0,
-                                   brkLabel, "SR_BREAKOUT", "reentry_sr_breakout",
+                                   brkLabel, (isBeBreakout ? "BE_BREAKOUT" : "SR_BREAKOUT"),
+                                   (isBeBreakout ? "reentry_be_breakout" : "reentry_sr_breakout"),
                                    dummyRef, effScale, effVpE, effAllowPyr, vpWhy))
               {
                PrintFormat("iziWave: ⚡ Opened %s %s (scale=%.2fx, %s%s%s) at %.2f (wave #%I64d)",

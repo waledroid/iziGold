@@ -27,6 +27,7 @@ private:
    double            m_addTriggerAtr, m_firstAddTriggerAtr, m_targetPct, m_stopAtrMult;
    double            m_trailLockPct, m_trailActivateR;
    int               m_prevOpenCount;
+   bool              m_lastExternalCloseWasBe;
    double            m_lastEntryPrice;
    double            m_ratios[3];
    bool              m_useFixedLot;
@@ -221,6 +222,7 @@ public:
       m_addsAllowed = true;
       m_lastEntryPrice = 0.0;
       m_prevOpenCount = CountOwn();
+      m_lastExternalCloseWasBe = false;
       m_trade.SetExpertMagicNumber(magic);
       ConfigureBrokerFillingMode();
       m_ratios[0] = 1.0; m_ratios[1] = 0.7; m_ratios[2] = 0.4;
@@ -329,6 +331,7 @@ public:
       m_prevOpenCount = cur;
       if(justClosed)
         {
+         m_lastExternalCloseWasBe = (GlobalVariableGet(BreakevenLockedKey()) >= 0.5);
          RecordExitTime();
          GlobalVariableSet(BreakevenLockedKey(), 0.0);
          GlobalVariableSet(PyramidLockedKey(), 0.0);
@@ -339,6 +342,23 @@ public:
         }
       return false;
      }
+   bool ConsumeLastExternalCloseWasBe()
+     {
+      bool v = m_lastExternalCloseWasBe;
+      m_lastExternalCloseWasBe = false;
+      return v;
+     }
+   void ArmBeBreakoutReentry(ENUM_SIGNAL dir, double peakPrice)
+     {
+      if((dir != SIGNAL_BUY && dir != SIGNAL_SELL) || peakPrice <= 0.0) return;
+      GlobalVariableSet(SrReentryArmedKey(), 2.0);
+      GlobalVariableSet(SrExitPriceKey(), peakPrice);
+      GlobalVariableSet(SrReentryDirKey(), (double)dir);
+      PrintFormat("TradeManager: [Module 2: Reentry] 🎯 BE Breakout Re-Entry ARMED for %s past peak %.2f",
+                  SignalToString(dir), peakPrice);
+     }
+   bool IsBeBreakoutArmed()         { return (GlobalVariableGet(SrReentryArmedKey()) >= 1.5); }
+   void ClearBreakoutReentry()      { GlobalVariableSet(SrReentryArmedKey(), 0.0); }
    string BankerHarvestedKeyPub()   { return BankerHarvestedKey(); }
    string RatchetStepKeyPub()       { return RatchetStepKey(); }
    string Add1TicketKeyPub()        { return Add1TicketKey(); }

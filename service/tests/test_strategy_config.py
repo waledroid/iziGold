@@ -418,7 +418,8 @@ def test_stage43_breakout_reentry_three_level_escalation():
     assert 'VerdictWithEdge(armedDir, checkPx, m_srRoomAtr * atrVal, "H4,H1,M15", wallTier, wallEdge, wallFar)' in dec_mgr
     assert "double reqBufAtr  = waveExtended ? 0.35 : (wallAhead ? 0.10 : 0.0);" in dec_mgr
     assert "double reqBodyRat = waveExtended ? 0.45 : 0.0;" in dec_mgr
-    assert "S/R breakout re-entry [extended probe: %s]" in dec_mgr
+    assert 'string brkBase  = isBeBreakout ? "BE breakout re-entry" : "S/R breakout re-entry";' in dec_mgr
+    assert 'StringFormat("%s [extended probe: %s]", brkBase, extTag)' in dec_mgr
 
 
 def test_stage3_fib_stretch_probe_first_and_pullback_deadlock_fix():
@@ -673,3 +674,35 @@ def test_post_be_pyramid_guard_local_chop_and_m15_wait_protection():
     assert "GlobalVariableSet(g_trades.PyramidLockedKeyPub(), 0.0);" in ea_src
     assert "bool requireGoldenOnly = (isStretchDeferredWave && m_fibEngine != NULL &&" in dec_mgr
     assert "if(!requireGoldenOnly)" in dec_mgr
+
+
+def test_breakeven_stop_arms_breakout_reentry():
+    """Verify breakeven / trailed stop closes arm breakout re-entry past the wave's
+    prior extreme (requiring +0.15 ATR completed directional bar close) while true
+    structural stop-losses clear it and DetectExternalCloseTransition preserves BE flag."""
+    inc = ROOT / "mt5" / "Include" / "iziWave"
+    tm_src = (inc / "TradeManager.mqh").read_text(encoding="utf-8")
+    dec_mgr = (inc / "Modules" / "DecisionManager.mqh").read_text(encoding="utf-8")
+    ea_src = EA_PATH.read_text(encoding="utf-8")
+
+    # TradeManager preserves BE state across DetectExternalCloseTransition and exposes BE breakout helpers
+    assert "bool              m_lastExternalCloseWasBe;" in tm_src
+    assert "m_lastExternalCloseWasBe = (GlobalVariableGet(BreakevenLockedKey()) >= 0.5);" in tm_src
+    assert "bool ConsumeLastExternalCloseWasBe()" in tm_src
+    assert "void ArmBeBreakoutReentry(ENUM_SIGNAL dir, double peakPrice)" in tm_src
+    assert "GlobalVariableSet(SrReentryArmedKey(), 2.0);" in tm_src
+    assert "bool IsBeBreakoutArmed()" in tm_src
+    assert "void ClearBreakoutReentry()" in tm_src
+
+    # OnTradeTransaction arms BE breakout on BE/trailed stop close and clears on true structural SL
+    assert "g_trades.ConsumeLastExternalCloseWasBe()" in ea_src
+    assert "armBeBreakout = true;" in ea_src
+    assert "g_trades.ClearBreakoutReentry();" in ea_src
+    assert "g_trades.ArmBeBreakoutReentry(beDir, armPx);" in ea_src
+
+    # DecisionManager enforces +0.15 ATR buffer, Fib-intact guard, and distinct BE breakout label
+    assert "bool isBeBreakout    = m_trades.IsBeBreakoutArmed();" in dec_mgr
+    assert "bool waveGuardOk = isBeBreakout ? !fibBroken : !maeInv;" in dec_mgr
+    assert "if(isBeBreakout && reqBufAtr < 0.15) reqBufAtr = 0.15;" in dec_mgr
+    assert 'string brkBase  = isBeBreakout ? "BE breakout re-entry" : "S/R breakout re-entry";' in dec_mgr
+    assert '"reentry_be_breakout"' in dec_mgr
