@@ -432,8 +432,9 @@ def test_stage3_fib_stretch_probe_first_and_pullback_deadlock_fix():
     st8 = (inc / "EntryPipeline" / "Stage8Fibonacci.mqh").read_text(encoding="utf-8")
 
     assert "bool fibStretchMode = (m_pipeline != NULL && m_fibEngine != NULL &&" in dec_mgr
-    assert "if(extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)" in dec_mgr
-    assert "else if(extPct >= 1.00)" in dec_mgr
+    assert "double goldHardDeferAtr = MathMax(m_maxInceptionStretchAtr, 4.50);" in dec_mgr
+    assert "if(extPct >= 1.272 || w.waveTotalTravelAtr >= goldHardDeferAtr)" in dec_mgr
+    assert "else if(extPct >= 1.00 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)" in dec_mgr
     assert "outStretchProbe = true;" in dec_mgr
     assert "[fib stretch probe]" in dec_mgr
     assert "if(fibGoldenMode && !isStretchDeferred && w.wavePeakTravelAtr >= maxPullbackTravelAtr)" in dec_mgr
@@ -512,10 +513,11 @@ def test_btcusd_fib_first_per_symbol_thresholds():
     # BTC chop box: hard block < 0.08, soft 0.65x probe in [0.08, 0.15)
     assert "m_btcDeadChopThresh(0.08)" in wave_src
     assert "isBtc && w.priorChopRatio >= 0.08 && w.priorChopRatio < 0.15" in dec_mgr
-    # Flip defer: BTC Fib-first (>= 161.8%), BIG_FLIP_BAR 2.50 BTC / 2.00 Gold
+    # Flip defer: BTC Fib-first (>= 161.8%), Gold Fib-first (>= 127.2% or >= 4.50 ATR), BIG_FLIP_BAR 2.50 BTC / 2.00 Gold
     assert "double bigFlipAtr = isBtc ? 2.50 : 2.00;" in dec_mgr
     assert "if(extPct >= 1.618)" in dec_mgr
-    assert "else if(extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)" in dec_mgr
+    assert "double goldHardDeferAtr = MathMax(m_maxInceptionStretchAtr, 4.50);" in dec_mgr
+    assert "if(extPct >= 1.272 || w.waveTotalTravelAtr >= goldHardDeferAtr)" in dec_mgr
     # Pullback: travel 7.50 BTC / 5.00 Gold, age 36 BTC / 24 Gold, shallow floor 18% BTC / 25% Gold
     assert "double maxPullbackTravelAtr = isBtc ? 7.50 : 5.00;" in dec_mgr
     assert "int maxPullbackBars = fibGoldenMode ? (isBtc ? 36 : 24) : 18;" in dec_mgr
@@ -545,10 +547,12 @@ def test_full_five_subsystem_fib_upgrade_wiring():
     assert "m_profileCount <= 1 || (m_ruleExhausted == m_ruleTrend && m_ruleChop == m_ruleTrend)" in reg_mgr
     assert "EVT_FIB_ZONE_CHANGED || evt.type == EVT_FIB_EXT_REACHED" in reg_mgr
 
-    # 2. Fib Invalidation & WAITING_BREAK expiry (150%)
+    # 2. Fib Invalidation & WAITING_BREAK expiry (161.8% BTC / 150% Gold; travel backstop 6.00 ATR BTC / 4.50 ATR Gold)
     assert "EVT_FIB_STRUCTURE_BROKEN" in dec_mgr
     assert "WAITING_BREAK invalidated on wave #%I64d — Fib structure broken" in dec_mgr
-    assert "fc.curExtPct >= 1.50 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
+    assert "double waitMaxFibExt = isBtcWait ? 1.618 : 1.50;" in dec_mgr
+    assert "double waitMaxTravelAtr = isBtcWait ? 6.00 : 4.50;" in dec_mgr
+    assert "fc.curExtPct >= waitMaxFibExt || w.waveTotalTravelAtr >= waitMaxTravelAtr" in dec_mgr
     assert "bool fibBroken = (m_fibEngine != NULL && m_pipeline.m_stage8.IsEnabled()" in dec_mgr
 
     # 3. Fib Wave Retracement Exit (Tier 2 >= 200% closed-bar 38.2% giveback active in Option D)

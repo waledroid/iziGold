@@ -235,8 +235,48 @@ def test_vocabs_page_serves_and_navs_link_it(client):
     # one-at-a-time accordion contract: the opener script closes siblings
     assert "closeOthers" in body
     # every page's nav offers the vocabs page
-    for page in ("/", "/onboarding"):
+    for page in ("/", "/onboarding", "/links"):
         assert 'href="/vocabs"' in client.get(page).text, page
+
+
+def test_links_hub_serves_on_webapp_and_miniapp_drawer(client):
+    """Verify shared system links hub is served at /links and wired in Mini-App drawer."""
+    r = client.get("/links")
+    assert r.status_code == 200
+    body = r.text
+    assert "System Links" in body
+    assert "IziShared" in body
+    assert "getSystemLinks" in body
+    assert "copyAllBtn" in body
+
+    # Webapp nav menus link /links right beside /vocabs
+    for page in ("/", "/vocabs", "/onboarding"):
+        html = client.get(page).text
+        assert 'href="/links"' in html, page
+        assert html.index('href="/vocabs"') < html.index('href="/links"'), page
+
+    # Shared module defines the canonical system URLs once
+    shared = client.get("/static/chart_shared.js").text
+    assert "getSystemLinks: getSystemLinks" in shared
+    assert "formatSystemLinksText: formatSystemLinksText" in shared
+    assert "copyText: copyText" in shared
+    assert "openSystemLink: openSystemLink" in shared
+    assert ":8443/vnc.html" in shared
+    assert ":9443" in shared
+    assert "/pipeline" in shared
+    assert "/reports" in shared
+    assert "/onboarding" in shared
+
+    # Mini-App exposes the Links tab beside Vocab inside its drawer
+    mini_html = client.get("/static/miniapp.html").text
+    mini_js = client.get("/static/miniapp.js").text
+    mini_css = client.get("/static/miniapp.css").text
+    assert 'id="mTabLinks"' in mini_html
+    assert 'id="mPaneLinks"' in mini_html
+    assert mini_html.index('id="mTabVocab"') < mini_html.index('id="mTabLinks"')
+    assert "renderMiniLinks" in mini_js
+    assert "window.copyAllSystemLinks = copyAllSystemLinks;" in mini_js
+    assert ".link-row" in mini_css
 
 
 def test_trade_history_day_separation_webapp_and_miniapp(client):
@@ -390,8 +430,8 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     assert "no shaded S/R boxes" in mini_js
     assert "vpVisible: _vpWanted" in dash_js
     assert "vpVisible: _vpWanted" in mini_js
-    assert "chart_shared.js?v=20261223_fibanchor2" in dash_html
-    assert "chart_shared.js?v=20261223_fibanchor2" in mini_html
+    assert "chart_shared.js?v=20261231_links1" in dash_html
+    assert "chart_shared.js?v=20261231_links1" in mini_html
     assert "Number(fib.wave_id)" in shared
     assert "Math.min(cx, xRight - 28)" in shared
 

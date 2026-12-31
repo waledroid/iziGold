@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Links — iziWave</title>
+<link rel="icon" type="image/svg+xml" href="/static/izi-gold-icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@700;800&display=swap" rel="stylesheet">
+<script src="/static/chart_shared.js?v=20261231_links1"></script>
+<style>
+:root {
+  --bg-dark: #07090e;
+  --bg-card: rgba(14, 19, 30, 0.84);
+  --bg-card-hover: rgba(22, 30, 46, 0.94);
+  --border-card: rgba(255, 255, 255, 0.08);
+  --border-card-hover: rgba(245, 197, 66, 0.38);
+  --gold-primary: #f5c542;
+  --gold-secondary: #d4af37;
+  --gold-glow: rgba(245, 197, 66, 0.16);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+  --text-dim: #64748b;
+  --pos-green: #10b981;
+  --blue: #38bdf8;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg-dark);
+  background-image: radial-gradient(circle at 10% 0%, rgba(245, 197, 66, 0.05) 0%, transparent 40%),
+                    radial-gradient(circle at 90% 100%, rgba(56, 189, 248, 0.05) 0%, transparent 40%);
+  color: var(--text-main);
+  min-height: 100vh;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--border-card);
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.logo { font-family: Outfit, sans-serif; font-weight: 800; font-size: 19px; }
+.logo .au { color: var(--gold-primary); }
+.nav-links { display: flex; gap: 6px; flex-wrap: wrap; }
+.nav-links a {
+  color: var(--text-muted);
+  text-decoration: none;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.nav-links a:hover { color: var(--text-main); background: var(--bg-card-hover); }
+.nav-links a.active {
+  color: var(--gold-primary);
+  background: var(--bg-card);
+  box-shadow: 0 0 0 1px var(--border-card-hover);
+}
+.wrap { max-width: 900px; margin: 0 auto; padding: 28px 20px 80px; }
+.hero-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+h1 { font-family: Outfit, sans-serif; font-weight: 800; font-size: 28px; margin: 0 0 4px; }
+.sub { color: var(--text-muted); margin: 0; max-width: 60ch; }
+.hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.host-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+.copy-all-btn {
+  background: rgba(245, 197, 66, 0.16);
+  border: 1px solid var(--border-card-hover);
+  color: var(--gold-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+.copy-all-btn:hover { background: rgba(245, 197, 66, 0.24); }
+.copy-all-btn:active { transform: translateY(1px); }
+.group { margin: 28px 0 8px; }
+.group h2 {
+  font-size: 12.5px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--gold-primary);
+  margin: 0 0 12px;
+  font-weight: 700;
+}
+.links-grid { display: flex; flex-direction: column; gap: 10px; }
+.link-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  padding: 14px 16px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.link-card:hover {
+  border-color: var(--border-card-hover);
+  box-shadow: 0 0 18px var(--gold-glow);
+}
+.link-info { min-width: 0; flex: 1; }
+.link-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.link-icon { font-size: 16px; line-height: 1; }
+.link-title { font-weight: 700; font-size: 15px; color: var(--text-main); }
+.link-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-card);
+  color: var(--gold-secondary);
+  background: rgba(245, 197, 66, 0.1);
+}
+.link-badge.public {
+  color: var(--pos-green);
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.link-badge.api {
+  color: var(--blue);
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+.link-desc { color: var(--text-muted); font-size: 13px; margin-bottom: 6px; }
+.link-url {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+  color: #cbd5e1;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+  padding: 3px 8px;
+  text-decoration: none;
+}
+.link-url:hover { color: var(--gold-primary); border-color: var(--border-card-hover); }
+.link-actions { display: flex; gap: 8px; flex: none; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid var(--border-card);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-main);
+  white-space: nowrap;
+}
+.btn:hover { background: rgba(255, 255, 255, 0.11); border-color: rgba(255, 255, 255, 0.18); }
+.btn-open {
+  background: rgba(245, 197, 66, 0.14);
+  border-color: var(--border-card-hover);
+  color: var(--gold-primary);
+}
+.btn-open:hover { background: rgba(245, 197, 66, 0.24); }
+.btn-copy.copied {
+  color: var(--pos-green);
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%) translateY(16px);
+  background: rgba(14, 19, 30, 0.96);
+  color: var(--gold-primary);
+  border: 1px solid var(--border-card-hover);
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+@media (max-width: 640px) {
+  .link-card { flex-direction: column; align-items: stretch; }
+  .link-actions { justify-content: flex-end; }
+}
+</style>
+</head>
+<body>
+<header class="header">
+  <div class="logo"><span class="au">izi</span>Wave</div>
+  <nav class="nav-links">
+    <a href="/">⚡ Dashboard</a>
+    <a href="/reports">📊 Reports</a>
+    <a href="/pipeline">🧩 Pipeline</a>
+    <a href="/vocabs">📖 Vocabs</a>
+    <a href="/links" class="active">🔗 Links</a>
+    <a href="/onboarding">⚙️ Settings</a>
+  </nav>
+</header>
+
+<div class="wrap">
+  <div class="hero-row">
+    <div>
+      <h1>System Links</h1>
+      <p class="sub">Every live endpoint in the iziWave stack — MT5 remote desktop, cockpit, Mini-App, pipeline settings, reports, and guides.</p>
+    </div>
+    <div class="hero-actions">
+      <span class="host-pill" id="hostPill">—</span>
+      <button type="button" class="copy-all-btn" id="copyAllBtn">📋 Copy All Links</button>
+    </div>
+  </div>
+
+  <div id="linksContainer"></div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var toastTimer = null;
+  function showToast(msg) {
+    var el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("visible"); }, 1800);
+  }
+
+  function badgeClass(badge) {
+    var b = String(badge || "").toLowerCase();
+    if (b.indexOf("public") !== -1) return "link-badge public";
+    if (b === "api") return "link-badge api";
+    return "link-badge";
+  }
+
+  function render() {
+    var shared = window.IziShared;
+    if (!shared || typeof shared.getSystemLinks !== "function") return;
+    var hostEl = document.getElementById("hostPill");
+    if (hostEl && typeof shared.resolveSystemHost === "function") {
+      hostEl.textContent = shared.resolveSystemHost();
+    }
+
+    var groups = shared.getSystemLinks();
+    var container = document.getElementById("linksContainer");
+    if (!container) return;
+    container.innerHTML = "";
+
+    groups.forEach(function (group) {
+      var section = document.createElement("section");
+      section.className = "group";
+
+      var h2 = document.createElement("h2");
+      h2.textContent = group.title;
+      section.appendChild(h2);
+
+      var grid = document.createElement("div");
+      grid.className = "links-grid";
+
+      (group.items || []).forEach(function (item) {
+        var card = document.createElement("div");
+        card.className = "link-card";
+
+        var info = document.createElement("div");
+        info.className = "link-info";
+
+        var titleRow = document.createElement("div");
+        titleRow.className = "link-title-row";
+
+        var ico = document.createElement("span");
+        ico.className = "link-icon";
+        ico.textContent = item.icon || "🔗";
+        titleRow.appendChild(ico);
+
+        var title = document.createElement("span");
+        title.className = "link-title";
+        title.textContent = item.label;
+        titleRow.appendChild(title);
+
+        if (item.badge) {
+          var badge = document.createElement("span");
+          badge.className = badgeClass(item.badge);
+          badge.textContent = item.badge;
+          titleRow.appendChild(badge);
+        }
+        info.appendChild(titleRow);
+
+        if (item.desc) {
+          var desc = document.createElement("div");
+          desc.className = "link-desc";
+          desc.textContent = item.desc;
+          info.appendChild(desc);
+        }
+
+        var urlLink = document.createElement("a");
+        urlLink.className = "link-url";
+        urlLink.href = item.url;
+        urlLink.target = "_blank";
+        urlLink.rel = "noopener noreferrer";
+        urlLink.textContent = item.url;
+        info.appendChild(urlLink);
+
+        var actions = document.createElement("div");
+        actions.className = "link-actions";
+
+        var copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn btn-copy";
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("click", function () {
+          shared.copyText(item.url).then(function (ok) {
+            if (ok) {
+              copyBtn.textContent = "Copied";
+              copyBtn.classList.add("copied");
+              showToast("Copied " + item.label);
+              setTimeout(function () {
+                copyBtn.textContent = "Copy";
+                copyBtn.classList.remove("copied");
+              }, 1400);
+            } else {
+              showToast("Copy failed");
+            }
+          });
+        });
+
+        var openBtn = document.createElement("a");
+        openBtn.className = "btn btn-open";
+        openBtn.href = item.url;
+        openBtn.target = "_blank";
+        openBtn.rel = "noopener noreferrer";
+        openBtn.textContent = "Open ↗";
+
+        actions.appendChild(copyBtn);
+        actions.appendChild(openBtn);
+        card.appendChild(info);
+        card.appendChild(actions);
+        grid.appendChild(card);
+      });
+
+      section.appendChild(grid);
+      container.appendChild(section);
+    });
+
+    var copyAll = document.getElementById("copyAllBtn");
+    if (copyAll) {
+      copyAll.addEventListener("click", function () {
+        var text = shared.formatSystemLinksText(groups);
+        shared.copyText(text).then(function (ok) {
+          showToast(ok ? "Copied all system links" : "Copy failed");
+        });
+      });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", render);
+  } else {
+    render();
+  }
+})();
+</script>
+</body>
+</html>

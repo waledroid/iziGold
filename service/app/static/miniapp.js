@@ -1965,19 +1965,120 @@
     if (!ov) return;
     var shouldOpen = open !== undefined ? !!open : !ov.classList.contains("open");
     ov.classList.toggle("open", shouldOpen);
-    if (shouldOpen) loadMiniProfile();
+    if (shouldOpen) {
+      loadMiniProfile();
+      renderMiniLinks();
+    }
   }
 
   function selectMenuTab(tab) {
-    var isSet = tab === "settings";
-    var tSet = document.getElementById("mTabSettings");
-    var tVoc = document.getElementById("mTabVocab");
-    var pSet = document.getElementById("mPaneSettings");
-    var pVoc = document.getElementById("mPaneVocab");
-    if (tSet) tSet.classList.toggle("active", isSet);
-    if (tVoc) tVoc.classList.toggle("active", !isSet);
-    if (pSet) pSet.classList.toggle("active", isSet);
-    if (pVoc) pVoc.classList.toggle("active", !isSet);
+    var activeTab = (tab === "vocab" || tab === "links") ? tab : "settings";
+    var tabs = [
+      { key: "settings", btn: "mTabSettings", pane: "mPaneSettings" },
+      { key: "vocab", btn: "mTabVocab", pane: "mPaneVocab" },
+      { key: "links", btn: "mTabLinks", pane: "mPaneLinks" }
+    ];
+    for (var i = 0; i < tabs.length; i++) {
+      var isOn = tabs[i].key === activeTab;
+      var btnEl = document.getElementById(tabs[i].btn);
+      var paneEl = document.getElementById(tabs[i].pane);
+      if (btnEl) btnEl.classList.toggle("active", isOn);
+      if (paneEl) paneEl.classList.toggle("active", isOn);
+    }
+    if (activeTab === "links") renderMiniLinks();
+  }
+
+  var miniLinksRendered = false;
+  function renderMiniLinks() {
+    if (miniLinksRendered) return;
+    var shared = window.IziShared;
+    var container = document.getElementById("miniLinksList");
+    if (!shared || typeof shared.getSystemLinks !== "function" || !container) return;
+
+    var hostEl = document.getElementById("miniLinksHost");
+    if (hostEl && typeof shared.resolveSystemHost === "function") {
+      hostEl.textContent = shared.resolveSystemHost();
+    }
+
+    var groups = shared.getSystemLinks();
+    container.innerHTML = "";
+    groups.forEach(function (group) {
+      var grpEl = document.createElement("div");
+      grpEl.className = "links-group";
+
+      var titleEl = document.createElement("div");
+      titleEl.className = "links-group-title";
+      titleEl.textContent = group.title;
+      grpEl.appendChild(titleEl);
+
+      (group.items || []).forEach(function (item) {
+        var row = document.createElement("div");
+        row.className = "link-row";
+
+        var meta = document.createElement("div");
+        meta.className = "link-meta";
+
+        var top = document.createElement("div");
+        top.className = "link-top";
+
+        var lbl = document.createElement("span");
+        lbl.className = "link-label";
+        lbl.textContent = (item.icon ? item.icon + " " : "") + item.label;
+        top.appendChild(lbl);
+
+        if (item.badge) {
+          var badge = document.createElement("span");
+          var bLow = String(item.badge).toLowerCase();
+          badge.className = "link-badge" + (bLow.indexOf("public") !== -1 ? " public" : (bLow === "api" ? " api" : ""));
+          badge.textContent = item.badge;
+          top.appendChild(badge);
+        }
+        meta.appendChild(top);
+
+        var urlEl = document.createElement("div");
+        urlEl.className = "link-url";
+        urlEl.textContent = item.url;
+        meta.appendChild(urlEl);
+
+        var acts = document.createElement("div");
+        acts.className = "link-actions";
+
+        var copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "link-btn";
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("click", function () {
+          shared.copyText(item.url).then(function (ok) {
+            showToast(ok ? ("Copied " + item.label) : "Copy failed");
+          });
+        });
+
+        var openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "link-btn primary";
+        openBtn.textContent = "Open ↗";
+        openBtn.addEventListener("click", function () {
+          shared.openSystemLink(item.url);
+        });
+
+        acts.appendChild(copyBtn);
+        acts.appendChild(openBtn);
+        row.appendChild(meta);
+        row.appendChild(acts);
+        grpEl.appendChild(row);
+      });
+
+      container.appendChild(grpEl);
+    });
+    miniLinksRendered = true;
+  }
+
+  function copyAllSystemLinks() {
+    var shared = window.IziShared;
+    if (!shared || typeof shared.formatSystemLinksText !== "function") return;
+    shared.copyText(shared.formatSystemLinksText()).then(function (ok) {
+      showToast(ok ? "Copied all system links" : "Copy failed");
+    });
   }
 
   function loadMiniProfile() {
@@ -2216,6 +2317,7 @@
   window.toggleFullscreen = toggleFullscreen;
   window.toggleMenu = toggleMenu;
   window.selectMenuTab = selectMenuTab;
+  window.copyAllSystemLinks = copyAllSystemLinks;
   window.saveMiniProfile = saveMiniProfile;
   window.setDealsView = setDealsView;
   window.toggleDealsAll = toggleDealsAll;

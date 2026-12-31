@@ -877,3 +877,14 @@ def test_history_includes_atr_and_deals_include_sl_and_srv_timestamps(tmp_path, 
     assert d["sl"] == pytest.approx(3792.5)
     assert d["open_srv_ts"] == d["open_ts"] + deals_body["server_offset_s"]
     assert d["close_srv_ts"] == d["close_ts"] + deals_body["server_offset_s"]
+
+
+def test_miniapp_links_tab_preserves_route_isolation(client):
+    """Mini-App renders Links inside its drawer via chart_shared.js without exposing /links."""
+    assert client.get("/links").status_code == 404
+    html = client.get("/").text
+    assert 'id="mTabLinks"' in html
+    assert 'id="mPaneLinks"' in html
+    shared = client.get("/static/chart_shared.js")
+    assert shared.status_code == 200
+    assert "getSystemLinks" in shared.text

@@ -621,8 +621,12 @@ def test_fib_next_step_pyramid_ladder_and_breakout_unlock():
     assert "m_lastEntryPrice" not in be_fn
     assert "LastEntryPriceKey()" not in be_fn
 
-    assert "fc.curExtPct >= 1.50 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
-    assert "extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr" in dec_mgr
+    assert "double waitMaxFibExt = isBtcWait ? 1.618 : 1.50;" in dec_mgr
+    assert "double waitMaxTravelAtr = isBtcWait ? 6.00 : 4.50;" in dec_mgr
+    assert "fc.curExtPct >= waitMaxFibExt || w.waveTotalTravelAtr >= waitMaxTravelAtr" in dec_mgr
+    assert "double goldHardDeferAtr = MathMax(m_maxInceptionStretchAtr, 4.50);" in dec_mgr
+    assert "if(extPct >= 1.272 || w.waveTotalTravelAtr >= goldHardDeferAtr)" in dec_mgr
+    assert "else if(extPct >= 1.00 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)" in dec_mgr
     assert "if(forceLockPyr)" in dec_mgr
 
 

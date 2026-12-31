@@ -340,10 +340,12 @@ public:
                ClearWaitInternal();
                return;
               }
-            if(fw.curExtPct >= 1.618)
+            bool isBtcWait = (StringFind(_Symbol, "BTC") >= 0);
+            double waitMaxFibExt = isBtcWait ? 1.618 : 1.50;
+            if(fw.curExtPct >= waitMaxFibExt)
               {
-               PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — Fib %.0f%% >= 161.8%% ran without trigger",
-                           wave.waveId, fw.curExtPct * 100.0);
+               PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — Fib %.0f%% >= %.1f%% ran without trigger",
+                           wave.waveId, fw.curExtPct * 100.0, waitMaxFibExt * 100.0);
                ClearWaitInternal();
                return;
               }
@@ -539,23 +541,27 @@ public:
                               extPct * 100.0, w.waveTotalTravelAtr);
                  }
               }
-            else if(extPct >= 1.272 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+            else
               {
-               // Gold: exhausted/late flip (>= 127.2% Fib OR >= 3.20 ATR stretch): defer -> wait for pullback probe
-               m_stretchDeferWaveId = w.waveId;
-               PersistStretchDefer();
-               outWhy = StringFormat("Wave INCEPTION deferred — late/exhausted flip (Fib %.0f%%, travel=%.2f ATR >= %.2f ATR) — waiting pullback",
-                                     extPct * 100.0, w.waveTotalTravelAtr, m_maxInceptionStretchAtr);
-               if(m_bus != NULL)
-                  m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, extPct, "STRETCH_FIB", outWhy);
-               return false;
-              }
-            else if(extPct >= 1.00)
-              {
-               // Extended 100%-127.2% (< max stretch): Probe First (0.65x, pyramids locked)
-               outStretchProbe = true;
-               PrintFormat("DecisionManager: 📐 [Stage8Fib] Extended flip (Fib %.0f%% in 100-127.2%%) -> 0.65x PROBE first",
-                           extPct * 100.0);
+               // Gold Fib-first: hard-defer only on exhausted Fib (>= 127.2%) or extreme travel (>= 4.50 ATR).
+               // Extended flips (100%-127.2% Fib OR >= 3.20 ATR travel while Fib < 127.2%) enter as 0.65x probe.
+               double goldHardDeferAtr = MathMax(m_maxInceptionStretchAtr, 4.50);
+               if(extPct >= 1.272 || w.waveTotalTravelAtr >= goldHardDeferAtr)
+                 {
+                  m_stretchDeferWaveId = w.waveId;
+                  PersistStretchDefer();
+                  outWhy = StringFormat("Wave INCEPTION deferred — late/exhausted flip (Fib %.0f%%, travel=%.2f ATR >= %.2f ATR) — waiting pullback",
+                                        extPct * 100.0, w.waveTotalTravelAtr, goldHardDeferAtr);
+                  if(m_bus != NULL)
+                     m_bus.EmitSimple(EVT_DECISION_DEFER, m_id, sig, w.waveId, entryPx, extPct, "STRETCH_FIB", outWhy);
+                  return false;
+                 }
+               else if(extPct >= 1.00 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+                 {
+                  outStretchProbe = true;
+                  PrintFormat("DecisionManager: 📐 [Gold Fib-first] Extended flip (Fib %.0f%%, travel=%.2f ATR) -> 0.65x PROBE first",
+                              extPct * 100.0, w.waveTotalTravelAtr);
+                 }
               }
            }
          else
@@ -656,10 +662,13 @@ public:
             ClearWaitInternal();
             return SIGNAL_NONE;
            }
-         if(fc.curExtPct >= 1.50 || w.waveTotalTravelAtr >= m_maxInceptionStretchAtr)
+         bool isBtcWait = (StringFind(_Symbol, "BTC") >= 0);
+         double waitMaxFibExt = isBtcWait ? 1.618 : 1.50;
+         double waitMaxTravelAtr = isBtcWait ? 6.00 : 4.50;
+         if(fc.curExtPct >= waitMaxFibExt || w.waveTotalTravelAtr >= waitMaxTravelAtr)
            {
-            PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — exhausted (Fib %.0f%%, travel=%.2f ATR >= %.2f ATR)",
-                        w.waveId, fc.curExtPct * 100.0, w.waveTotalTravelAtr, m_maxInceptionStretchAtr);
+            PrintFormat("DecisionManager: 🛑 WAITING_BREAK expired on wave #%I64d — exhausted (Fib %.0f%% >= %.1f%% or travel=%.2f ATR >= %.2f ATR)",
+                        w.waveId, fc.curExtPct * 100.0, waitMaxFibExt * 100.0, w.waveTotalTravelAtr, waitMaxTravelAtr);
             ClearWaitInternal();
             return SIGNAL_NONE;
            }

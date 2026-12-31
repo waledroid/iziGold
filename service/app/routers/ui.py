@@ -123,6 +123,12 @@ def ui_vocabs():
                         media_type="text/html")
 
 
+@router.get("/links")
+def ui_links():
+    return FileResponse(Path(__file__).parent.parent / "static" / "links.html",
+                        media_type="text/html")
+
+
 @router.get("/pipeline")
 def ui_pipeline_page():
     return FileResponse(Path(__file__).parent.parent / "static" / "pipeline.html",

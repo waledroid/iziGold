@@ -1076,3 +1076,87 @@ body {
 }
 .vocab-key { font-weight: 800; color: var(--accent); font-family: 'JetBrains Mono', monospace; }
 .vocab-val { color: var(--text-muted); }
+
+/* Links tab inside menu drawer */
+.links-head-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.links-host {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.links-list { display: flex; flex-direction: column; gap: 12px; }
+.links-group { display: flex; flex-direction: column; gap: 6px; }
+.links-group-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--border);
+}
+.link-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.link-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.link-label { font-size: 11.5px; font-weight: 700; color: var(--text-main); }
+.link-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: rgba(245, 197, 66, 0.12);
+  border: 1px solid var(--border-gold);
+}
+.link-badge.public {
+  color: var(--up);
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.link-badge.api {
+  color: var(--blue);
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+.link-url {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-actions { display: flex; gap: 5px; flex: none; }
+.link-btn {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.link-btn.primary {
+  background: rgba(245, 197, 66, 0.16);
+  border-color: var(--border-gold);
+  color: var(--accent);
+}

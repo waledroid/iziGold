@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
-<script src="/static/chart_shared.js?v=20261223_fibanchor2"></script>
+<script src="/static/chart_shared.js?v=20261231_links1"></script>
 <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-<link rel="stylesheet" href="/static/miniapp.css?v=20261225_split1">
+<link rel="stylesheet" href="/static/miniapp.css?v=20261231_links1">
 </head>
 <body>
 
@@ -201,13 +201,14 @@
   </div>
 </div>
 
-<!-- 7. Hidden Settings & Vocab Drawer -->
+<!-- 7. Hidden Settings, Vocab & Links Drawer -->
 <div id="menuOverlay" onclick="if(event.target===this)toggleMenu(false)">
   <div id="menuSheet">
     <div class="menu-head">
       <div class="menu-tabs">
         <button type="button" class="menu-tab active" id="mTabSettings" onclick="selectMenuTab('settings')">Settings</button>
         <button type="button" class="menu-tab" id="mTabVocab" onclick="selectMenuTab('vocab')">Vocab</button>
+        <button type="button" class="menu-tab" id="mTabLinks" onclick="selectMenuTab('links')">Links</button>
       </div>
       <button type="button" class="menu-close" onclick="toggleMenu(false)">✕</button>
     </div>
@@ -259,12 +260,19 @@
           <div class="vocab-row"><span class="vocab-key">/report</span><span class="vocab-val">Today / Week / Month P/L</span></div>
         </div>
       </div>
+      <div class="menu-pane" id="mPaneLinks">
+        <div class="links-head-bar">
+          <span class="links-host" id="miniLinksHost">—</span>
+          <button type="button" class="link-btn primary" onclick="copyAllSystemLinks()">Copy All</button>
+        </div>
+        <div id="miniLinksList" class="links-list"></div>
+      </div>
     </div>
   </div>
 </div>
 
 <div id="toast"></div>
 
-<script src="/static/miniapp.js?v=20261225_split1"></script>
+<script src="/static/miniapp.js?v=20261231_links1"></script>
 </body>
 </html>

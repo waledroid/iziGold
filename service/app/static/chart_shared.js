@@ -1179,6 +1179,188 @@
     }
   }
 
+  var DEFAULT_TAILSCALE_HOST = "iziwave-vps.tail2698ec.ts.net";
+
+  function resolveSystemHost(opts) {
+    if (opts && opts.host) return String(opts.host).trim();
+    try {
+      var h = (typeof window !== "undefined" && window.location && window.location.hostname) || "";
+      if (/\.ts\.net$/i.test(h)) return h;
+    } catch (e) {}
+    return DEFAULT_TAILSCALE_HOST;
+  }
+
+  function getSystemLinks(opts) {
+    var host = resolveSystemHost(opts);
+    var webBase = "https://" + host + ":9443";
+    var miniBase = "https://" + host;
+    var vncUrl = "https://" + host + ":8443/vnc.html";
+    return [
+      {
+        id: "surfaces",
+        title: "Trading Surfaces",
+        items: [
+          {
+            id: "mt5_novnc",
+            icon: "🖥️",
+            label: "MT5 Terminal (noVNC)",
+            url: vncUrl,
+            badge: "Tailnet",
+            desc: "Remote MetaTrader 5 desktop in browser (:6080)"
+          },
+          {
+            id: "webapp",
+            icon: "⚡",
+            label: "Webapp Dashboard",
+            url: webBase + "/",
+            badge: "Tailnet",
+            desc: "Full desktop trading cockpit & chart (:9000)"
+          },
+          {
+            id: "miniapp",
+            icon: "📱",
+            label: "Telegram Mini-App",
+            url: miniBase + "/",
+            badge: "Public",
+            desc: "Mobile live chart & execution cockpit (:9101)"
+          }
+        ]
+      },
+      {
+        id: "config",
+        title: "Pipeline, Reports & Settings",
+        items: [
+          {
+            id: "pipeline",
+            icon: "🧩",
+            label: "Pipeline & Regimes",
+            url: webBase + "/pipeline",
+            badge: "Tailnet",
+            desc: "Stages 1–8 toggles, presets & regimes JSON"
+          },
+          {
+            id: "reports",
+            icon: "📊",
+            label: "Reports & Scorecard",
+            url: webBase + "/reports",
+            badge: "Tailnet",
+            desc: "Today / Week / Month P/L & Fib breakdown"
+          },
+          {
+            id: "onboarding",
+            icon: "⚙️",
+            label: "Settings & Onboarding",
+            url: webBase + "/onboarding",
+            badge: "Tailnet",
+            desc: "Risk %, lanes, Telegram & profile settings"
+          },
+          {
+            id: "vocabs",
+            icon: "📖",
+            label: "Trading Vocabs",
+            url: webBase + "/vocabs",
+            badge: "Tailnet",
+            desc: "Gold & BTC glossary and system guardrails"
+          }
+        ]
+      },
+      {
+        id: "tools",
+        title: "Guides & Health Endpoints",
+        items: [
+          {
+            id: "fib_guide",
+            icon: "📐",
+            label: "Fib Engine Guide",
+            url: webBase + "/static/fib_guide.html",
+            badge: "Tailnet",
+            desc: "Fibonacci retracements, extensions & sizing"
+          },
+          {
+            id: "ht_compare",
+            icon: "〰️",
+            label: "HalfTrend Compare Lab",
+            url: webBase + "/static/ht_compare.html",
+            badge: "Tailnet",
+            desc: "Original vs Weighted HalfTrend comparison"
+          },
+          {
+            id: "health_main",
+            icon: "💚",
+            label: "Main Service Health",
+            url: webBase + "/health",
+            badge: "API",
+            desc: "FastAPI cockpit & EA bridge health check"
+          },
+          {
+            id: "health_mini",
+            icon: "📡",
+            label: "Mini-App Health",
+            url: miniBase + "/healthz",
+            badge: "API",
+            desc: "Live feed & WebSocket health check"
+          }
+        ]
+      }
+    ];
+  }
+
+  function formatSystemLinksText(groups) {
+    var list = groups || getSystemLinks();
+    var lines = ["iziWave System Links"];
+    for (var i = 0; i < list.length; i++) {
+      lines.push("");
+      lines.push("[" + list[i].title + "]");
+      var items = list[i].items || [];
+      for (var j = 0; j < items.length; j++) {
+        lines.push(items[j].label + ": " + items[j].url);
+      }
+    }
+    return lines.join("\n");
+  }
+
+  function fallbackCopyText(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function copyText(text) {
+    var val = String(text == null ? "" : text);
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(val).then(
+        function () { return true; },
+        function () { return fallbackCopyText(val); }
+      );
+    }
+    return Promise.resolve(fallbackCopyText(val));
+  }
+
+  function openSystemLink(url) {
+    if (!url) return;
+    try {
+      var tg = window.Telegram && window.Telegram.WebApp;
+      if (tg && typeof tg.openLink === "function") {
+        tg.openLink(url);
+        return;
+      }
+    } catch (e) {}
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
   global.IziShared = {
     VolumeProfile: IziVolumeProfile,
     FibOverlay: IziFibOverlay,
@@ -1192,5 +1374,10 @@
     estimateAtr: estimateAtr,
     classifyWallStates: classifyWallStates,
     wallStateSignature: wallStateSignature,
+    resolveSystemHost: resolveSystemHost,
+    getSystemLinks: getSystemLinks,
+    formatSystemLinksText: formatSystemLinksText,
+    copyText: copyText,
+    openSystemLink: openSystemLink,
   };
 })(window);
