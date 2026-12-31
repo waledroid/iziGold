@@ -121,22 +121,31 @@ app.mount("/static/vendor", StaticFiles(directory=STATIC_DIR / "vendor"),
           name="static-vendor")
 
 
+_NO_CACHE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "Pragma": "no-cache",
+}
+
+
 @app.get("/static/chart_shared.js")
 def serve_chart_shared_js():
     """Explicit single-file static route for shared chart classes (never mounts full static/)."""
-    return FileResponse(STATIC_DIR / "chart_shared.js", media_type="application/javascript")
+    return FileResponse(STATIC_DIR / "chart_shared.js", media_type="application/javascript",
+                        headers=_NO_CACHE_HEADERS)
 
 
 @app.get("/static/miniapp.css")
 def serve_miniapp_css():
     """Explicit single-file static route for miniapp styles (never mounts full static/)."""
-    return FileResponse(STATIC_DIR / "miniapp.css", media_type="text/css")
+    return FileResponse(STATIC_DIR / "miniapp.css", media_type="text/css",
+                        headers=_NO_CACHE_HEADERS)
 
 
 @app.get("/static/miniapp.js")
 def serve_miniapp_js():
     """Explicit single-file static route for miniapp script (never mounts full static/)."""
-    return FileResponse(STATIC_DIR / "miniapp.js", media_type="application/javascript")
+    return FileResponse(STATIC_DIR / "miniapp.js", media_type="application/javascript",
+                        headers=_NO_CACHE_HEADERS)
 
 
 class _Hub:
@@ -238,7 +247,8 @@ def page():
     Telegram loads this URL directly inside the WebApp webview before any
     initData is available to check; the data endpoints (/api/history, /ws)
     stay gated. Matches Phase 1's auth seam."""
-    return FileResponse(STATIC_DIR / "miniapp.html", media_type="text/html")
+    return FileResponse(STATIC_DIR / "miniapp.html", media_type="text/html",
+                        headers=_NO_CACHE_HEADERS)
 
 
 def _sr_zone_payload(state_candles: dict) -> list:

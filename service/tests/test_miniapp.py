@@ -882,9 +882,12 @@ def test_history_includes_atr_and_deals_include_sl_and_srv_timestamps(tmp_path, 
 def test_miniapp_links_tab_preserves_route_isolation(client):
     """Mini-App renders Links inside its drawer via chart_shared.js without exposing /links."""
     assert client.get("/links").status_code == 404
-    html = client.get("/").text
+    page = client.get("/")
+    assert "no-store" in page.headers.get("cache-control", "")
+    html = page.text
     assert 'id="mTabLinks"' in html
     assert 'id="mPaneLinks"' in html
     shared = client.get("/static/chart_shared.js")
     assert shared.status_code == 200
+    assert "no-store" in shared.headers.get("cache-control", "")
     assert "getSystemLinks" in shared.text
