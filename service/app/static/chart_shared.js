@@ -1263,44 +1263,6 @@
             desc: "Gold & BTC glossary and system guardrails"
           }
         ]
-      },
-      {
-        id: "tools",
-        title: "Guides & Health Endpoints",
-        items: [
-          {
-            id: "fib_guide",
-            icon: "📐",
-            label: "Fib Engine Guide",
-            url: webBase + "/static/fib_guide.html",
-            badge: "Tailnet",
-            desc: "Fibonacci retracements, extensions & sizing"
-          },
-          {
-            id: "ht_compare",
-            icon: "〰️",
-            label: "HalfTrend Compare Lab",
-            url: webBase + "/static/ht_compare.html",
-            badge: "Tailnet",
-            desc: "Original vs Weighted HalfTrend comparison"
-          },
-          {
-            id: "health_main",
-            icon: "💚",
-            label: "Main Service Health",
-            url: webBase + "/health",
-            badge: "API",
-            desc: "FastAPI cockpit & EA bridge health check"
-          },
-          {
-            id: "health_mini",
-            icon: "📡",
-            label: "Mini-App Health",
-            url: miniBase + "/healthz",
-            badge: "API",
-            desc: "Live feed & WebSocket health check"
-          }
-        ]
       }
     ];
   }

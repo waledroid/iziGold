@@ -266,6 +266,7 @@ def test_links_hub_serves_on_webapp_and_miniapp_drawer(client):
     assert "/pipeline" in shared
     assert "/reports" in shared
     assert "/onboarding" in shared
+    assert "Guides & Health Endpoints" not in shared
 
     # Mini-App exposes the Links tab beside Vocab inside its drawer
     mini_html = client.get("/static/miniapp.html").text
@@ -430,8 +431,8 @@ def test_chart_overlay_lane_separation_vp_fib_sr(client):
     assert "no shaded S/R boxes" in mini_js
     assert "vpVisible: _vpWanted" in dash_js
     assert "vpVisible: _vpWanted" in mini_js
-    assert "chart_shared.js?v=20261231_links1" in dash_html
-    assert "chart_shared.js?v=20261231_links1" in mini_html
+    assert "chart_shared.js?v=20261231_links2" in dash_html
+    assert "chart_shared.js?v=20261231_links2" in mini_html
     assert "Number(fib.wave_id)" in shared
     assert "Math.min(cx, xRight - 28)" in shared
 
