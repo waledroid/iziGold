@@ -11,6 +11,7 @@ Fail-open: any MT5/HTTP error backs off and retries; the trading system
 never depends on this process.
 """
 import json
+import subprocess
 import sys
 import threading
 import time
@@ -177,6 +178,32 @@ def _has_rows(batch: dict) -> bool:
     return any(candles.get(tf) for tf in candles)
 
 
+def _mt5_terminal_running() -> bool:
+    """Check whether terminal64.exe is already running so mt5.initialize() never
+    auto-spawns a rogue second MT5 instance while iziwave-mt5.service is restarting."""
+    try:
+        res = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq terminal64.exe"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if res.returncode == 0:
+            return "terminal64.exe" in (res.stdout or "").lower()
+    except Exception:
+        pass
+    return True
+
+
+def _wait_for_mt5_terminal(poll_sec: float = 5.0) -> None:
+    """Wait quietly until terminal64.exe is running before calling mt5.initialize()."""
+    last_print = 0.0
+    while not _mt5_terminal_running():
+        now = time.time()
+        if now - last_print >= 60:
+            print("mt5_feed: terminal64.exe not running — waiting instead of auto-spawning MT5")
+            last_print = now
+        time.sleep(poll_sec)
+
+
 def _reconnect() -> None:
     """Drop and re-open the MT5 IPC session (retry forever, quietly)."""
     print("mt5_feed: MT5 returned no data — reconnecting")
@@ -185,7 +212,10 @@ def _reconnect() -> None:
     except Exception:
         pass
     last_print = time.time()
-    while not mt5.initialize():
+    while True:
+        _wait_for_mt5_terminal(5.0)
+        if mt5.initialize():
+            break
         if time.time() - last_print >= 60:
             print("mt5_feed: MT5 initialize failed, retrying:", mt5.last_error())
             last_print = time.time()
@@ -199,13 +229,18 @@ def main() -> int:
     if not key:
         print("mt5_feed: FEED_KEY missing in service/.env"); return 1
     if once:
+        if not _mt5_terminal_running():
+            print("mt5_feed: terminal64.exe is not running (refusing to auto-spawn)"); return 1
         if not mt5.initialize():
             print("mt5_feed: MT5 initialize failed:", mt5.last_error()); return 1
     else:
         # unattended: the bridge may start before the terminal finishes
         # loading, or lose it mid-run — retry forever, don't exit.
         last_print = 0.0
-        while not mt5.initialize():
+        while True:
+            _wait_for_mt5_terminal(5.0)
+            if mt5.initialize():
+                break
             now = time.time()
             if now - last_print >= 60:
                 print("mt5_feed: MT5 initialize failed, retrying:", mt5.last_error())

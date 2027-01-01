@@ -891,3 +891,20 @@ def test_miniapp_links_tab_preserves_route_isolation(client):
     assert shared.status_code == 200
     assert "no-store" in shared.headers.get("cache-control", "")
     assert "getSystemLinks" in shared.text
+
+
+def test_duplicate_mt5_three_layer_guard():
+    """Verify systemd, vps-launch.sh, and bridge/mt5_feed.py prevent rogue second terminal64.exe loops."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    feed_unit = (root / "deploy" / "systemd" / "iziwave-feed.service").read_text(encoding="utf-8")
+    launcher = (root / "scripts" / "vps-launch.sh").read_text(encoding="utf-8")
+    feed_py = (root / "bridge" / "mt5_feed.py").read_text(encoding="utf-8")
+
+    assert "BindsTo=iziwave-mt5.service" in feed_unit
+    assert "PartOf=iziwave-mt5.service" in feed_unit
+    assert 'if pgrep -f "[t]erminal64\\.exe"' in launcher
+    assert 'while ! pgrep -f "[t]erminal64\\.exe"' in launcher
+    assert "def _mt5_terminal_running() -> bool:" in feed_py
+    assert "def _wait_for_mt5_terminal(" in feed_py
+    assert "_wait_for_mt5_terminal(5.0)" in feed_py

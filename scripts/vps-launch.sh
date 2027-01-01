@@ -574,6 +574,16 @@ cmd_run_mt5() {
     echo "ERROR: wine binary not found" >&2
     exit 1
   fi
+  # Ensure no stray terminal64.exe (e.g., auto-spawned by mt5_feed) collides on startup
+  if pgrep -f "[t]erminal64\.exe" >/dev/null 2>&1; then
+    echo "Found existing terminal64.exe before MT5 start — closing cleanly first..."
+    WINEPREFIX="$WINEPREFIX" bash "$ROOT/scripts/stop-mt5.sh" || true
+    sleep 2
+    if pgrep -f "[t]erminal64\.exe" >/dev/null 2>&1; then
+      pkill -9 -f "[t]erminal64\.exe" 2>/dev/null || true
+      sleep 1
+    fi
+  fi
   ensure_clean_wineserver "$wine_bin"
   sync_ea_binary "$mt5_exe"
   local mt5_ini_path="$ROOT/scripts/mt5-start.ini"
@@ -730,6 +740,17 @@ cmd_run_feed() {
     echo "ERROR: wine binary not found" >&2
     exit 1
   fi
+  # Never launch mt5_feed until terminal64.exe is already running (prevents MetaTrader5 Python
+  # library from auto-spawning a rogue second terminal64.exe without /config & /skipupdate)
+  local waited=0
+  while ! pgrep -f "[t]erminal64\.exe" >/dev/null 2>&1; do
+    if [[ "$waited" -ge 30 ]]; then
+      echo "mt5_feed wrapper: terminal64.exe not running after 30s — exiting for systemd retry." >&2
+      exit 1
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
   local feed_win
   feed_win="Z:$(printf '%s' "$ROOT/bridge/mt5_feed.py" | tr '/' '\\')"
   exec env DISPLAY="$DISP" WINEPREFIX="$WINEPREFIX" WINEDEBUG=-all \
@@ -846,6 +867,8 @@ EOF
 [Unit]
 Description=iziWave MT5 Read-Only Live Feed Bridge
 After=iziwave-miniapp.service iziwave-mt5.service
+BindsTo=iziwave-mt5.service
+PartOf=iziwave-mt5.service
 
 [Service]
 Type=simple
@@ -965,10 +988,11 @@ cmd_update() {
       sudo systemctl restart iziwave-relay.service
     fi
     if [[ "$need_mt5" -eq 1 ]]; then
-      echo "    Syncing updated EA & gracefully restarting iziwave-mt5..."
+      echo "    Syncing updated EA & gracefully restarting iziwave-mt5 (stopping feed first)..."
+      sudo systemctl stop iziwave-feed.service 2>/dev/null || true
       sudo systemctl restart iziwave-mt5.service
-    fi
-    if [[ "$need_feed" -eq 1 ]]; then
+      sudo systemctl start iziwave-feed.service 2>/dev/null || true
+    elif [[ "$need_feed" -eq 1 ]]; then
       echo "    Restarting iziwave-feed..."
       sudo systemctl restart iziwave-feed.service
     fi
